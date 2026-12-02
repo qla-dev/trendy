@@ -1,0 +1,58 @@
+import { CheckCircle2, CircleAlert, MinusCircle } from 'lucide-react';
+import { formatNumber } from './format';
+
+type Amount = number | null | undefined;
+type AmountLine = { lineNet?: Amount; lineGross?: Amount; quantity: Amount; unitPrice: Amount; discountPct: Amount; vatPct: Amount };
+
+const available = (value: Amount): value is number => value != null && Number.isFinite(Number(value));
+const cents = (value: number) => Math.sign(value) * Math.round((Math.abs(value) + Number.EPSILON) * 100);
+
+function compare(scanned: Amount, calculated: Amount) {
+  const difference = available(scanned) && available(calculated) ? cents(scanned) - cents(calculated) : null;
+  return { scanned, calculated, difference, state: difference === null ? 'missing' : Math.abs(difference) <= 1 ? 'match' : 'mismatch' } as const;
+}
+
+export function checkLine(line: AmountLine) {
+  const { quantity, unitPrice, discountPct, lineNet } = line;
+  const calculated = available(quantity) && available(unitPrice) && available(discountPct)
+    ? quantity * unitPrice * (1 - discountPct / 100) : null;
+  return compare(lineNet, calculated);
+}
+
+export function checkGross(line: AmountLine) {
+  const { lineNet, lineGross, vatPct } = line;
+  return compare(lineGross, available(lineNet) && available(vatPct) ? lineNet * (1 + vatPct / 100) : null);
+}
+
+export function canCalculateAmounts({ lineNet, lineGross, quantity, unitPrice, discountPct, vatPct }: AmountLine) {
+  const hasRate = available(vatPct) && vatPct >= 0;
+  return !available(lineNet)
+    ? (available(quantity) && available(unitPrice) && available(discountPct)) || (available(lineGross) && hasRate)
+    : !available(lineGross) && hasRate;
+}
+
+export function checkInvoice(lines: AmountLine[], net: Amount, vat: Amount, total: Amount) {
+  const lineSum = lines.length && lines.every(({ lineNet }) => available(lineNet))
+    ? lines.reduce((sum, { lineNet }) => sum + Number(lineNet), 0) : null;
+  return {
+    net: compare(net, lineSum),
+    total: compare(total, available(net) && available(vat) ? Number(net) + Number(vat) : null),
+  };
+}
+
+const amount = (value: Amount) => available(value) ? formatNumber(value) : '—';
+const status = {
+  match: { icon: CheckCircle2, label: 'Podudara se' },
+  mismatch: { icon: CircleAlert, label: 'Odstupanje' },
+  missing: { icon: MinusCircle, label: 'Nedostaju podaci' },
+};
+export const invoiceCheckLabel = (state: keyof typeof status) => status[state].label;
+
+export function InvoiceCheck({ check, calculation, derived = false }: { check: ReturnType<typeof compare>; calculation: string; derived?: boolean }) {
+  const { icon: Icon, label } = status[check.state];
+  const difference = check.difference !== null && check.state === 'mismatch' ? ` · Razlika ${amount(Math.abs(check.difference) / 100)}` : '';
+  return <div className={`invoice-check is-${check.state}`}>
+    <span><Icon size={16} aria-hidden="true" />{label}</span>
+    <small>{derived ? 'Dopunjeno' : 'Očitano'} {amount(check.scanned)} · {calculation} {amount(check.calculated)}{difference}</small>
+  </div>;
+}

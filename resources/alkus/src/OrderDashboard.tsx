@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowUp, ArrowUpDown, FileScan, ReceiptText, SlidersHorizontal } from 'lucide-react';
 import { api, ApiError, invoiceNumber, type InvoiceDetail, type InvoicePage } from './api';
+import { formatDate, formatNumber } from './format';
 import './order-dashboard.css';
 
 import InvoiceFilters from './InvoiceFilters';
@@ -36,10 +37,7 @@ function ErrorNotice({ error, onSessionExpired }: { error: Error; onSessionExpir
   return <p role="alert" className="notice">Podatke trenutno nije moguće učitati.</p>;
 }
 
-const formatNumber = (value: number | string, min = 2, max = min) =>
-  new Intl.NumberFormat('bs-BA', { minimumFractionDigits: min, maximumFractionDigits: max }).format(Number(value));
 const display = (value: string | null) => value?.trim() || '—';
-const formatDate = (value: string | null) => value ? value.slice(0, 10).split('-').reverse().join('.') + '.' : '—';
 
 export default function OrderDashboard({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [params, setParams] = useSearchParams();

@@ -1,0 +1,54 @@
+{
+  "europrofil": {
+    "supplier": "Europrofil d.o.o.",
+    "aliases": ["Europrofil"],
+    "samples": "2 fotografije faktura",
+    "focus": "VPC, rabat i porezna osnovica",
+    "rules": [
+      "Podaci izdavaoca su u bloku Europrofil u zaglavlju, često desno od okvira s kupcem Alkus. Referenca je puni broj iza oznake Račun, sa svim nulama, crticama i kosom crtom. Datum = Datum iz zaglavlja. Rok plaćanja, Fiskalni račun i Šifra komitenta nisu broj ni datum fakture.",
+      "Čitaj stavke po Rbr. Šifra je tekst iz kolone Šifra, a Naziv artikla može prelaziti u naredni fizički red. Spoji nastavak opisa u istu stavku. Čuvaj nule, tačke, crtice, kosu crtu i znak plus u šiframa. Očuvaj JMJ (npr. met, kom, par, set) bez promjene količine. Brojevi koriste decimalni zarez i mogu imati tačku za hiljade.",
+      "unitPrice = VPC prije rabata, discountPct = Rab %. Kolona Cj. bez PDV je već snižena jedinična cijena, a Izn. bez PDV je ukupni neto iznos reda. Provjeri da približno vrijedi količina × VPC × (1 − Rab % / 100) = Izn. bez PDV, uz zaokruživanje. Ne primjenjuj rabat dvaput.",
+      "net = Porezna osnovica poslije rabata, vat = iznos na liniji PDV, total = Ukupno sa PDV-om. Početno Ukupno prije rabata i red Rabat nisu osnovica niti stavke. Valutu uzmi iz polja Valuta. Stopu iz poreskog sažetka prenesi na stavke samo kad je jasno da obuhvata sve stavke.",
+      "Za fotografiju s odrezanim podnožjem ili stranicu bez sažetka izdvoji čitljive stavke, ostavi nevidljiva zaglavna polja i iznose null te opiši šta nedostaje. Prepoznaj nastavke po istoj referenci i rednim brojevima. Rukom pisane napomene, kvačice, pečati i zaokružene šifre nisu nove stavke niti ispravke štampanih vrijednosti."
+    ]
+  },
+  "deceuninck": {
+    "supplier": "Deceuninck d.o.o.",
+    "aliases": ["Deceuninck"],
+    "samples": "1 skenirani PDF",
+    "focus": "Prelomljene šifre, ponovljene pozicije i PDV",
+    "rules": [
+      "Deceuninck je u bloku izdavaoca iznad okvira Račun. Alkus u bloku kupca, Primaoc ili Naručioc nije izdavalac. reference = Broj dokumenta iz okvira Račun, znak po znak. Provjeri vodeće slovo I naspram cifre 1 bez nagađanja. date = Datum dokumenta, ne Datum otpreme ili Datum plaćanja. Fiskalni broj, Broj kupca i Vezni dokument nisu referenca.",
+      "Grupiši fizičke redove po Poz. Dugačak Br.artikla može imati zadnju cifru 0 ispod istog stupca. Pripoji vidljivi nastavak šifre bez razmaka i zadrži sve nule kao tekst. Višeredna Oznaka ostaje opis. Brojevi dužine i zagrade iz opisa nisu količina. Redove s istom šifrom ili opisom zadrži odvojeno ako imaju različit Poz.",
+      "quantity = Količina, unit = JK, unitPrice = JC, discountPct = Rbt. kao postotak. PC je cijena nakon rabata, a Iznos je neto iznos reda. Ne računaj niti ispravljaj štampani red na osnovu zaokružene JC ili PC. Lokalni format 1.234,56 znači 1234.56. Brut. težina i polje Narudžba ne pripadaju stavci.",
+      "net = Ukupno ispod artikala, vat = iznos na PDV liniji uz stopu, total = Ukupan iznos u završnom okviru i valuta uz taj iznos. Linija odgovara, šifra PDV grupe i poresko zaglavlje nisu stavke niti alternativni iznosi za plaćanje. Kod jedne jasne PDV stope za cijeli dokument prenesi je na oporezive stavke, inače ostavi pojedinačnu stopu null ako nije odrediva.",
+      "Provjeri redoslijed pozicija i zbir štampanih iznosa redova prema osnovici te osnovicu + PDV prema ukupnom iznosu. Razliku zabilježi uz polje u issues i sačuvaj štampane vrijednosti. Ne popunjavaj odsječene cifre iz susjednog stupca."
+    ]
+  },
+  "stublina": {
+    "supplier": "Stublina d.o.o.",
+    "aliases": ["Stublina"],
+    "samples": "1 fotografija fakture",
+    "focus": "Decimalna tačka, dva rabata i iznosi s PDV-om",
+    "rules": [
+      "Izdavaoca utvrdi prema štampanom bloku STUBLINA DOO na glavnoj stranici. Zanemari dijelove drugog papira i rukom pisane nazive. reference je oznaka iza PORESKA FAKTURA; PFR broj računa nije referenca. date = Datum fakturisanja, ne Datum isporuke ni datum u polju Valuta plaćanja.",
+      "Razdvoji RBR., ŠIFRA i NAZIV ARTIKLA i kada dodiruju jedni druge. Šifra je iz stupca ŠIFRA (npr. 1595), a vodeći tehnički broj poput 4060.05.55 ostaje dio naziva ako je štampan u stupcu NAZIV ARTIKLA. Svaki numerisani red je odvojena stavka. JM je PAR ili KOM prema dokumentu.",
+      "Ovaj ispis koristi decimalnu tačku, a zarez grupiše hiljade. Tako 6.000 u KOL. znači šest, 59.820 u CIJENA znači 59,820 KM i 1,303.40 znači 1303,40 KM. Brojeve čitaj u kontekstu stupca. unitPrice = CIJENA prije rabata. IZNOS uz nju je iznos prije rabata. CIJENA SA PDV i IZNOS SA PDV su bruto vrijednosti.",
+      "Redovni i akcijski rabat su odvojeni postoci (RED i AKC). Ako je samo jedan primijenjen, upiši njega, a oba štampana 0 znače 0. Ako su oba nenulta, izvedi jedinstveni efektivni rabat samo kad jasno slijedi iz štampanog IZNOS i IZNOS BEZ PDV te zabilježi oba izvorna rabata u issues. Inače ostavi discountPct null i prijavi oba postotka. Ne zbrajaj ih napamet.",
+      "vatPct uzmi iz stupca P (postotak), dok je PDV novčani iznos. net = Iznos bez PDV-a nakon rabata, vat = PDV iz podnožja, total i currency = ZA UPLATU, uz kontrolu prema Iznos sa PDV. Prvo Ukupno i ukupni rabati služe provjeri, a nisu stavke. Očekuj sitne razlike između zaokruženih stavki i konačnog poreza; vidljive razlike zabilježi bez prepisivanja totala."
+    ]
+  },
+  "feal": {
+    "supplier": "FEAL d.o.o.",
+    "aliases": ["FEAL", "FEAL Sarajevo"],
+    "samples": "1 fotografija (str. 1 od 3)",
+    "focus": "Višeredne stavke, vodeće nule i nedostajuće stranice",
+    "rules": [
+      "Izdavaoca utvrdi iz zaglavlja FEAL Sarajevo ili punog izdavaoca ako je vidljiv. Alkus je Kupac. reference = puni broj iza Račun/otpremnica … br., sa separatorima i sufiksom. Fiskalni račun i vezna oznaka su odvojena polja. date = Datum dokumenta, ne Datum dospijeća ili Datum isporuke.",
+      "Svaka stavka počinje u stupcu Br. i može zauzeti tri fizička reda. Naziv zadrži uz tehnički opis profila, završnu obradu, leguru i dužinu. Poseban broj u dnu ćelije Naziv artikla je šifra i mora zadržati vodeće nule. Ne zamijeni je oznakom profila iz prve linije. Odvojeni broj i jedinica u stupcu Količina / J.M. pripadaju istom redu.",
+      "unitPrice = Prodajna cijena prije rabata, discountPct = Rabat %. Fakturna cijena je poslije popusta, Suma je neto iznos reda, a pod PDV iznos / PDV% su novčani iznos i, ispod njega, stopa. Za vatPct koristi stopu. Primijeni decimalni zarez, tačku za hiljade i zadrži tri decimale jedinične cijene kad su štampane.",
+      "Pregledaj oznaku stranice (npr. 1/3). Poveži stranice samo ako pripadaju istoj fakturi. Ukloni ponovljena zaglavlja i međuzbirove iz stavki, a zadrži sve čitljive numerisane artikle i fizički broj stranice. Podnožje sa zbirom na zadnjoj stranici koristi za net, vat, total i valutu samo kada je prisutno i pripada istoj fakturi.",
+      "Za fotografiju koja pokazuje samo 1/3 nemoj od sume vidljivih artikala napraviti total cijele fakture niti nagađati valutu. Nevidljiva polja ostavi null i dodaj issue da nedostaju strane 2–3 za provjeru. Rukom pisane napomene, fiskalni isječci i preklopljeni papir nisu dio štampanih vrijednosti."
+    ]
+  }
+}

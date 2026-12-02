@@ -4,6 +4,8 @@ import { api, ApiError, postApi, type Session } from './api';
 import OrderDashboard, { InvoiceDocument } from './OrderDashboard';
 import Chat, { type ChatMessage } from './Chat';
 import Extraction, { draftContext, type Review } from './Extraction';
+import Optimizations from './Optimizations';
+import ScanHistory from './ScanHistory';
 import Users from './Users';
 import { Workspace } from './Workspace';
 import { ThemeToggle } from './ThemeToggle';
@@ -52,12 +54,14 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession }
   busy: boolean; error: string; signOut: () => void; expireSession: () => void;
 }) {
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [scanUsageRevision, setScanUsageRevision] = useState(0);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState(0);
   const [conversations, setConversations] = useState<{ id: number; messages: ChatMessage[] }[]>([]);
   const nextConversationId = useRef(1);
   const navigate = useNavigate();
   const messages = conversations.find(({ id }) => id === conversationId)?.messages ?? [];
+  const refreshUsage = () => setScanUsageRevision((revision) => revision + 1);
 
   function openConversation(id: number) {
     setConversationId(id);
@@ -79,26 +83,30 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession }
   const recentConversations = conversations.map(({ id, messages }) => ({
     id, title: messages[0].content.replace(/\s+/g, ' '),
   }));
-  function storeReview(review: Review) {
+  const storeReview = useCallback((review: Review) => {
     setReviews((current) => current.some(({ id }) => id === review.id)
       ? current.map((currentReview) => currentReview.id === review.id ? review : currentReview)
       : [...current, review]);
-  }
+  }, []);
 
   return (
     <Workspace user={session.user} busy={busy} onLogout={signOut} onSessionExpired={expireSession}
       conversations={recentConversations} conversationId={conversationId}
+      scanUsageRevision={scanUsageRevision}
       onOpenConversation={openConversation} onNewConversation={startConversation}>
-      {(location) => (
+      {(location, actionSlot) => (
         <>
           {error && <p className="notice" role="alert">{error}</p>}
           <Routes location={location}>
             <Route path="/" element={<OrderDashboard onSessionExpired={expireSession} />} />
             <Route path="/fakture/:key" element={<InvoiceDocument onSessionExpired={expireSession} />} />
-            <Route path="/obrada" element={<Extraction token={session.csrfToken} reviews={reviews} activeId={activeId}
-              onSelect={setActiveId} onChange={storeReview} onSessionExpired={expireSession} />} />
+            <Route path="/obrada" element={<Extraction token={session.csrfToken} reviews={reviews} activeId={activeId} actionSlot={actionSlot}
+              onSelect={setActiveId} onChange={storeReview} onSessionExpired={expireSession}
+              onScanCompleted={refreshUsage} />} />
+            <Route path="/optimizacije" element={<Optimizations />} />
+            <Route path="/historija-skeniranja" element={<ScanHistory onSessionExpired={expireSession} />} />
             <Route path="/chat" element={<Chat key={conversationId} token={session.csrfToken} messages={messages} onMessages={storeMessages}
-              drafts={reviews.length ? draftContext(reviews, activeId) : null} onSessionExpired={expireSession} />} />
+              drafts={reviews.length ? draftContext(reviews, activeId) : null} onSessionExpired={expireSession} onReplyCompleted={refreshUsage} />} />
             <Route path="/korisnici" element={session.user.canManageUsers ? <Users onSessionExpired={expireSession} /> : <Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

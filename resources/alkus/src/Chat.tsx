@@ -3,7 +3,9 @@ import { ArrowUp, Bot, FileText, MessageCircle, Plus, Shuffle } from 'lucide-rea
 import { Link, useLocation } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import type { Root, RootContent } from 'mdast';
 import { ApiError, postApi } from './api';
+import { displayDecimal, formatDate } from './format';
 import { pickChatPrompts } from './chatPrompts';
 import { TableFrame } from './records';
 import { TypewriterText } from './TypewriterText';
@@ -36,8 +38,26 @@ function fitTextarea(field: HTMLTextAreaElement | null) {
   field.style.height = `${field.scrollHeight}px`;
 }
 
+function localizeAnswer() {
+  function visit(node: Root | RootContent, decimal = false) {
+    if (node.type === 'text') {
+      node.value = node.value.replace(/(?<![\w-])\d{4}-\d{2}-\d{2}(?![\w-])/g, (date) => formatDate(date, date));
+      if (decimal && /^[+-]?\d+\.\d+(?:\s*[%A-Za-z]+)?$/.test(node.value.trim())) node.value = displayDecimal(node.value);
+    } else if (node.type === 'table') {
+      const numericColumns = node.children[0]?.children.map((cell) => cell.children.some((item) =>
+        item.type === 'text' && /iznos|količin|cijen|rabat|osnovic|pdv|plaćan|trošak|zbir|ukupno/i.test(item.value)));
+      for (const row of node.children.slice(1)) {
+        row.children.forEach((cell, index) => visit(cell, numericColumns?.[index]));
+      }
+    } else if ('children' in node) {
+      node.children.forEach((child) => visit(child, decimal));
+    }
+  }
+  return (tree: Root) => visit(tree);
+}
+
 function renderMessage(content: string) {
-  return <div className="chat-markdown"><Markdown skipHtml remarkPlugins={[remarkGfm]}
+  return <div className="chat-markdown"><Markdown skipHtml remarkPlugins={[remarkGfm, localizeAnswer]}
     components={{
       a: ({ children }) => <span>{children}</span>,
       img: () => null,
@@ -60,16 +80,17 @@ function Thinking() {
   );
 }
 
-export default function Chat({ token, messages, onMessages, drafts, onSessionExpired }: {
+export default function Chat({ token, messages, onMessages, drafts, onSessionExpired, onReplyCompleted }: {
   token: string; messages: ChatMessage[]; onMessages: (messages: ChatMessage[]) => void;
   drafts: string | null; onSessionExpired: () => void;
+  onReplyCompleted: () => void;
 }) {
   const location = useLocation();
   const [question, setQuestion] = useState('');
   const [pending, setPending] = useState('');
   const [typingIndex, setTypingIndex] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const [attachDrafts, setAttachDrafts] = useState(Boolean(location.state?.includeDrafts));
+  const [withoutDrafts, setWithoutDrafts] = useState<string>();
   const [starters, setStarters] = useState(() => pickChatPrompts());
   const [greeting, setGreeting] = useState(() => pickGreeting());
   const form = useRef<HTMLFormElement>(null);
@@ -151,9 +172,10 @@ export default function Chat({ token, messages, onMessages, drafts, onSessionExp
     try {
       const { answer, sources, suggestions } = await postApi<{ answer: string; sources: InvoiceSource[]; suggestions: FollowUp[] }>('ai/chat', token, {
         messages: next.slice(-11).map(({ role, content }) => ({ role, content: content.slice(0, 5000) })),
-        draft: attachDrafts ? drafts : null,
+        draft: location.state?.includeDrafts === true && withoutDrafts !== location.key ? drafts : null,
       }, controller.signal);
       if (controller.signal.aborted) return;
+      onReplyCompleted();
       setTypingIndex(next.length);
       onMessages([...next, { role: 'assistant', content: answer, sources, suggestions }]);
     } catch (error) {
@@ -214,7 +236,7 @@ export default function Chat({ token, messages, onMessages, drafts, onSessionExp
           <div className="prompt-grid">
             {empty ? starters.map(({ title, icon: Icon, text }) => (
               <button type="button" key={title} title={text}
-                onClick={() => { setQuestion(text); setAttachDrafts(false); textarea.current?.focus({ preventScroll: true }); }}>
+                onClick={() => { setQuestion(text); setWithoutDrafts(location.key); textarea.current?.focus({ preventScroll: true }); }}>
                 <Icon size={18} aria-hidden="true" /><span>{title}</span>
               </button>
             )) : followUps.map(({ label, prompt }) => (
@@ -229,11 +251,6 @@ export default function Chat({ token, messages, onMessages, drafts, onSessionExp
         </div>}
         <form className="composer" ref={form} onSubmit={submit}>
           {error && <p className="notice" role="alert">{error}</p>}
-          {drafts && (
-            <div className="composer-meta">
-              <label className="attach-drafts"><input type="checkbox" checked={attachDrafts} onChange={(event) => setAttachDrafts(event.target.checked)} />Priloži kontekst nacrta</label>
-            </div>
-          )}
           <div className="composer-input">
             {messages.length > 0 && <button type="button" className="icon-button" title="Novi razgovor" aria-label="Novi razgovor" disabled={!!pending}
               onClick={startConversation}><Plus size={19} /></button>}

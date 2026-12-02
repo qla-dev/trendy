@@ -18,7 +18,7 @@ export type InvoiceDetail = {
 };
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(public readonly status: number, message: string, public readonly code?: string) {
     super(message);
   }
 }
@@ -31,7 +31,7 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    throw new ApiError(response.status, data?.message || 'Zahtjev nije uspio.');
+    throw new ApiError(response.status, data?.message || 'Zahtjev nije uspio.', data?.code);
   }
   return response.json();
 }
@@ -43,5 +43,33 @@ export function postApi<T>(path: string, csrfToken: string, body: object, signal
     headers: { 'X-CSRF-TOKEN': csrfToken, ...(!upload && { 'Content-Type': 'application/json' }) },
     body: upload ? body : JSON.stringify(body),
     signal,
+  });
+}
+
+export function uploadApi<T>(path: string, csrfToken: string, body: FormData, signal: AbortSignal, onUploaded: () => void) {
+  return new Promise<T>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const abort = () => request.abort();
+    if (signal.aborted) {
+      reject(new DOMException('Zahtjev je prekinut.', 'AbortError'));
+      return;
+    }
+    request.open('POST', `/alkus/api/${path}`);
+    request.responseType = 'json';
+    request.setRequestHeader('Accept', 'application/json');
+    request.setRequestHeader('X-CSRF-TOKEN', csrfToken);
+    request.upload.onload = onUploaded;
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300 && request.response) {
+        resolve(request.response);
+      } else {
+        reject(new ApiError(request.status || 502, request.response?.message || 'Obrada dokumenta nije završena.', request.response?.code));
+      }
+    };
+    request.onerror = () => reject(new Error('Obrada dokumenta nije završena.'));
+    request.onabort = () => reject(new DOMException('Zahtjev je prekinut.', 'AbortError'));
+    request.onloadend = () => signal.removeEventListener('abort', abort);
+    signal.addEventListener('abort', abort, { once: true });
+    request.send(body);
   });
 }

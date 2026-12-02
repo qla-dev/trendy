@@ -1,0 +1,12 @@
+.localized-date { position: relative; display: block; }
+.localized-date input { padding-inline-end: 1.85rem; cursor: pointer; }
+.localized-date-icon { position: absolute; inset-inline-end: .55rem; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
+.alkus-calendar.flatpickr-calendar { z-index: 20; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--popover-shadow); }
+.alkus-calendar.flatpickr-calendar::before, .alkus-calendar.flatpickr-calendar::after { display: none; }
+.alkus-calendar .flatpickr-months :is(.flatpickr-prev-month, .flatpickr-next-month) { fill: var(--ink); color: var(--ink); }
+.alkus-calendar :is(.flatpickr-month, .flatpickr-weekday, .flatpickr-day, .flatpickr-monthDropdown-months, .flatpickr-monthDropdown-months option) { color: var(--ink); background: var(--surface); }
+.alkus-calendar .flatpickr-current-month input.cur-year { display: inline-block; width: 100%; min-height: 0; padding: 0 .3em; border: 0; background: transparent; color: var(--ink); border-radius: 0; }
+.alkus-calendar .flatpickr-monthDropdown-months { appearance: auto; width: auto; min-height: 0; }
+.alkus-calendar .flatpickr-day:is(.prevMonthDay, .nextMonthDay, .flatpickr-disabled) { color: var(--muted); }
+.alkus-calendar .flatpickr-day:is(:hover, :focus) { background: var(--hover); border-color: var(--hover); }
+.alkus-calendar .flatpickr-day.selected { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }

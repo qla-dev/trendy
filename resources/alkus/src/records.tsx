@@ -5,7 +5,7 @@ import { ApiError } from './api';
 import './records.css';
 
 export function ScreenHeader({ icon: Icon, title, description, children }: {
-  icon: LucideIcon; title: string; description?: string; children?: ReactNode;
+  icon: LucideIcon; title: string; description?: ReactNode; children?: ReactNode;
 }) {
   return <header className="record-header">
     <div className="record-title"><span className="record-icon"><Icon size={20} aria-hidden="true" /></span>
@@ -81,7 +81,8 @@ export function FilterPopover({ anchor, id, title, icon: Icon, onClear, onClose,
   }, [anchor]);
   useEffect(() => {
     function dismiss(event: PointerEvent) {
-      if (event.target instanceof Node && !ref.current?.contains(event.target) && !anchor.contains(event.target)) onClose();
+      if (event.target instanceof Node && !ref.current?.contains(event.target) && !anchor.contains(event.target)
+        && !(event.target instanceof Element && event.target.closest('.alkus-calendar'))) onClose();
     }
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
@@ -96,7 +97,9 @@ export function FilterPopover({ anchor, id, title, icon: Icon, onClear, onClose,
       }
     }}
     onBlur={(event) => {
-      if (event.relatedTarget !== anchor && !event.currentTarget.contains(event.relatedTarget)) onClose();
+      if (event.relatedTarget !== anchor && !event.currentTarget.contains(event.relatedTarget)
+        && !(event.relatedTarget instanceof Element && event.relatedTarget.closest('.alkus-calendar'))
+        && !(event.relatedTarget === null && document.querySelector('.alkus-calendar.open'))) onClose();
     }}>
     <div className="filter-popover-heading">
       <span id={id + '-title'}><Icon size={16} aria-hidden="true" />{title}</span>
@@ -106,13 +109,13 @@ export function FilterPopover({ anchor, id, title, icon: Icon, onClear, onClose,
   </div>, document.body);
 }
 
-export function RecordTable({ title, headings, children, className, loading = false, empty }: {
+export function RecordTable({ title, headings, children, className, loading = false, empty, fixedActions = false }: {
   title: string; headings: (string | { label: string; content: ReactNode; direction?: 'ascending' | 'descending' })[];
-  children?: ReactNode; className?: string; loading?: boolean; empty?: ReactNode;
+  children?: ReactNode; className?: string; loading?: boolean; empty?: ReactNode; fixedActions?: boolean;
 }) {
   return <TableFrame title={title}>
     {loading && <span className="visually-hidden" role="status">Učitavanje podataka…</span>}
-    <table className={`data-table${className ? ' ' + className : ''}`} aria-busy={loading}>
+    <table className={`data-table${fixedActions ? ' has-fixed-actions' : ''}${className ? ' ' + className : ''}`} aria-busy={loading}>
       <thead><tr>{headings.map((heading) => typeof heading === 'string'
         ? <th scope="col" key={heading}>{heading}</th>
         : <th scope="col" key={heading.label} aria-sort={heading.direction}>{heading.content}</th>)}</tr></thead>

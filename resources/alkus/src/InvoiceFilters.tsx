@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { BadgeCheck, CalendarDays, Check, ChevronDown, Coins, FileText, Layers, Link2, Package, RotateCcw, Search, Warehouse, type LucideIcon } from 'lucide-react';
 import type { InvoicePage } from './api';
+import { decimalPattern, displayDecimal } from './format';
+import { DateField } from './LocalizedFields';
 import { FilterPopover } from './records';
 
 type Field = { key: string; title: string; type?: 'date' | 'number'; choices?: Record<string, string> };
@@ -18,6 +20,7 @@ export default function InvoiceFilters({ params, data, apply, reset }: {
   params: URLSearchParams; data?: InvoicePage; apply: (patch: Record<string, string>) => void; reset: () => void;
 }) {
   const [open, setOpen] = useState<{ key: string; anchor: HTMLButtonElement }>();
+  const [dates, setDates] = useState<Record<string, string>>({});
   const groups: Group[] = [
     { key: 'type', title: 'Tip dokumenta', icon: FileText, fields: [{ key: 'type', title: 'Tip dokumenta', choices: data?.types ?? { 1000: 'Nabavka robe i materijala', 1200: 'Računi troškova' } }] },
     { key: 'dates', title: 'Datumi', icon: CalendarDays, fields: [{ key: 'dateBy', title: 'Vrsta datuma', choices: dateTypes }, { key: 'from', title: 'Od', type: 'date' }, { key: 'to', title: 'Do', type: 'date' }] },
@@ -57,7 +60,10 @@ export default function InvoiceFilters({ params, data, apply, reset }: {
       {groups.map(({ key, title, icon: Icon, fields }) => <button key={key} type="button"
         className={`filter-pill${fields.some((field) => params.has(field.key)) ? ' chosen' : ''}`}
         aria-expanded={open?.key === key} aria-haspopup="dialog" aria-controls={open?.key === key ? 'invoice-filter-detail' : undefined}
-        onClick={(event) => setOpen(open?.key === key ? undefined : { key, anchor: event.currentTarget })}><Icon size={16} />{title}<ChevronDown size={14} /></button>)}
+        onClick={(event) => {
+          setDates({ from: params.get('from') ?? '', to: params.get('to') ?? '' });
+          setOpen(open?.key === key ? undefined : { key, anchor: event.currentTarget });
+        }}><Icon size={16} />{title}<ChevronDown size={14} /></button>)}
     </div>
     {open && group && <FilterPopover key={group.key} anchor={open.anchor} id="invoice-filter-detail" title={group.title} icon={group.icon}
       onClose={() => setOpen(undefined)} onClear={() => closeAndApply(Object.fromEntries(group.fields.map(({ key }) => [key, ''])))}>
@@ -72,14 +78,24 @@ export default function InvoiceFilters({ params, data, apply, reset }: {
         {!fieldChoices(singleChoice, params).length && <p className="muted">Nema dostupnih vrijednosti.</p>}
       </div> : <form className="filter-detail" onSubmit={(event) => {
         event.preventDefault();
-        closeAndApply(Object.fromEntries([...new FormData(event.currentTarget)].map(([name, value]) => [name, String(value).trim()])));
+        closeAndApply(Object.fromEntries([...new FormData(event.currentTarget)].map(([name, value]) => [
+          name, group.fields.find(({ key }) => key === name)?.type === 'number' ? String(value).trim().replace(',', '.') : String(value).trim(),
+        ])));
       }}>
         {group.fields.map((field, index) => <label key={field.key}>{field.title}
           {field.choices ? <select name={field.key} defaultValue={params.get(field.key) ?? ''} data-filter-focus={index === 0 ? '' : undefined}>
             <option value="">{field.key === 'dateBy' ? 'Datum dokumenta' : 'Sve vrijednosti'}</option>
             {fieldChoices(field, params).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select> : <input name={field.key} type={field.type ?? 'text'} maxLength={80} step={field.type === 'number' ? 'any' : undefined}
-            defaultValue={params.get(field.key) ?? ''} data-filter-focus={index === 0 ? '' : undefined} />}
+          </select> : field.type === 'date' ? <>
+            <DateField label={field.title} value={dates[field.key] ?? ''} onChange={(value) => setDates((current) => ({ ...current, [field.key]: value }))} />
+            <input type="hidden" name={field.key} value={dates[field.key] ?? ''} />
+          </> : <input name={field.key} maxLength={80} inputMode={field.type === 'number' ? 'decimal' : undefined}
+            pattern={field.type === 'number' ? decimalPattern : undefined}
+            defaultValue={field.type === 'number' ? displayDecimal(params.get(field.key)) : params.get(field.key) ?? ''}
+            onInput={field.type === 'number' ? (event) => {
+              event.currentTarget.value = displayDecimal(event.currentTarget.value);
+            } : undefined}
+            data-filter-focus={index === 0 ? '' : undefined} />}
         </label>)}
         <button className="button primary" type="submit">Primijeni</button>
       </form>}
