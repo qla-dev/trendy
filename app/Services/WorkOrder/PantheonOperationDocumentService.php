@@ -130,6 +130,14 @@ class PantheonOperationDocumentService
                 // corresponding total duration for the closed quantity.
                 $workerMinutesPerPiece = (string) ($workerEntry['minutes_per_unit'] ?? '0');
                 $workerTotalMinutes = $this->calculator->multiply($workerMinutesPerPiece, $producedQuantity);
+                // Mjereni rad (task 02) donosi neto minute intervala i Tn
+                // podijeljen na ispravno + škart, te stvarne datume rada.
+                if (isset($workerEntry['total_minutes'])) {
+                    $workerTotalMinutes = (string) $workerEntry['total_minutes'];
+                    $workerMinutesPerPiece = (string) $workerEntry['minutes_per_piece'];
+                }
+                $beginAt = $workerEntry['begin_at'] ?? null;
+                $endAt = $workerEntry['end_at'] ?? null;
 
                 $connection->table('dbo.tHF_WOExItemWork')->insert([
                     'acWorker' => (string) ($workerEntry['worker']['worker'] ?? ''),
@@ -137,7 +145,9 @@ class PantheonOperationDocumentService
                     'anQty' => 0,
                     'anPlanQty' => 0,
                     'anTime' => $workerTotalMinutes,
-                    'adDate' => $now->copy()->startOfDay(),
+                    'adDate' => $beginAt instanceof \DateTimeInterface
+                        ? Carbon::instance($beginAt)->startOfDay()
+                        : $now->copy()->startOfDay(),
                     'adTimeChg' => $now,
                     'anUserChg' => $userId,
                     'adTimeIns' => $now,
@@ -149,14 +159,20 @@ class PantheonOperationDocumentService
                     // separately while document quantities use net minutes.
                     'anHoldUp' => (string) ($workerEntry['downtime'] ?? '0.000000'),
                     'acHoldUpType' => '0',
-                    'adBeginTime' => $this->workTimeDate($now, $workerEntry['start_time'] ?? null),
-                    'adEndTime' => $this->workTimeDate($now, $workerEntry['end_time'] ?? null),
+                    'adBeginTime' => $beginAt instanceof \DateTimeInterface
+                        ? Carbon::instance($beginAt)
+                        : $this->workTimeDate($now, $workerEntry['start_time'] ?? null),
+                    'adEndTime' => $endAt instanceof \DateTimeInterface
+                        ? Carbon::instance($endAt)
+                        : $this->workTimeDate($now, $workerEntry['end_time'] ?? null),
                     'acET' => '',
                     'acWorkTimeType' => '3',
                     'anRatifyPcs' => 0,
                     'anRatifyTime' => 0,
                     'anSubNo' => $workEntryNo,
-                    'acNote' => '',
+                    // acResursID ima FK na tHF_SetResurs, koji nema mašine,
+                    // pa oznaka mašine ide u napomenu.
+                    'acNote' => mb_substr((string) ($workerEntry['note'] ?? ''), 0, 2000),
                     'acParentWorker' => '',
                     'anTn' => $workerMinutesPerPiece,
                     'anTpf' => 0,

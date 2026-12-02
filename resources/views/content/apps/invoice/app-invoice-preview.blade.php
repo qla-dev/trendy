@@ -2674,6 +2674,12 @@
             </div>
             <!-- Operacija Tab -->
             <div class="tab-pane fade" id="tab-operacija" role="tabpanel">
+              @if(!empty($operatorWorkUrl ?? ''))
+                @include('content.apps.invoice.partials.operator-work-panel', [
+                  'operatorWorkId' => $workOrderRouteId,
+                  'operatorFocusTab' => $currentUser && strtolower((string) ($currentUser->role ?? '')) === 'proizvodnja',
+                ])
+              @endif
               <div class="table-responsive wo-sastavnica-table-wrap">
                 <table class="table" id="operacija-table">
                   <thead>
@@ -3001,7 +3007,8 @@
         </ul>
         <div class="tab-content pt-1">
           <div class="tab-pane fade show active" id="close-work-order-operations" role="tabpanel">
-            <div class="table-responsive">
+            <div id="wo-close-measured-work" class="d-none" aria-live="polite"></div>
+            <div class="table-responsive" id="wo-close-manual-operations">
               <table class="table align-middle wo-close-table">
                 <thead>
                   <tr>
@@ -3357,6 +3364,8 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
       departmentUpdateUrl: @json($departmentUpdateUrl),
       protectionOptionStoreUrl: @json($protectionOptionStoreUrl),
       closeUrl: @json($closeWorkOrderUrl),
+      measuredWorkUrl: @json($hasLoadedWorkOrder && auth()->user() && method_exists(auth()->user(), 'canSeeFaza3Preview') && auth()->user()->canSeeFaza3Preview() ? route('app-invoice-measured-work', ['id' => $workOrderRouteId]) : ''),
+      manualWorkUrl: @json($hasLoadedWorkOrder ? route('app-invoice-operator-work-manual', ['id' => $workOrderRouteId]) : ''),
       workersUrl: @json($pantheonWorkersUrl),
       operationsUrl: @json($allOperationsFetchUrl),
       materialsUrl: @json($allMaterialsFetchUrl),
@@ -3395,6 +3404,8 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
     var closeWorkOrderButton = document.getElementById('wo-close-order-btn');
     var closeWorkOrderSubmit = document.getElementById('wo-close-submit-btn');
     var closeWorkOrderModal = document.getElementById('close-work-order-modal');
+    // FAZA 3 task 02: RN s evidencijom rada operatera zaključuje se iz intervala.
+    var closeMeasuredWork = { mode: 'manual', blocked: false };
     var pantheonWorkerSearchCache = Object.create(null);
     var closingCatalogSearchCache = {
       operations: Object.create(null),
@@ -3870,7 +3881,7 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
 
     function validateWorkOrderClosing(showErrors) {
       var rows = Array.prototype.slice.call(document.querySelectorAll('.wo-close-operation-row[data-item-qid]'));
-      var allValid = rows.length > 0;
+      var allValid = rows.length > 0 && !closeMeasuredWork.blocked;
       var numericPattern = /^(?:0|[1-9]\d*)(?:[.,]\d+)?$/;
 
       rows.forEach(function (row) {
@@ -4862,8 +4873,235 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
         + '</div>';
     }
 
+    function formatMeasuredMinutes(value) {
+      var number = Number(value || 0);
+      return (Math.round(number * 10) / 10).toLocaleString('bs-BA');
+    }
+
+    function formatMeasuredDate(iso) {
+      var date = new Date(iso);
+      if (isNaN(date.getTime())) return '';
+      var pad = function (n) { return String(n).padStart(2, '0'); };
+      return pad(date.getDate()) + '.' + pad(date.getMonth() + 1) + '. ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+    }
+
+    function renderClosingMeasuredWork(data) {
+      var container = document.getElementById('wo-close-measured-work');
+      var manual = document.getElementById('wo-close-manual-operations');
+      if (!container || !manual) return;
+
+      var measured = data && data.mode === 'intervals';
+      closeMeasuredWork.mode = measured ? 'intervals' : 'manual';
+      closeMeasuredWork.blocked = measured && (data.blocking || []).length > 0;
+      closeMeasuredWork.machines = (data && data.machines) || [];
+      container.classList.toggle('d-none', !measured);
+      manual.classList.toggle('d-none', measured);
+      if (!measured) {
+        container.innerHTML = '';
+        return;
+      }
+
+      var rows = (data.operations || []).map(function (operation) {
+        var entries = operation.entries.length ? operation.entries : [];
+        var entryRows = entries.map(function (entry) {
+          var holdupReasons = (entry.holdups || []).map(function (holdup) {
+            return holdup.reason_name + (holdup.note ? ' (' + holdup.note + ')' : '');
+          }).join(', ');
+          return '<tr>'
+            + '<td></td><td></td>'
+            + '<td>' + escapeClosingHtml(entry.worker)
+              + (entry.manual ? ' <span class="badge bg-light-info">dodano ručno</span>' : '')
+              + (entry.corrected ? ' <span class="badge bg-light-warning">ispravka</span>' : '') + '</td>'
+            + '<td>' + escapeClosingHtml(entry.machine || '–') + '</td>'
+            + '<td>' + formatMeasuredDate(entry.started_at) + '</td>'
+            + '<td>' + formatMeasuredDate(entry.ended_at) + '</td>'
+            + '<td class="text-end">' + formatMeasuredMinutes(entry.gross_minutes) + '</td>'
+            + '<td class="text-end"' + (holdupReasons ? ' title="' + escapeClosingHtml(holdupReasons) + '"' : '') + '>' + formatMeasuredMinutes(entry.holdup_minutes) + '</td>'
+            + '<td class="text-end">' + formatMeasuredMinutes(entry.break_minutes) + '</td>'
+            + '<td class="text-end fw-bold">' + formatMeasuredMinutes(entry.net_minutes) + '</td>'
+            + '</tr>';
+        }).join('');
+        var openNote = (operation.open || []).length
+          ? ' <span class="badge bg-light-danger">otvoren rad: ' + escapeClosingHtml(operation.open.join(', ')) + '</span>'
+          : '';
+        return '<tr class="table-light">'
+          + '<td>' + escapeClosingHtml(String(operation.position)) + '</td>'
+          + '<td><strong>' + escapeClosingHtml(operation.code) + '</strong></td>'
+          + '<td colspan="4">' + escapeClosingHtml(operation.name) + openNote
+            + (data.can_add_manual_work ? ' ' + manualWorkButton(operation, 'btn-link p-0 ms-50', '+ propušteni rad') : '') + '</td>'
+          + '<td class="text-end">' + formatMeasuredMinutes(operation.gross_minutes) + '</td>'
+          + '<td class="text-end">' + formatMeasuredMinutes(operation.holdup_minutes) + '</td>'
+          + '<td class="text-end">' + formatMeasuredMinutes(operation.break_minutes) + '</td>'
+          + '<td class="text-end fw-bold">' + formatMeasuredMinutes(operation.net_minutes) + '</td>'
+          + '</tr>' + entryRows;
+      }).join('');
+
+      var blocking = (data.blocking || []).length
+        ? '<div class="alert alert-danger p-1 mb-1"><strong>Radni nalog se ne može zaključiti dok evidencija rada nije kompletna.</strong><ul class="mb-0">'
+          + data.blocking.map(function (message) { return '<li>' + escapeClosingHtml(message) + '</li>'; }).join('')
+          + '</ul><div class="small mt-50">Operater treba završiti rad, a propušten kraj ispravlja voditelj na stranici Rad operatera.'
+          + ((data.missing || []).length ? ' Rad koji uopšte nije zabilježen voditelj dodaje dugmetom ispod.' : '') + '</div>'
+          + (data.can_add_manual_work && (data.missing || []).length
+            ? '<div class="d-flex flex-wrap gap-50 mt-50">' + data.missing.map(function (operation) {
+                return manualWorkButton(operation, 'btn-outline-danger btn-sm', 'Dodaj propušteni rad: ' + operation.code + ' (poz. ' + operation.position + ')');
+              }).join('') + '</div>'
+            : '')
+          + '</div>'
+        : '';
+      var notices = (data.notices || []).length
+        ? '<div class="alert alert-warning p-1 mb-1">' + data.notices.map(escapeClosingHtml).join('<br>') + '</div>'
+        : '';
+
+      container.innerHTML = '<div class="alert alert-info p-1 mb-1">Operacije se popunjavaju iz evidencije rada operatera i nisu za ručni unos. '
+        + 'Od bruto vremena se odbijaju zastoji i smjenske pauze, a preklapanje se odbija jednom. Neto minute idu u 6600.</div>'
+        + blocking + notices
+        + '<div class="table-responsive"><table class="table table-sm align-middle wo-close-measured-table">'
+        + '<thead><tr><th>Poz.</th><th>Operacija</th><th>Radnik</th><th>Mašina</th><th>Početak</th><th>Kraj</th>'
+        + '<th class="text-end">Bruto</th><th class="text-end">Zastoj</th><th class="text-end">Pauza</th><th class="text-end">Neto (min)</th></tr></thead>'
+        + '<tbody>' + (rows || '<tr><td colspan="10" class="text-muted">Nema završenog rada.</td></tr>') + '</tbody>'
+        + '<tfoot><tr><th colspan="9" class="text-end">Ukupno neto</th><th class="text-end">' + formatMeasuredMinutes(data.net_minutes) + '</th></tr></tfoot>'
+        + '</table></div>';
+    }
+
+    function manualWorkButton(operation, classes, label) {
+      return '<button type="button" class="btn ' + classes + '" data-add-manual-work="' + Number(operation.item_qid) + '"'
+        + ' data-label="' + escapeClosingHtml(operation.code + ' (poz. ' + operation.position + ') ' + operation.name) + '">'
+        + escapeClosingHtml(label) + '</button>';
+    }
+
+    function openManualWorkForm(itemQid, label) {
+      var machines = closeMeasuredWork.machines || [];
+      var nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      var workerOptions = Object.create(null);
+      var html = '<div class="text-start">'
+        + '<p class="mb-1 small text-muted">' + escapeClosingHtml(label) + '</p>'
+        + '<label class="form-label" for="wo-manual-worker">Radnik</label>'
+        + '<input class="form-control mb-1" id="wo-manual-worker" list="wo-manual-worker-list" autocomplete="off" placeholder="Upišite ime radnika">'
+        + '<datalist id="wo-manual-worker-list"></datalist>'
+        + '<div class="row g-1 mb-1">'
+        + '<div class="col-6"><label class="form-label" for="wo-manual-start">Početak</label><input class="form-control" type="datetime-local" id="wo-manual-start" max="' + nowLocal + '"></div>'
+        + '<div class="col-6"><label class="form-label" for="wo-manual-end">Kraj</label><input class="form-control" type="datetime-local" id="wo-manual-end" max="' + nowLocal + '"></div>'
+        + '</div>'
+        + '<label class="form-label" for="wo-manual-machine">Mašina <span class="text-muted">(nije obavezno)</span></label>'
+        + '<select class="form-select mb-1" id="wo-manual-machine"><option value="">—</option>'
+        + machines.map(function (machine) { return '<option value="' + escapeClosingHtml(machine.id) + '">' + escapeClosingHtml(machine.name) + '</option>'; }).join('')
+        + '</select>'
+        + '<label class="form-label" for="wo-manual-reason">Razlog</label>'
+        + '<input class="form-control" id="wo-manual-reason" maxlength="500" placeholder="npr. operater zaboravio skenirati">'
+        + '<div class="small text-muted mt-50">Bez zastoja i pauza: pauze se odbijaju automatski. Unos se bilježi s vašim imenom i razlogom.</div>'
+        + '</div>';
+
+      Swal.fire(swalWithTheme({
+        title: 'Dodaj propušteni rad',
+        html: html,
+        target: closeWorkOrderModal,
+        showCancelButton: true,
+        confirmButtonText: 'Dodaj rad',
+        cancelButtonText: 'Odustani',
+        customClass: { confirmButton: 'btn btn-primary me-1', cancelButton: 'btn btn-outline-secondary' },
+        buttonsStyling: false,
+        didOpen: function () {
+          var input = document.getElementById('wo-manual-worker');
+          var list = document.getElementById('wo-manual-worker-list');
+          var timer = null;
+          input.addEventListener('input', function () {
+            clearTimeout(timer);
+            var term = input.value.trim();
+            if (term.length < 2 || workerOptions[term]) return;
+            timer = setTimeout(function () {
+              fetch(mutationConfig.workersUrl + (mutationConfig.workersUrl.indexOf('?') === -1 ? '?' : '&') + 'q=' + encodeURIComponent(term), { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+                .then(function (response) { return response.json(); })
+                .then(function (body) {
+                  list.innerHTML = '';
+                  (body.data || []).forEach(function (worker) {
+                    workerOptions[worker.text] = worker.id;
+                    var option = document.createElement('option');
+                    option.value = worker.text;
+                    list.appendChild(option);
+                  });
+                })
+                .catch(function () {});
+            }, 250);
+          });
+          input.focus();
+        },
+        preConfirm: function () {
+          var workerText = document.getElementById('wo-manual-worker').value.trim();
+          var payload = {
+            item_qid: itemQid,
+            worker_id: workerOptions[workerText] || null,
+            started_at: document.getElementById('wo-manual-start').value,
+            ended_at: document.getElementById('wo-manual-end').value,
+            machine: document.getElementById('wo-manual-machine').value || null,
+            reason: document.getElementById('wo-manual-reason').value.trim()
+          };
+          if (!payload.worker_id) { Swal.showValidationMessage('Odaberite radnika sa spiska.'); return false; }
+          if (!payload.started_at || !payload.ended_at) { Swal.showValidationMessage('Unesite početak i kraj rada.'); return false; }
+          if (payload.reason.length < 3) { Swal.showValidationMessage('Upišite razlog.'); return false; }
+
+          return fetch(mutationConfig.manualWorkUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': mutationConfig.csrfToken },
+            body: JSON.stringify(payload)
+          }).then(function (response) {
+            return response.json().then(function (body) {
+              if (!response.ok) throw new Error(body && body.message ? body.message : 'Rad nije dodan.');
+              return body;
+            });
+          }).catch(function (error) {
+            Swal.showValidationMessage(error.message);
+            return false;
+          });
+        }
+      })).then(function (result) {
+        if (result.isConfirmed && result.value) {
+          loadClosingMeasuredWork();
+        }
+      });
+    }
+
+    var measuredWorkContainer = document.getElementById('wo-close-measured-work');
+    if (measuredWorkContainer) {
+      measuredWorkContainer.addEventListener('click', function (event) {
+        var button = event.target.closest('[data-add-manual-work]');
+        if (!button) return;
+        openManualWorkForm(Number(button.getAttribute('data-add-manual-work')), button.getAttribute('data-label') || '');
+      });
+    }
+
+    function loadClosingMeasuredWork() {
+      if (!mutationConfig.measuredWorkUrl) return;
+      // Dok se ne zna način zaključivanja, dugme ostaje onemogućeno.
+      closeMeasuredWork.blocked = true;
+      validateWorkOrderClosing(false);
+      fetch(mutationConfig.measuredWorkUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+        .then(function (response) {
+          return response.json().then(function (body) {
+            if (!response.ok) throw new Error(body && body.message ? body.message : 'Evidencija rada nije učitana.');
+            return body.data;
+          });
+        })
+        .then(function (data) {
+          renderClosingMeasuredWork(data);
+        })
+        .catch(function (error) {
+          // Server ionako provjerava kompletnost pri zaključivanju.
+          closeMeasuredWork.blocked = false;
+          var container = document.getElementById('wo-close-measured-work');
+          if (container) {
+            container.classList.remove('d-none');
+            container.innerHTML = '<div class="alert alert-warning p-1 mb-1">' + escapeClosingHtml(error.message) + '</div>';
+          }
+        })
+        .then(function () {
+          validateWorkOrderClosing(false);
+        });
+    }
+
     if (closeWorkOrderModal) {
       closeWorkOrderModal.addEventListener('shown.bs.modal', function () {
+        loadClosingMeasuredWork();
         ensureOp30Rows();
         closeWorkOrderModal.querySelectorAll('.wo-close-operation-row').forEach(function (row) {
           resetCloseOperationActionButtons(row);

@@ -28,6 +28,31 @@ class WorkOrderClosingController extends Controller
         ]);
     }
 
+    /** Mjereni rad za modal Zaključi RN (FAZA 3, task 02). */
+    public function measuredWork(Request $request, string $id, WorkOrderClosingService $closing, \App\Services\OperatorWork\OperatorWorkService $work): JsonResponse
+    {
+        try {
+            $user = $request->user();
+            if (!$this->usesMeasuredWork($user)) {
+                // FAZA 3 probni rad: ostali korisnici zatvaraju RN starim ručnim unosom.
+                return response()->json(['data' => ['mode' => 'manual']]);
+            }
+            $canAdd = is_object($user) && method_exists($user, 'isAdmin') && $user->isAdmin();
+
+            return response()->json(['data' => $closing->closingWorkSummary($id) + [
+                // Propušteni rad unosi samo voditelj (admin), isto kao ispravku.
+                'can_add_manual_work' => $canAdd,
+                'machines' => $canAdd
+                    ? array_values(array_filter($work->overview(0)['machines'], fn (array $machine) => $machine['active'] ?? true))
+                    : [],
+            ]]);
+        } catch (Throwable $exception) {
+            Log::error('Measured work summary failed.', ['work_order' => $id, 'message' => $exception->getMessage()]);
+
+            return response()->json(['message' => 'Evidencija rada nije učitana. ' . $exception->getMessage()], 422);
+        }
+    }
+
     public function close(CloseWorkOrderRequest $request, string $id, WorkOrderClosingService $closing): JsonResponse
     {
         try {
@@ -39,7 +64,8 @@ class WorkOrderClosingController extends Controller
                 trim((string) ($user->username ?? '')),
                 $request->validated()['materials'] ?? [],
                 $request->validated()['receipts'] ?? null,
-                trim((string) ($user->name ?? ''))
+                trim((string) ($user->name ?? '')),
+                $this->usesMeasuredWork($user)
             );
 
             return response()->json(['message' => $result['message'], 'data' => $result]);
@@ -63,6 +89,11 @@ class WorkOrderClosingController extends Controller
                 'message' => $this->userFacingCloseError($exception, $status),
             ], $status);
         }
+    }
+
+    private function usesMeasuredWork(mixed $user): bool
+    {
+        return is_object($user) && method_exists($user, 'canSeeFaza3Preview') && $user->canSeeFaza3Preview();
     }
 
     private function userFacingCloseError(Throwable $exception, int $status): string

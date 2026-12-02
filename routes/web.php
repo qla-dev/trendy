@@ -123,6 +123,14 @@ Route::middleware('auth:web')->group(function () {
         Route::get('invoice/scan/{id}/operations', [WorkOrderController::class, 'scannedWorkOrderOperations'])->name('app-invoice-scan-operations');
         Route::post('invoice/scan/{id}/operations/checkpoint', [WorkOrderController::class, 'checkpointScannedWorkOrderOperation'])->name('app-invoice-scan-operation-checkpoint');
         Route::post('invoice/preview/{id}/operations/complete', [WorkOrderController::class, 'markWorkOrderOperationFinished'])->name('app-invoice-operation-complete');
+        Route::get('invoice/preview/{id}/operator-work', [WorkOrderController::class, 'operatorWorkState'])->name('app-invoice-operator-work');
+        Route::post('invoice/preview/{id}/operator-work', [WorkOrderController::class, 'operatorWorkCommand'])->name('app-invoice-operator-work-command');
+        Route::post('invoice/preview/{id}/operator-work/manual', [WorkOrderController::class, 'operatorWorkManual'])->name('app-invoice-operator-work-manual');
+        Route::get('operator-work', [\App\Http\Controllers\OperatorWorkController::class, 'index'])->name('app-operator-work');
+        Route::get('operator-work/data', [\App\Http\Controllers\OperatorWorkController::class, 'data'])->name('app-operator-work-data');
+        Route::post('operator-work/intervals/{intervalId}/correct', [\App\Http\Controllers\OperatorWorkController::class, 'correct'])->name('app-operator-work-correct');
+        Route::post('operator-work/workers', [\App\Http\Controllers\OperatorWorkController::class, 'linkWorker'])->name('app-operator-work-workers');
+        Route::post('operator-work/machines', [\App\Http\Controllers\OperatorWorkController::class, 'machines'])->name('app-operator-work-machines');
         Route::post('invoice/scan/create', [WorkOrderController::class, 'createFromScan'])->name('app-invoice-scan-create');
         Route::get('invoice/preview/{id?}', [WorkOrderController::class, 'invoicePreview'])->name('app-invoice-preview');
         Route::post('invoice/preview/{id}/status', [WorkOrderController::class, 'updateInvoiceStatus'])->name('app-invoice-update-status');
@@ -139,6 +147,7 @@ Route::middleware('auth:web')->group(function () {
         Route::delete('protections/{code}', [WorkOrderController::class, 'destroyProtectionOption'])->name('app-protections-destroy');
         Route::get('invoice/preview/{id}/pantheon-workers', [WorkOrderClosingController::class, 'workers'])->name('app-invoice-pantheon-workers');
         Route::post('invoice/preview/{id}/close', [WorkOrderClosingController::class, 'close'])->name('app-invoice-close');
+        Route::get('invoice/preview/{id}/measured-work', [WorkOrderClosingController::class, 'measuredWork'])->name('app-invoice-measured-work');
         Route::get('invoice/preview/{id}/products', [ProductsController::class, 'scannerIndex'])->name('app-invoice-products');
         Route::get('invoice/preview/{id}/bom', [WorkOrderController::class, 'workOrderBom'])->name('app-invoice-bom');
         Route::delete('invoice/preview/{id}/bom', [WorkOrderController::class, 'destroyWorkOrderBom'])->name('app-invoice-bom-destroy');

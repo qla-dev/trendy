@@ -78,6 +78,12 @@
       "slug": "app-production-plan"
     },
     {
+      "name": "Rad operatera",
+      "icon": "clock",
+      "url": "app/operator-work",
+      "slug": "app-operator-work"
+    },
+    {
       "navheader": "AI asistent",
       "slug": "app-ai-tokens-navheader"
     },

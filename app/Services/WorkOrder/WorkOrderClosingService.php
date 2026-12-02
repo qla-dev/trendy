@@ -2,6 +2,8 @@
 
 namespace App\Services\WorkOrder;
 
+use App\Services\OperatorWork\OperatorWorkService;
+use App\Services\OperatorWork\WorkIntervalClosingSource;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -22,17 +24,21 @@ class WorkOrderClosingService
         private PantheonMaterialStockService $materialStock,
         private ExcessStockService $excessStock,
         private PantheonWorkerSearchService $workers,
-        private WorkOrderClosingCalculator $calculator
+        private WorkOrderClosingCalculator $calculator,
+        private ?OperatorWorkService $operatorWork = null,
+        private ?WorkIntervalClosingSource $intervalSource = null
     ) {
         $name = trim((string) config('services.work_order.target_connection', 'work_order_target'));
         $this->connection = DB::connection($name !== '' ? $name : 'work_order_target');
     }
 
-    public function close(string $locator, array $submittedOperations, int $userId, string $userName = '', array $submittedMaterials = [], ?array $submittedReceipts = null, string $fullName = ''): array
+    public function close(string $locator, array $submittedOperations, int $userId, string $userName = '', array $submittedMaterials = [], ?array $submittedReceipts = null, string $fullName = '', bool $useMeasuredWork = false): array
     {
         $now = Carbon::now();
+        $settledIntervalIds = [];
 
-        return $this->connection->transaction(function () use ($locator, $submittedOperations, $submittedMaterials, $submittedReceipts, $userId, $userName, $fullName, $now) {
+        $result = $this->connection->transaction(function () use ($locator, $submittedOperations, $submittedMaterials, $submittedReceipts, $userId, $userName, $fullName, $now, $useMeasuredWork, &$settledIntervalIds) {
+            $settledIntervalIds = [];
             $workOrder = $this->lockWorkOrder($locator);
             $existing = $this->existingClosingDocuments((string) $workOrder['acKey']);
 
@@ -66,7 +72,27 @@ class WorkOrderClosingService
                 throw new RuntimeException('Planirana količina mora biti veća od nule.');
             }
 
-            $preparedOperations = $this->prepareOperations((string) $workOrder['acKey'], $submittedOperations, $producedQuantity);
+            // FAZA 3 probni rad: iz intervala zatvara samo korisnik koji ih vidi.
+            $measuredWork = $useMeasuredWork
+                ? $this->measuredWork((string) $workOrder['acKey'])
+                : ['measured' => false, 'operations' => [], 'net_minutes' => 0.0, 'blocking' => [], 'missing' => [], 'notices' => []];
+            if ($measuredWork['measured']) {
+                // Mjereni RN (task 02): operacije dolaze samo iz evidencije
+                // rada operatera, a ručni redovi iz modala se ne koriste.
+                if ($measuredWork['blocking'] !== []) {
+                    throw new RuntimeException('Radni nalog se ne može zaključiti jer evidencija rada nije kompletna. ' . implode(' ', $measuredWork['blocking']));
+                }
+                if (array_filter($submittedOperations, fn ($operation) => !$this->isEmptyOperationInput((array) $operation)) !== []) {
+                    Log::info('Manual closing operations ignored for a measured work order.', ['work_order_key' => $workOrder['acKey']]);
+                }
+                $pieces = $this->receiptPieces($submittedReceipts, $producedQuantity);
+                $preparedOperations = $this->prepareMeasuredOperations($measuredWork, $producedQuantity, $pieces);
+                foreach ($measuredWork['operations'] as $measuredOperation) {
+                    array_push($settledIntervalIds, ...array_column($measuredOperation['entries'], 'interval_id'));
+                }
+            } else {
+                $preparedOperations = $this->prepareOperations((string) $workOrder['acKey'], $submittedOperations, $producedQuantity);
+            }
             /* if (!$preparedOperations['complete']) {
                 $this->markPartiallyClosed($workOrder, $now, $userId);
 
@@ -391,8 +417,168 @@ class WorkOrderClosingService
                 'costs' => $receiptCalculation,
                 'pending_materials' => $missingNamedMaterials,
                 'excess_stock_shortages' => $excessShortages,
+                'measured_work' => $measuredWork['measured'],
             ];
         }, 3);
+
+        // Ledger nije dio SQL transakcije. Intervali se označavaju tek nakon
+        // potvrđenog 6600, a neuspjeh oznake ne poništava zaključeni RN.
+        $operationDocument = collect($result['documents'] ?? [])->firstWhere('document_type', (string) config('work_order_closing.operation_document_type', '6600'));
+        if ($settledIntervalIds !== [] && $operationDocument !== null && $this->operatorWork !== null) {
+            try {
+                $this->operatorWork->markSettled($settledIntervalIds, (string) $operationDocument['document_number'], $now);
+            } catch (\Throwable $exception) {
+                Log::error('Operator work intervals were not marked as settled.', [
+                    'work_order_key' => $result['work_order_key'] ?? null,
+                    'document' => $operationDocument['document_number'],
+                    'message' => $exception->getMessage(),
+                ]);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Pregled mjerenog rada za modal Zaključi RN, bez zaključavanja RN-a.
+     */
+    public function closingWorkSummary(string $locator): array
+    {
+        $workOrder = $this->findWorkOrder($locator);
+        $measured = $this->measuredWork((string) $workOrder['acKey']);
+        $format = fn (float $minutes): float => round($minutes, 2);
+
+        return [
+            'mode' => $measured['measured'] ? 'intervals' : 'manual',
+            'work_order_key' => (string) $workOrder['acKey'],
+            'net_minutes' => $format($measured['net_minutes']),
+            'blocking' => $measured['blocking'],
+            'missing' => $measured['missing'],
+            'notices' => $measured['notices'],
+            'operations' => array_map(fn (array $operation) => [
+                'item_qid' => $operation['item_qid'],
+                'position' => $operation['position'],
+                'code' => $operation['code'],
+                'name' => $operation['name'],
+                'gross_minutes' => $format($operation['gross_minutes']),
+                'holdup_minutes' => $format($operation['holdup_minutes']),
+                'break_minutes' => $format($operation['break_minutes']),
+                'net_minutes' => $format($operation['net_minutes']),
+                'open' => $operation['open'],
+                'entries' => array_map(fn (array $entry) => [
+                    'worker' => $entry['worker'],
+                    'machine' => $entry['machine'],
+                    'started_at' => $entry['started_at']->toIso8601String(),
+                    'ended_at' => $entry['ended_at']->toIso8601String(),
+                    'gross_minutes' => $format($entry['gross_minutes']),
+                    'holdup_minutes' => $format($entry['holdup_minutes']),
+                    'break_minutes' => $format($entry['break_minutes']),
+                    'net_minutes' => $format($entry['net_minutes']),
+                    'holdups' => $entry['holdups'],
+                    'manual' => $entry['manual'],
+                    'corrected' => $entry['corrected'],
+                ], $operation['entries']),
+            ], $measured['operations']),
+        ];
+    }
+
+    private function measuredWork(string $workOrderKey): array
+    {
+        if ($this->operatorWork === null || $this->intervalSource === null) {
+            return ['measured' => false, 'operations' => [], 'net_minutes' => 0.0, 'blocking' => [], 'missing' => [], 'notices' => []];
+        }
+
+        $intervals = $this->operatorWork->rawIntervalsForWorkOrder($workOrderKey);
+        if ($intervals === []) {
+            return ['measured' => false, 'operations' => [], 'net_minutes' => 0.0, 'blocking' => [], 'missing' => [], 'notices' => []];
+        }
+
+        $operations = $this->operationRows($workOrderKey)->map(function ($row) {
+            $code = strtoupper(trim((string) $row->acIdent));
+
+            return [
+                'item_qid' => (int) $row->anQId,
+                'position' => (int) $row->anNo,
+                'code' => $code,
+                'name' => trim((string) ($row->acDescr ?? $code)),
+                // Isto pravilo kao u ručnom toku: OP30 nije obavezna.
+                'optional' => $code === 'OP30',
+                'checkpoint' => $this->isScanCheckpointOperation($code, (string) ($row->acDescr ?? '')),
+            ];
+        })->all();
+
+        return $this->intervalSource->summarize($intervals, $operations);
+    }
+
+    /**
+     * Operacije za 6600 iz završenih intervala. Ukupne minute 6600 su zbir
+     * neto minuta svih operatera. Na radnikovom redu je anTn = neto ÷ (ispravno
+     * + škart), a anTime su neto minute tog intervala.
+     */
+    private function prepareMeasuredOperations(array $measuredWork, string $producedQuantity, string $pieces): array
+    {
+        $prepared = [];
+        foreach ($measuredWork['operations'] as $operation) {
+            if ($operation['entries'] === []) {
+                continue;
+            }
+
+            $catalog = $this->connection->table('dbo.tHE_SetItem')
+                ->whereRaw("LTRIM(RTRIM(ISNULL(acIdent, ''))) = ?", [$operation['code']])
+                ->first(['anPrStPrice']);
+            if ($catalog === null) {
+                throw new RuntimeException('Pantheon operacija nije pronađena: ' . $operation['code']);
+            }
+
+            $operationNet = '0';
+            $workerEntries = [];
+            foreach ($operation['entries'] as $entry) {
+                $worker = $this->workers->findActive($entry['worker_qid']);
+                if ($worker === null) {
+                    throw new RuntimeException('Radnik ' . $entry['worker'] . ' iz evidencije rada nije aktivan u Pantheonu.');
+                }
+
+                $net = $this->minutesDecimal($entry['net_minutes']);
+                $operationNet = $this->calculator->add($operationNet, $net);
+                $workerEntries[] = [
+                    'worker' => $worker,
+                    'minutes_per_unit' => $this->calculator->divide($net, $producedQuantity),
+                    'total_minutes' => $net,
+                    'minutes_per_piece' => $this->calculator->divide($net, $pieces),
+                    'downtime' => $this->minutesDecimal($entry['holdup_minutes']),
+                    'start_time' => $entry['started_at']->format('H:i'),
+                    'end_time' => $entry['ended_at']->format('H:i'),
+                    'begin_at' => $entry['started_at'],
+                    'end_at' => $entry['ended_at'],
+                    'note' => trim(($entry['machine'] !== '' ? 'Mašina: ' . $entry['machine'] . '. ' : '') . 'eNalog interval ' . $entry['interval_id']),
+                ];
+            }
+
+            $prepared[] = [
+                'item_qid' => $operation['item_qid'],
+                'position' => $operation['position'],
+                'code' => $operation['code'],
+                'name' => $operation['name'],
+                'minutes_per_unit' => $this->calculator->divide($operationNet, $producedQuantity),
+                'price_per_minute' => $this->calculator->normalizeNonNegative($catalog->anPrStPrice ?? null, 'Cijena operacije'),
+                'worker_entries' => $workerEntries,
+            ];
+        }
+
+        return ['complete' => true, 'operations' => $prepared];
+    }
+
+    /** Ispravno + škart iz prijema. Bez škarta je to planirana količina. */
+    private function receiptPieces(?array $submittedReceipts, string $producedQuantity): string
+    {
+        $pieces = $this->calculator->add(...array_column($this->prepareReceipts($submittedReceipts, $producedQuantity), 'quantity'));
+
+        return bccomp($pieces, '0', WorkOrderClosingCalculator::SCALE) > 0 ? $pieces : $producedQuantity;
+    }
+
+    private function minutesDecimal(float $minutes): string
+    {
+        return number_format(max(0.0, round($minutes, WorkOrderClosingCalculator::SCALE)), WorkOrderClosingCalculator::SCALE, '.', '');
     }
 
     /**
@@ -467,10 +653,15 @@ class WorkOrderClosingService
 
     private function lockWorkOrder(string $locator): array
     {
+        return $this->findWorkOrder($locator, true);
+    }
+
+    private function findWorkOrder(string $locator, bool $lock = false): array
+    {
         $normalized = preg_replace('/\D+/', '', trim($locator));
         $normalized = is_string($normalized) ? $normalized : '';
         $row = $this->connection->selectOne(
-            "SELECT TOP 1 * FROM dbo.tHF_WOEx WITH (UPDLOCK, HOLDLOCK)
+            "SELECT TOP 1 * FROM dbo.tHF_WOEx" . ($lock ? ' WITH (UPDLOCK, HOLDLOCK)' : '') . "
              WHERE LTRIM(RTRIM(acKey)) = ?
                 OR LTRIM(RTRIM(acKeyView)) = ?
                 OR REPLACE(REPLACE(LTRIM(RTRIM(acKeyView)), '-', ''), ' ', '') = ?",
@@ -484,9 +675,9 @@ class WorkOrderClosingService
         return (array) $row;
     }
 
-    private function prepareOperations(string $workOrderKey, array $submitted, string $producedQuantity): array
+    private function operationRows(string $workOrderKey): \Illuminate\Support\Collection
     {
-        $rows = $this->connection->table('dbo.tHF_WOExItem as wi')
+        return $this->connection->table('dbo.tHF_WOExItem as wi')
             ->leftJoin('dbo.tHE_SetItem as si', 'si.acIdent', '=', 'wi.acIdent')
             ->where('wi.acKey', $workOrderKey)
             ->where(function ($query) {
@@ -498,6 +689,11 @@ class WorkOrderClosingService
                 'wi.anQId', 'wi.anNo', 'wi.acIdent', 'wi.acDescr', 'wi.acIssueFinished',
                 'si.anQId as ident_qid', 'si.anPrStPrice',
             ]);
+    }
+
+    private function prepareOperations(string $workOrderKey, array $submitted, string $producedQuantity): array
+    {
+        $rows = $this->operationRows($workOrderKey);
 
         $workOrderHasItems = $this->connection->table('dbo.tHF_WOExItem')
             ->where('acKey', $workOrderKey)
@@ -774,7 +970,7 @@ class WorkOrderClosingService
     {
         $overlap = 0;
 
-        foreach ([[600, 630], [720, 735], [885, 915], [1080, 1110], [1200, 1215], [1365, 1380]] as [$start, $end]) {
+        foreach (\App\Services\OperatorWork\WorkIntervalTiming::SHIFT_BREAKS as [$start, $end]) {
             $overlap += max(0, min($operationEnd, $end) - max($operationStart, $start));
         }
 
