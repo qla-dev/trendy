@@ -1,0 +1,383 @@
+Pantheon desktop startup repair and supplier invoice tests
+Test date: 2 December 2026
+Environment: Local desktop Pantheon, using the local copy of Trendy’s Pantheon database
+Purpose: Repair the recurring lookup error and verify the actual desktop workflows relevant to Alkus supplier invoices.
+1. Authorization and database boundary
+The user explicitly authorized reading, writing, and testing against the local database.
+
+The tested connection was:
+SQL Server: DESKTOP-E0ESEA6\SQLEXPRESS
+Database:   BA_TRENDY
+Auth:       Windows authentication
+Verified before testing:
+@@SERVERNAME = DESKTOP-E0ESEA6\SQLEXPRESS
+acIsHostDB   = F
+No production database connection was used during these desktop tests.
+
+The local database contains test documents and changes to local stock and order receipt quantities from this investigation. Those changes were retained for inspection.
+2. Original failure
+The desktop launcher opened Pantheon, but lookup initialization failed:
+cannot import name '_frida' from partially initialized module 'frida'
+The broken dependency was under:
+D:\akropola-new\.local\pantheon-lookup-diagnosis\deps
+Pantheon’s main window was visible because the launcher hid the administration console and enabled the main window. However, the normal business lookup initialization had not completed.
+
+Opening invoice screens initially returned to the home screen. During subsequent supplier entry, Pantheon also displayed:
+Izvor podataka ne sadrži definiciju polja pretrage.
+The error must not be treated as proof that supplier records or database lookup rows are missing.
+
+The existing Akropola investigation had already established a startup problem: the current local installation starts in administration mode and skips normal lookup initialization.
+
+Relevant prior investigation:
+D:\akropola-new\.local\pantheon-startup-fix\AGENT-DIAGNOSIS.md
+
+D:\akropola-new\.local\pantheon-startup-fix\diagnosis-before-fix.md
+
+D:\akropola-new\.local\pantheon-startup-fix\initialize_runtime.py
+3. Existing repair and what changed
+The existing repair calls the application’s original filter initializers and MainFillAllLookup in the running UI thread.
+
+It validates:
+- The target process and explicit local INI profile.
+- The executable SHA-256.
+- The local SQL Server and database.
+- Hosting mode disabled.
+- Expected startup state.
+- Required lookup definitions after initialization.
+- Installation/license mode and startup flag unchanged.
+Supported executable hash:
+09f9d6f15a7135219c5761392aa5a02f5362b2345a6f66dbd80d64297032e261
+The repair was made available beside the desktop launcher so startup no longer depends on the broken Frida package in the old Akropola work directory.
+
+Files now used:
+C:\Users\PCS\Desktop\panthon\pantheon-local.ps1
+
+C:\Users\PCS\Desktop\panthon\pantheon-startup-fix\initialize_runtime.py
+
+C:\Users\PCS\Desktop\panthon\pantheon-startup-fix\deps\
+Changes:
+1. Copied the existing hash-bound initializer into the desktop installation.
+2. Changed its dependency lookup to its own adjacent deps directory.
+3. Supplied Frida 17.30.0 in that directory.
+4. Changed the launcher to invoke Python 3.12 explicitly:
+C:\Users\PCS\AppData\Local\Programs\Python\Python312\python.exe
+Launcher invocation:
+$output = & "C:\Users\PCS\AppData\Local\Programs\Python\Python312\python.exe" -X utf8 $helper $TargetProcessId
+Backup of the launcher before this change:
+D:\sub\.pantheon-investigation\pantheon-local-before.ps1
+No license flags were changed by the initializer. No supplier lookup rows were inserted as a workaround.
+4. Startup validation
+A fresh Pantheon session was launched through:
+& 'C:\Users\PCS\Desktop\panthon\pantheon-local.ps1'
+The test session’s PID was 25012. Do not reuse this PID without checking the current process.
+
+Initialization result:
+Registered lookup names: 1154
+Populated definitions:    743
+
+ltMS:          ready
+ltDobavitelj:  ready
+ltKupec:       ready
+ltSubj:        ready
+ltValuta:      ready
+
+License/startup flags unchanged: true
+The launcher completed with:
+Ready: local lookup runtime initialized; 743 definitions populated.
+Existing license state preserved.
+Initialization evidence:
+C:\Users\PCS\Desktop\panthon\pantheon-startup-fix\initialization-25012.json
+743 populated definitions does not mean all 1,154 registered lookup names were populated. The initializer’s required lookup checks passed, and the tested invoice workflows worked.
+
+A fresh invoice form accepted supplier FrAmigo and populated its address and VAT details without the “Izvor podataka…” error.
+
+An invoice form opened before initialization had previously failed. Reopening forms after successful initialization was necessary in this investigation.
+5. Desktop paths verified
+The actual desktop menu contains:
+Roba
+  → Prijem
+    → Dokument
+      → 1005 - Nabavka sirovina
+      → 1200 - Računi troškova
+These paths were opened in the real Pantheon desktop application.
+
+The tests below were performed through Pantheon’s UI. SQL was used afterward to verify persisted results.
+6. Test A — expense supplier invoice
+Result: PASS for create, save, calculation, and reopen.
+
+Created document:
+Pantheon key:        2612000001893
+Document type:      1200 - Računi troškova
+Supplier:           FrAmigo
+Supplier invoice:   ALKUS-LOCAL-20261202-EXP
+Status:             Nepotvrđen / N
+Document note:
+LOCAL TEST - Alkus invoice flow
+Entered one line:
+Item:               USL
+Description:        Usluga
+Quantity:           2
+Unit price:         100.00 KM
+VAT code:           P1
+VAT rate:           17%
+Persisted result:
+Net amount:         200.00 KM
+Input VAT:           34.00 KM
+Amount payable:     234.00 KM
+Verified in the database:
+tHE_Move.acKey       = 2612000001893
+tHE_Move.anQId       = 112980
+tHE_Move.anForPay    = 234.0000
+tHE_Move.anVATIn     = 34.0000
+
+tHE_MoveItem.acIdent       = USL
+tHE_MoveItem.anQty         = 2.000000
+tHE_MoveItem.anPrice       = 100
+tHE_MoveItem.acVATCode     = P1
+tHE_MoveItem.anVAT         = 17
+tHE_MoveItem.anPVOCIncVAT  = 34.0000
+tHE_MoveItem.anMoveQId     = 112980
+The document was saved, closed, and reopened. The saved line and totals remained.
+
+The supplier invoice reference was cleaned up through the UI after initial automation input attempts. Its final saved value is exactly:
+ALKUS-LOCAL-20261202-EXP
+Screenshots:
+D:\sub\.pantheon-investigation\expense-final.png
+D:\sub\.pantheon-investigation\expense-reopened.png
+7. Test B — material receipt from a supplier order
+Result: PASS for create, order transfer, persistence, links, VAT calculation, stock update, and reopen.
+
+Created document:
+Pantheon key:        2610050000748
+Document type:      1005 - Nabavka sirovina
+Supplier:           FrAmigo
+Supplier invoice:   ALKUS-LOCAL-20261202-MAT
+Final warehouse:    Skladište sirovina
+Status:             Nepotvrđen / N
+Document note:
+LOCAL TEST - Alkus material receipt
+Source supplier order:
+24020S0000636
+The order was selected from the local database because it had outstanding quantities.
+
+Actual desktop transfer flow:
+1. Created the 1005 document.
+2. Entered the supplier, invoice reference, date, and receiving warehouse.
+3. Saved the header.
+4. Opened the positions toolbar’s + action.
+5. Pantheon opened Dodavanje prometa na prijemnicu.
+6. Selected Narudž.dob.
+7. Filtered:
+   - Year: 24
+   - Document type: 020S
+   - Document number from/to: 000636
+8. Clicked Izaberi.
+9. Pantheon populated seven outstanding positions.
+10. Clicked Dodaj.
+11. Pantheon warned that the source order had expired.
+12. Confirmed adding the expired order for this authorized local test.
+13. Pantheon completed with:
+Dodavanje zaključeno (Preneseno)!
+The transfer screen had Prenesi skladište enabled. The saved receipt’s warehouse became Skladište sirovina, matching the source order.
+
+Transferred lines:
+Receipt line	Item	Quantity	Price	Input VAT	Source order line
+1	ENSAT M10 302	80	2.30	21.90	4
+2	ENSAT M10 307	100	2.60	30.94	6
+3	ENSAT M6 307	200	1.60	38.08	8
+4	ENSAT M5 302	400	0.90	42.84	10
+5	ENSAT M16 302	10	5.60	6.66	11
+6	ENSAT M5 307	400	1.30	61.88	12
+7	ENSAT M12 307	300	2.90	103.53	13
+
+
+The transferred lines carried a 30% discount.
+
+Final totals:
+Amount before discount:   2,570.00 KM
+Discount:                   771.00 KM
+Net amount:               1,799.00 KM
+Input VAT:                  305.83 KM
+Amount payable:           2,104.83 KM
+Verified:
+tHE_Move:                       1 header
+tHE_MoveItem:                   7 lines
+tHE_LinkMoveItemOrderItem:      7 links
+Each saved link pointed to:
+acLnkKey = 24020S0000636
+Linked quantities matched the quantities transferred into the receipt.
+
+The receipt was closed and reopened. Its seven lines, warehouse, discount, VAT, and totals remained.
+
+Final reopened screenshot:
+D:\sub\.pantheon-investigation\material-reopened-form.png
+8. Stock verification
+The transfer screen showed these stock quantities before adding the receipt:
+Warehouse: Skladište sirovina
+
+ENSAT M10 302: 119
+ENSAT M10 307: 448
+After the receipt was created, tHE_Stock contained:
+ENSAT M10 302: 199
+ENSAT M10 307: 548
+These match the received quantities:
+119 + 80  = 199
+448 + 100 = 548
+Observed implication: this 1005 workflow updates stock when the receipt is saved/transferred, even though the resulting document still displays Nepotvrđen / N.
+
+Do not assume that status N means the document has no stock effect.
+9. Confirmed table mapping
+The tests support this mapping:
+Purpose	Table
+Supplier invoice/receipt header	dbo.tHE_Move
+Invoice/receipt lines	dbo.tHE_MoveItem
+Supplier order header	dbo.tHE_Order
+Supplier order lines	dbo.tHE_OrderItem
+Receipt line ↔ order line relationship	dbo.tHE_LinkMoveItemOrderItem
+Stock balances	dbo.tHE_Stock
+
+
+Verified fields include:
+Header:
+acKey
+acDocType
+acDoc1
+acIssuer
+acReceiver
+adDate
+adDateDoc1
+adDateInv
+adDateVAT
+adDateDue
+acCurrency
+anForPay
+anVATIn
+
+Line:
+anNo
+acIdent
+anQty
+anPrice
+acVATCode
+anVAT
+anPVOCIncVAT
+anMoveQId
+
+Order link:
+acLnkKey
+anLnkNo
+anQty
+anOrderItemQId
+anMoveItemQId
+The runtime SQL capture observed:
+pHE_AddingToMove
+during the supplier-order-to-receipt transfer.
+
+This test did not independently establish that native header creation called pHE_MoveCreAll. Do not cite its presence in source wrappers as proof that the desktop executed it during this test.
+10. Meaning for Alkus
+The local Pantheon tests confirm two distinct workflows:
+
+Expense invoice
+Supplier invoice
+→ 1200 document
+→ tHE_Move + tHE_MoveItem
+→ VAT and amount payable calculated
+Material purchase against an existing order
+020S supplier order
+→ transfer outstanding positions into 1005 receipt
+→ tHE_Move + tHE_MoveItem
+→ tHE_LinkMoveItemOrderItem links
+→ stock updated
+For Alkus, document types must still be checked against Alkus’s own configuration. Trendy’s 1005 and 1200 are verified reference workflows, not universal document-type constants.
+
+An invoice import must distinguish:
+- Goods not yet received: a receiving workflow may affect stock.
+- Goods already received: importing the invoice must avoid receiving the same goods again.
+Invoice matching to an already-existing receipt was not separately tested in this session.
+11. Evidence files
+Main evidence directory:
+D:\sub\.pantheon-investigation\
+Most useful files:
+verified-documents.json
+    Final saved headers, lines, amounts, dates, and order links.
+
+material-sql-events.json
+    SQL Extended Events captured from the tested Pantheon process.
+
+expense-final.png
+    Expense invoice after final reference cleanup.
+
+expense-reopened.png
+    Saved expense invoice shown after reopening.
+
+material-reopened-form.png
+    Reopened material receipt with all seven lines and totals.
+
+transfer-one-order.png
+    Filtered source order and outstanding transfer positions.
+
+transfer-info.png
+    Pantheon completion message.
+
+pantheon-local-before.ps1
+    Desktop launcher backup before the startup repair.
+The temporary SQL Extended Events sessions created for this investigation were stopped and removed after capture.
+12. Safe verification query
+Use the local server explicitly and verify it before reading or writing:
+sqlcmd -S 'DESKTOP-E0ESEA6\SQLEXPRESS' -E -d BA_TRENDY -b -Q "
+IF @@SERVERNAME <> N'DESKTOP-E0ESEA6\SQLEXPRESS'
+    THROW 50000, 'Wrong server', 1;
+
+SELECT
+    acKey,
+    acDocType,
+    acDoc1,
+    acIssuer,
+    acReceiver,
+    anForPay,
+    anVATIn,
+    acVerifyStatus
+FROM dbo.tHE_Move
+WHERE acKey IN ('2612000001893', '2610050000748');
+
+SELECT
+    acKey,
+    anNo,
+    acIdent,
+    anQty,
+    anPrice,
+    acVATCode,
+    anVAT,
+    anPVOCIncVAT,
+    anMoveQId
+FROM dbo.tHE_MoveItem
+WHERE acKey IN ('2612000001893', '2610050000748')
+ORDER BY acKey, anNo;
+
+SELECT
+    i.acKey,
+    i.anNo,
+    l.acLnkKey,
+    l.anLnkNo,
+    l.anQty,
+    l.anOrderItemQId,
+    l.anMoveItemQId
+FROM dbo.tHE_MoveItem i
+JOIN dbo.tHE_LinkMoveItemOrderItem l
+    ON l.anMoveItemQId = i.anQId
+WHERE i.acKey = '2610050000748'
+ORDER BY i.anNo;
+"
+13. Important limits and next-agent instructions
+- Both test documents remain in the local database.
+- Both retain status Nepotvrđen / N.
+- General-ledger posting, payment, and final document confirmation were not tested.
+- The material test changed local stock and received quantities for order 24020S0000636.
+- Do not delete only the receipt header to clean up. Any cleanup must account for lines, links, stock, and Pantheon’s business logic.
+- Do not change the installation/license fields to solve lookup problems.
+- Do not close the hidden TSifUser administration console; the launcher parks it.
+- After a failed initialization, reopen business forms after the initializer succeeds.
+- Re-discover process IDs and window handles. Recorded values are session-specific.
+- The desktop was also being used by other applications during testing. UI automation must verify Pantheon owns the foreground before sending keyboard input.
+- This investigation confirms native Pantheon behavior. It does not by itself prove Akropola’s web implementation performs all equivalent operations correctly.
+Final result: the desktop startup repair was validated, and both expense-invoice and supplier-order-to-material-receipt create/save workflows were successfully tested in real desktop Pantheon against the local database.
