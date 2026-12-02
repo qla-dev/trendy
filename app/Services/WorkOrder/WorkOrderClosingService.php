@@ -551,6 +551,12 @@ class WorkOrderClosingService
                     'begin_at' => $entry['started_at'],
                     'end_at' => $entry['ended_at'],
                     'note' => trim(($entry['machine'] !== '' ? 'Mašina: ' . $entry['machine'] . '. ' : '') . 'eNalog interval ' . $entry['interval_id']),
+                    // Task 03: šifrirani zastoji idu u tHF_WOExItemWorkHoldUps.
+                    // "Ostalo" nema Pantheon šifru i ostaje samo u anHoldUp i u e-Nalogu.
+                    'holdup_details' => array_values(array_map(fn (array $holdup) => [
+                        'reason_qid' => (int) $holdup['reason_qid'],
+                        'minutes' => $this->minutesDecimal($holdup['minutes']),
+                    ], array_filter($entry['holdups'], fn (array $holdup) => (int) ($holdup['reason_qid'] ?? 0) > 0 && $holdup['minutes'] > 0))),
                 ];
             }
 

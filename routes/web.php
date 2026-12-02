@@ -128,6 +128,7 @@ Route::middleware('auth:web')->group(function () {
         Route::post('invoice/preview/{id}/operator-work/manual', [WorkOrderController::class, 'operatorWorkManual'])->name('app-invoice-operator-work-manual');
         Route::get('operator-work', [\App\Http\Controllers\OperatorWorkController::class, 'index'])->name('app-operator-work');
         Route::get('operator-work/data', [\App\Http\Controllers\OperatorWorkController::class, 'data'])->name('app-operator-work-data');
+        Route::get('operator-work/holdups', [\App\Http\Controllers\OperatorWorkController::class, 'holdups'])->name('app-operator-work-holdups');
         Route::post('operator-work/intervals/{intervalId}/correct', [\App\Http\Controllers\OperatorWorkController::class, 'correct'])->name('app-operator-work-correct');
         Route::post('operator-work/workers', [\App\Http\Controllers\OperatorWorkController::class, 'linkWorker'])->name('app-operator-work-workers');
         Route::post('operator-work/machines', [\App\Http\Controllers\OperatorWorkController::class, 'machines'])->name('app-operator-work-machines');

@@ -184,6 +184,8 @@ class PantheonOperationDocumentService
                     'anWorkID' => $workEntryNo,
                     'anWOExItemQid' => (int) $operation['item_qid'],
                 ]);
+
+                $this->insertHoldupDetails($connection, $number['key'], $lineNo, $workEntryNo, $workerEntry['holdup_details'] ?? [], $now, $userId);
             }
 
             if ((int) ($operation['item_qid'] ?? 0) > 0) {
@@ -236,6 +238,42 @@ class PantheonOperationDocumentService
             'operation_cost' => $total,
             'items' => $prepared,
         ];
+    }
+
+    /**
+     * FAZA 3 task 03: šifrirani zastoji jednog reda rada, kao u nativnom
+     * pHF_WOPostWriteItemsCre: anWorkID = tHF_WOExItemWork.anQId, anNo redom,
+     * anHoldUpId = tHF_SetHoldUps.anQId, anTime u minutama kao anHoldUp.
+     */
+    private function insertHoldupDetails(ConnectionInterface $connection, string $documentKey, int $lineNo, int $subNo, array $details, Carbon $now, int $userId): void
+    {
+        if ($details === []) {
+            return;
+        }
+
+        // anQId daje INSTEAD OF trigger, pa se red pronalazi po vezi na dokument.
+        $workQId = (int) ($connection->table('dbo.tHF_WOExItemWork')
+            ->where('acLnkKey', $documentKey)
+            ->where('anLnkNo', $lineNo)
+            ->where('anSubNo', $subNo)
+            ->orderByDesc('anQId')
+            ->value('anQId') ?? 0);
+        if ($workQId < 1) {
+            throw new RuntimeException('Red rada za zastoje nije pronađen u Pantheonu.');
+        }
+
+        foreach (array_values($details) as $index => $detail) {
+            $connection->table('dbo.tHF_WOExItemWorkHoldUps')->insert([
+                'anWorkID' => $workQId,
+                'anNo' => $index + 1,
+                'anHoldUpId' => (int) $detail['reason_qid'],
+                'anTime' => (string) $detail['minutes'],
+                'adTimeChg' => $now,
+                'adTimeIns' => $now,
+                'anUserChg' => $userId,
+                'anUserIns' => $userId,
+            ]);
+        }
     }
 
     private function workTimeDate(Carbon $date, mixed $time): Carbon

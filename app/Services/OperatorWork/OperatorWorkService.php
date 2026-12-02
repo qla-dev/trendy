@@ -387,6 +387,76 @@ class OperatorWorkService
         ];
     }
 
+    /**
+     * Historija zastoja (task 03): svaki zastoj s razlogom, napomenom, od–do i
+     * trajanjem, uz zbir po razlogu. Otvoren zastoj traje do sada.
+     *
+     * @param array $filters ['work_order' => dio broja RN-a, 'reason' => naziv razloga, 'from' => Y-m-d, 'to' => Y-m-d]
+     */
+    public function holdupHistory(array $filters = [], int $limit = 500): array
+    {
+        $now = Carbon::now();
+        $timezone = (string) config('app.timezone', 'UTC');
+        $workOrder = mb_strtolower(preg_replace('/[\s-]+/', '', trim((string) ($filters['work_order'] ?? ''))));
+        $reason = trim((string) ($filters['reason'] ?? ''));
+        $from = trim((string) ($filters['from'] ?? '')) !== '' ? Carbon::parse($filters['from'], $timezone)->startOfDay() : null;
+        $to = trim((string) ($filters['to'] ?? '')) !== '' ? Carbon::parse($filters['to'], $timezone)->endOfDay() : null;
+
+        $rows = [];
+        $reasons = [];
+        foreach ($this->store->read()['intervals'] as $interval) {
+            foreach ($interval['holdups'] as $holdup) {
+                $name = (string) ($holdup['reason_name'] ?? 'Ostalo');
+                $reasons[$name] = true;
+                $start = Carbon::parse($holdup['started_at']);
+                $end = $holdup['ended_at'] !== null ? Carbon::parse($holdup['ended_at']) : null;
+
+                $number = mb_strtolower(preg_replace('/[\s-]+/', '', $interval['work_order_number'] . ' ' . $interval['work_order_key']));
+                if ($workOrder !== '' && !str_contains($number, $workOrder)) continue;
+                if ($reason !== '' && $name !== $reason) continue;
+                if ($from !== null && $start->lessThan($from)) continue;
+                if ($to !== null && $start->greaterThan($to)) continue;
+
+                $rows[] = [
+                    'interval_id' => $interval['id'],
+                    'work_order_id' => $interval['work_order_id'],
+                    'work_order_number' => $interval['work_order_number'],
+                    'operation_code' => $interval['operation_code'],
+                    'operation_name' => $interval['operation_name'],
+                    'position' => $interval['position'],
+                    'worker' => $interval['worker'],
+                    'machine' => $interval['machine']['name'] ?? null,
+                    'reason_qid' => $holdup['reason_qid'] ?? null,
+                    'reason_name' => $name,
+                    'note' => $holdup['note'] ?? null,
+                    'started_at' => $holdup['started_at'],
+                    'ended_at' => $holdup['ended_at'],
+                    'open' => $end === null,
+                    'minutes' => round(max(0, $start->diffInSeconds($end ?? $now, false)) / 60, 2),
+                ];
+            }
+        }
+        usort($rows, fn (array $a, array $b) => strcmp($b['started_at'], $a['started_at']));
+
+        $summary = [];
+        foreach ($rows as $row) {
+            $summary[$row['reason_name']] ??= ['reason_name' => $row['reason_name'], 'count' => 0, 'minutes' => 0.0];
+            $summary[$row['reason_name']]['count']++;
+            $summary[$row['reason_name']]['minutes'] += $row['minutes'];
+        }
+        usort($summary, fn (array $a, array $b) => $b['minutes'] <=> $a['minutes']);
+        $reasonNames = array_keys($reasons);
+        sort($reasonNames);
+
+        return [
+            'rows' => array_slice($rows, 0, $limit),
+            'total' => count($rows),
+            'total_minutes' => round(array_sum(array_column($rows, 'minutes')), 2),
+            'summary' => array_values(array_map(fn (array $item) => ['minutes' => round($item['minutes'], 2)] + $item, $summary)),
+            'reasons' => $reasonNames,
+        ];
+    }
+
     /** Svi intervali jedne stavke ili cijelog RN-a, za obračun (task 02). */
     public function intervalsForWorkOrder(string $workOrderKey): array
     {

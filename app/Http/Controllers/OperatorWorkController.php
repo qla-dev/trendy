@@ -57,6 +57,19 @@ class OperatorWorkController extends Controller
         return response()->json(['data' => $overview + ['users' => $users]]);
     }
 
+    /** FAZA 3, task 03: historija zastoja s filterima i zbirom po razlogu. */
+    public function holdups(Request $request, OperatorWorkService $work): JsonResponse
+    {
+        $data = Validator::make($request->query(), [
+            'work_order' => ['nullable', 'string', 'max:40'],
+            'reason' => ['nullable', 'string', 'max:120'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+        ])->validate();
+
+        return response()->json(['data' => $work->holdupHistory($data)]);
+    }
+
     public function correct(Request $request, string $intervalId, OperatorWorkService $work): JsonResponse
     {
         $data = Validator::make($request->all(), [

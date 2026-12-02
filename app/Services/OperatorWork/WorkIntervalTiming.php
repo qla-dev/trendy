@@ -40,12 +40,21 @@ class WorkIntervalTiming
         $to = max($from, $end->getTimestamp());
 
         $holdups = [];
+        $holdupDetails = [];
         foreach ($interval['holdups'] ?? [] as $holdup) {
             // Zastoj bez kraja na završenom intervalu traje do kraja rada.
             $holdupEnd = ($holdup['ended_at'] ?? null) !== null
                 ? CarbonImmutable::parse($holdup['ended_at'])->getTimestamp()
                 : $to;
-            $holdups[] = [CarbonImmutable::parse($holdup['started_at'])->getTimestamp(), $holdupEnd];
+            $holdupStart = CarbonImmutable::parse($holdup['started_at'])->getTimestamp();
+            $holdups[] = [$holdupStart, $holdupEnd];
+            // Pojedinačni zastoj unutar intervala, za šifrirane detalje u Pantheonu (task 03).
+            $holdupDetails[] = [
+                'reason_qid' => ($holdup['reason_qid'] ?? null) !== null ? (int) $holdup['reason_qid'] : null,
+                'reason_name' => (string) ($holdup['reason_name'] ?? 'Ostalo'),
+                'note' => (string) ($holdup['note'] ?? ''),
+                'minutes' => max(0, min($holdupEnd, $to) - max($holdupStart, $from)) / 60,
+            ];
         }
         $breaks = $this->breakSegments($start, $end);
 
@@ -62,6 +71,7 @@ class WorkIntervalTiming
             'break_minutes' => $breakSeconds / 60,
             'deducted_minutes' => $deductedSeconds / 60,
             'net_minutes' => ($grossSeconds - $deductedSeconds) / 60,
+            'holdups' => $holdupDetails,
         ];
     }
 

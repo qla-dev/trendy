@@ -76,6 +76,24 @@ class WorkIntervalClosingTest extends TestCase
         $this->assertEqualsWithDelta(40, $this->timing->measure($interval)['net_minutes'], 0.001);
     }
 
+    public function test_each_holdup_keeps_its_reason_and_minutes_inside_the_interval(): void
+    {
+        $interval = $this->interval('d', 10, 'A', '2026-11-24 08:00', '2026-11-24 09:00', [
+            ['2026-11-24 08:10', '2026-11-24 08:20'],
+            // Zastoj ispravljen tako da počinje prije rada: računa se samo dio unutar intervala.
+            ['2026-11-24 07:50', '2026-11-24 08:05'],
+        ]);
+        $interval['holdups'][0]['reason_qid'] = 2;
+        $interval['holdups'][0]['reason_name'] = 'Kvar mašine';
+
+        $details = $this->timing->measure($interval)['holdups'];
+        $this->assertSame(2, $details[0]['reason_qid']);
+        $this->assertSame('Kvar mašine', $details[0]['reason_name']);
+        $this->assertEqualsWithDelta(10, $details[0]['minutes'], 0.001);
+        $this->assertNull($details[1]['reason_qid']);
+        $this->assertEqualsWithDelta(5, $details[1]['minutes'], 0.001);
+    }
+
     public function test_open_interval_cannot_be_measured(): void
     {
         $interval = $this->interval('o', 10, 'A', '2026-11-24 08:00', null);

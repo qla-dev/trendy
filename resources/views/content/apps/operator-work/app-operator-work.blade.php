@@ -18,6 +18,7 @@
          data-correct-url="{{ route('app-operator-work-correct', ['intervalId' => '__ID__']) }}"
          data-workers-url="{{ route('app-operator-work-workers') }}"
          data-machines-url="{{ route('app-operator-work-machines') }}"
+         data-holdups-url="{{ route('app-operator-work-holdups') }}"
          data-worker-search-url="{{ route('app-invoice-pantheon-workers', ['id' => '0']) }}">
   <div class="d-flex justify-content-between align-items-center mb-1">
     <h3 class="mb-0">Rad operatera</h3>
@@ -40,6 +41,26 @@
       <table class="table ow-table mb-0">
         <thead><tr><th>Radnik</th><th>RN</th><th>Operacija</th><th>Mašina</th><th>Početak</th><th>Kraj</th><th>Bruto / zastoj (min)</th><th></th></tr></thead>
         <tbody data-ow="recent"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h4 class="card-title mb-0">Historija zastoja</h4></div>
+    <div class="card-body pb-50">
+      <form class="row g-1 align-items-end" data-ow="holdup-filter">
+        <div class="col-sm-6 col-lg-3"><label class="form-label" for="ow-h-rn">RN</label><input class="form-control" id="ow-h-rn" name="work_order" placeholder="npr. 5128"></div>
+        <div class="col-sm-6 col-lg-3"><label class="form-label" for="ow-h-reason">Razlog</label><select class="form-select" id="ow-h-reason" name="reason"><option value="">Svi razlozi</option></select></div>
+        <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-from">Od</label><input class="form-control" type="date" id="ow-h-from" name="from"></div>
+        <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-to">Do</label><input class="form-control" type="date" id="ow-h-to" name="to"></div>
+        <div class="col-lg-2 d-flex gap-50"><button type="submit" class="btn btn-primary">Prikaži</button><button type="reset" class="btn btn-outline-secondary">Očisti</button></div>
+      </form>
+      <div class="d-flex flex-wrap gap-50 mt-1" data-ow="holdup-summary"></div>
+    </div>
+    <div class="table-responsive">
+      <table class="table ow-table mb-0">
+        <thead><tr><th>Razlog</th><th>Napomena</th><th>RN</th><th>Operacija</th><th>Radnik</th><th>Mašina</th><th>Od</th><th>Do</th><th class="text-end">Min</th></tr></thead>
+        <tbody data-ow="holdups"><tr><td colspan="9" class="text-center text-muted">Učitavanje…</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -184,6 +205,42 @@
       }).then(function (r) { if (r.isConfirmed) return load(); });
     }
 
+    // Historija zastoja (task 03).
+    var holdupForm = q('holdup-filter');
+    function minutesText(value) { return (Math.round(Number(value || 0) * 10) / 10).toLocaleString('bs-BA'); }
+    function loadHoldups() {
+      var params = new URLSearchParams();
+      new FormData(holdupForm).forEach(function (value, key) { if (String(value).trim() !== '') params.append(key, String(value).trim()); });
+      return fetch(page.getAttribute('data-holdups-url') + '?' + params.toString(), { headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.message || 'Historija nije učitana.'); return b.data; }); })
+        .then(function (data) {
+          var select = holdupForm.querySelector('[name="reason"]');
+          var selected = select.value;
+          select.innerHTML = '<option value="">Svi razlozi</option>' + data.reasons.map(function (name) {
+            return '<option' + (name === selected ? ' selected' : '') + '>' + esc(name) + '</option>';
+          }).join('');
+          q('holdup-summary').innerHTML = data.total
+            ? '<span class="badge bg-light-dark">Ukupno: ' + data.total + ' zastoja, ' + minutesText(data.total_minutes) + ' min</span>'
+              + data.summary.map(function (s) { return '<span class="badge bg-light-warning">' + esc(s.reason_name) + ': ' + s.count + '×, ' + minutesText(s.minutes) + ' min</span>'; }).join('')
+            : '';
+          q('holdups').innerHTML = data.rows.length ? data.rows.map(function (h) {
+            return '<tr><td>' + esc(h.reason_name) + '</td>'
+              + '<td class="ow-wrap">' + esc(h.note || '') + '</td>'
+              + '<td><a href="{{ url('app/invoice/preview') }}/' + encodeURIComponent(h.work_order_id) + '">' + esc(h.work_order_number) + '</a></td>'
+              + '<td class="ow-wrap">' + esc(h.operation_code) + ' ' + esc(h.operation_name) + (h.position ? ' <span class="ow-muted">poz. ' + esc(h.position) + '</span>' : '') + '</td>'
+              + '<td>' + esc(h.worker) + '</td>'
+              + '<td>' + esc(h.machine || '—') + '</td>'
+              + '<td>' + esc(time(h.started_at)) + '</td>'
+              + '<td>' + (h.open ? '<span class="badge bg-light-warning">u toku</span>' : esc(time(h.ended_at))) + '</td>'
+              + '<td class="text-end">' + minutesText(h.minutes) + '</td></tr>';
+          }).join('') + (data.total > data.rows.length ? '<tr><td colspan="9" class="text-center ow-muted">Prikazano ' + data.rows.length + ' od ' + data.total + '. Suzite filter.</td></tr>' : '')
+            : '<tr><td colspan="9" class="text-center text-muted">Nema zastoja za odabrani filter.</td></tr>';
+        })
+        .catch(function (e) { q('holdups').innerHTML = '<tr><td colspan="9" class="text-center text-danger">' + esc(e.message) + '</td></tr>'; });
+    }
+    holdupForm.addEventListener('submit', function (event) { event.preventDefault(); loadHoldups(); });
+    holdupForm.addEventListener('reset', function () { setTimeout(loadHoldups, 0); });
+
     page.addEventListener('click', function (event) {
       var t = event.target.closest('button');
       if (!t) return;
@@ -196,10 +253,11 @@
         post(page.getAttribute('data-machines-url'), { machines: q('machines').value.split('\n') })
           .then(function (b) { notify('success', b.message); return load(); })
           .catch(function (e) { notify('error', e.message); });
-      } else if (t.getAttribute('data-ow') === 'refresh') load();
+      } else if (t.getAttribute('data-ow') === 'refresh') { load(); loadHoldups(); }
     });
 
     load();
+    loadHoldups();
   })();
 </script>
 @endsection

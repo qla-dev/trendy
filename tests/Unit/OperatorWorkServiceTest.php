@@ -270,6 +270,45 @@ class OperatorWorkServiceTest extends TestCase
         $this->expectReason('interval_settled', fn () => $add($ana, '2026-11-24 08:30', '2026-11-24 09:00'));
     }
 
+    public function test_holdup_history_filters_and_sums_by_reason(): void
+    {
+        // Ana: Kvar mašine 07:10–07:30, pa Ostalo 07:40–07:45 na RN 999001.
+        $this->cmd($this->ana, 'start');
+        $this->clock('2026-11-24 07:10:00');
+        $this->cmd($this->ana, 'hold', ['reason_qid' => 2, 'reason_code' => '01', 'reason_name' => 'Kvar mašine']);
+        $this->clock('2026-11-24 07:30:00');
+        $this->cmd($this->ana, 'resume');
+        $this->clock('2026-11-24 07:40:00');
+        $this->cmd($this->ana, 'hold', ['note' => 'Čekam materijal']);
+        $this->clock('2026-11-24 07:45:00');
+        $this->cmd($this->ana, 'end', ['confirm_holdup' => true]);
+
+        // Edo: Kvar mašine na drugom RN-u, sutradan, još otvoren.
+        $this->clock('2026-11-25 08:00:00');
+        $other = ['work_order_key' => '2660000999002', 'work_order_id' => '2660000999002', 'work_order_number' => '26-6000-999002'] + $this->op(9100);
+        $this->cmd($this->edo, 'start', [], $other);
+        $this->cmd($this->edo, 'hold', ['reason_qid' => 2, 'reason_code' => '01', 'reason_name' => 'Kvar mašine'], $other);
+        $this->clock('2026-11-25 08:12:00');
+
+        $all = $this->service->holdupHistory();
+        $this->assertSame(3, $all['total']);
+        $this->assertEquals(20 + 5 + 12, $all['total_minutes']);
+        $this->assertSame(['Kvar mašine', 'Ostalo'], $all['reasons']);
+        // Najnoviji prvi; otvoren zastoj traje do sada.
+        $this->assertTrue($all['rows'][0]['open']);
+        $this->assertEquals(12, $all['rows'][0]['minutes']);
+        $this->assertSame('Kvar mašine', $all['summary'][0]['reason_name']);
+        $this->assertSame(2, $all['summary'][0]['count']);
+        $this->assertEquals(32, $all['summary'][0]['minutes']);
+        $this->assertSame('Čekam materijal', $all['rows'][1]['note']);
+
+        $this->assertSame(1, $this->service->holdupHistory(['work_order' => '999002'])['total']);
+        $this->assertSame(2, $this->service->holdupHistory(['work_order' => '26-6000-999001'])['total']);
+        $this->assertSame(1, $this->service->holdupHistory(['reason' => 'Ostalo'])['total']);
+        $this->assertSame(2, $this->service->holdupHistory(['from' => '2026-11-24', 'to' => '2026-11-24'])['total']);
+        $this->assertSame(1, $this->service->holdupHistory(['from' => '2026-11-25'])['total']);
+    }
+
     public function test_guards(): void
     {
         $stranger = ['user_id' => 99, 'user_name' => 'Bez veze'];

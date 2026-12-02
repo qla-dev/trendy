@@ -68,10 +68,7 @@ class WorkIntervalClosingSource
                 'break_minutes' => $timing['break_minutes'],
                 'deducted_minutes' => $timing['deducted_minutes'],
                 'net_minutes' => $timing['net_minutes'],
-                'holdups' => array_map(fn (array $holdup) => [
-                    'reason_name' => (string) ($holdup['reason_name'] ?? ''),
-                    'note' => (string) ($holdup['note'] ?? ''),
-                ], $interval['holdups'] ?? []),
+                'holdups' => $timing['holdups'],
                 'manual' => ($interval['source'] ?? null) === 'manual',
                 'corrected' => array_filter($interval['audit'] ?? [], fn (array $entry) => ($entry['action'] ?? '') !== 'manual_add') !== [],
             ];
