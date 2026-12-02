@@ -9,6 +9,9 @@ class RestrictSupplier
     public function handle($request, \Closure $next)
     {
         $user = $request->user();
+        if ($user instanceof User) {
+            abort_unless($user->canAccessApplication('enalog'), 403);
+        }
         if ($user && $user->getRole() === User::ROLE_SUPPLIER) {
             $route = $request->route()?->getName() ?? '';
             if (!str_starts_with($route, 'supplier.') && $route !== 'auth.logout') {

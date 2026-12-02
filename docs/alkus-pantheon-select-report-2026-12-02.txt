@@ -1,0 +1,65 @@
+ALKUS PANTHEON — IZVJEŠTAJ O SELECT UPITIMA
+Datum provjere: 02.12.2026.
+
+1. Opseg provjere
+
+Veza prema Alkus Pantheon SQL Server bazi uspostavljena je pomoću
+.envalkus. Izvršeni su isključivo SELECT upiti.
+
+U Alkus konfiguraciji 1000 je „Nabavka robe i materijala“, a 1200
+„Računi troškova“. Šifra 1005 iz lokalnog primjera nije pronađena
+u Alkus konfiguraciji tipova dokumenata.
+
+2. Zbirni rezultati za novembar 2026.
+
+Tip   Valuta   Dokumenata   Dobavljača   Ulazni PDV     Za plaćanje
+1000  KM                54           15    24.149,04     166.202,46
+1200  KM                46           27     7.268,92      60.642,64
+1200  EUR                1            1         0,00       2.065,65
+
+Grupisanje je prema tipu dokumenta i valuti upisanoj na zaglavlju.
+Broj dobavljača predstavlja broj različitih popunjenih vrijednosti
+polja acIssuer u svakoj grupi.
+
+3. Primjer nabavke sa sedam stavki
+
+Pantheon ključ:      2610000000696
+Dobavljač:           DECEUNINCK d.o.o.
+Referenca računa:    I01-001-8071/2026
+Datum dokumenta:     30.11.2026.
+Ulazni PDV:          508,34 KM
+Za plaćanje:         3.498,67 KM
+
+Upit je vratio prve četiri stavke od ukupno sedam.
+
+R.br.  Šifra     Naziv                                   Kol.  Jed. cijena (KM)  PDV
+1      MAT13948  HSEK1 klizni poklopac za drenažu vode       23             0,5609  17%
+2      MAT02305  Lajsna GP40 - BIJELA BOJA                  260             1,9236  17%
+3      MAT02763  NAC184 ojačanje                            300             5,2212  17%
+4      MAT03356  Štulp SZP1 - DEKOR - JEDNOSTRANO            39            14,7018  17%
+
+Dva dodatna primjera nabavke od 30.11.2026.
+
+Pantheon ključ  Dobavljač          Referenca računa   Stavki  Ulazni PDV  Za plaćanje
+2610000000698   KNEŽEVIĆ CO        26-3000-003282           1    49,61 KM    341,46 KM
+2610000000697   DECEUNINCK d.o.o.  I01-001-8061/2026         1   220,15 KM  1.515,16 KM
+
+4. Primjeri računa troškova
+
+Oba dokumenta imaju datum 30.11.2026. i jednu stavku TRO00001.
+
+Pantheon ključ  Dobavljač            Referenca računa    Stavka (KM)     Ulazni PDV  Za plaćanje
+2612000000598   MOON CAPITAL d.o.o.  26-360-8             1 × 22.000,00  3.740,00 KM  25.740,00 KM
+2612000000595   ADRIALE LIVING d.o.o. 26-371-000018       -1 × 660,00     -112,20 KM    -772,20 KM
+
+5. Provjera veza i lokalnih testnih dokumenata
+
+Među 50 najnovijih dokumenata tipa 1000 upit nije pronašao stavke
+povezane s narudžbama u dbo.tHE_LinkMoveItemOrderItem.
+
+Pretraga prema ključevima i referencama iz lokalnog testa nije
+vratila redove za ALKUS-LOCAL-20261202-EXP (2612000001893) ni
+ALKUS-LOCAL-20261202-MAT (2610050000748).
+
+Provjerene tabele: dbo.tPA_SetDocType, dbo.tHE_Move,
+dbo.tHE_MoveItem i dbo.tHE_LinkMoveItemOrderItem.

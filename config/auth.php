@@ -40,6 +40,10 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+        'alkus' => [
+            'driver' => 'alkus-session',
+            'provider' => 'users',
+        ],
     ],
 
     /*

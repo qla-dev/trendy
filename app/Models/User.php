@@ -56,6 +56,31 @@ class User extends Authenticatable
         'nfc_card_linked_at' => 'datetime',
     ];
 
+    public function company(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Company::class);
+    }
+
+    public function canAccessApplication(string $application): bool
+    {
+        // Existing accounts continue to work while the company rollout is pending.
+        $company = $this->getAttribute('company_id') === null
+            ? ($this->username === 'qla.dev' ? Company::QLA : Company::TRENDY)
+            : $this->company?->slug;
+
+        return match ($company) {
+            Company::QLA => $this->username === 'qla.dev',
+            Company::TRENDY => $application === 'enalog',
+            Company::ALKUS => $application === 'alkus',
+            default => false,
+        };
+    }
+
+    public function canManageAlkusUsers(): bool
+    {
+        return $this->canAccessApplication('alkus') && ($this->username === 'qla.dev' || $this->isAdmin());
+    }
+
     /**
      * Get the user's role
      */

@@ -66,7 +66,7 @@ class AuthenticationController extends Controller
             'password' => $password
         ];
 
-        if (Auth::attempt($credentials, $remember)) {
+        if (Auth::attemptWhen($credentials, fn (User $user) => $user->canAccessApplication('enalog'), $remember)) {
             $request->session()->regenerate();
 
             $user = Auth::user();

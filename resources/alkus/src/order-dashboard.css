@@ -1,0 +1,7 @@
+.invoice-panel { padding: clamp(.85rem, 2.5vw, 1.3rem); }
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .8rem; }
+.summary > div { padding: .85rem; border-radius: .65rem; background: var(--canvas); overflow-wrap: anywhere; }
+.summary dt { color: var(--muted); font-size: .85rem; }
+.summary dd { margin: .3rem 0 0; font-weight: 700; }
+.invoice-table .number { text-align: right; font-variant-numeric: tabular-nums; }
+.invoice-table a { font-weight: 650; }

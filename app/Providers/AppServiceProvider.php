@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use Illuminate\Auth\SessionGuard;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Sanctum\Sanctum;
 use App\Models\Sanctum\PersonalAccessToken;
@@ -26,5 +28,14 @@ class AppServiceProvider extends ServiceProvider
     public function boot()
     {
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
+
+        Auth::extend('alkus-session', function ($app, $name, $config) {
+            $request = $app['request'];
+            $guard = new SessionGuard($name, $app['auth']->createUserProvider($config['provider']), $request->session(), $request);
+            $guard->setCookieJar($app['cookie']);
+            $guard->setDispatcher($app['events']);
+
+            return $guard;
+        });
     }
 }

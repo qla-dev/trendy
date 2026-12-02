@@ -19,10 +19,12 @@
 /public/ponuda-2/
 /public/ponuda-sara-ai/
 /public/ponuda-alkus/
+/public/alkus-build/
 /public/ponude/
 /storage/*.key
 /vendor
 .env
+.envalkus
 .env.backup
 AGENTS.md
 .phpunit.result.cache

@@ -16,7 +16,7 @@ class UserController extends Controller
      */
     public function index()
     {
-        $users = User::all();
+        $users = User::with('company')->get()->filter(fn (User $user) => $user->canAccessApplication('enalog'))->values();
         $roleOptions = $this->roleOptions();
         $canManageRoles = auth()->user()->canManageRoles();
         
@@ -102,7 +102,7 @@ class UserController extends Controller
      */
     public function show(string $id)
     {
-        $user = User::findOrFail($id);
+        $user = $this->enalogUser($id);
         $roleOptions = $this->roleOptions();
         $canManageRoles = auth()->user()->canManageRoles();
         return view('content.apps.user.app-user-view-account', compact('user', 'roleOptions', 'canManageRoles'));
@@ -113,7 +113,7 @@ class UserController extends Controller
      */
     public function edit(string $id)
     {
-        $user = User::findOrFail($id);
+        $user = $this->enalogUser($id);
         $roleOptions = $this->roleOptions();
         $canManageRoles = auth()->user()->canManageRoles();
         return view('content.apps.user.app-user-edit', compact('user', 'roleOptions', 'canManageRoles'));
@@ -124,7 +124,7 @@ class UserController extends Controller
      */
     public function update(Request $request, string $id)
     {
-        $user = User::findOrFail($id);
+        $user = $this->enalogUser($id);
         $canManageRoles = $request->user()->canManageRoles();
         if ($user->canManageRoles() && (!$canManageRoles || $request->name !== $user->name || $request->username !== $user->username)) {
             abort(403);
@@ -181,7 +181,7 @@ class UserController extends Controller
     {
         abort_unless($request->user()->canManageRoles(), 403);
 
-        $user = User::findOrFail($id);
+        $user = $this->enalogUser($id);
         $data = $request->validate([
             'role' => ['required', Rule::in($this->availableRoles())],
         ]);
@@ -197,7 +197,7 @@ class UserController extends Controller
      */
     public function destroy(string $id)
     {
-        $user = User::findOrFail($id);
+        $user = $this->enalogUser($id);
         abort_if($user->canManageRoles(), 403);
         try {
             $user->delete();
@@ -215,10 +215,18 @@ class UserController extends Controller
      */
     public function viewAccount(string $id)
     {
-        $user = User::findOrFail($id);
+        $user = $this->enalogUser($id);
         $roleOptions = $this->roleOptions();
         $canManageRoles = auth()->user()->canManageRoles();
         return view('content.apps.user.app-user-view-account', compact('user', 'roleOptions', 'canManageRoles'));
+    }
+
+    private function enalogUser(string $id): User
+    {
+        $user = User::findOrFail($id);
+        abort_unless($user->canAccessApplication('enalog'), 404);
+
+        return $user;
     }
 
     private function usersTableForValidation(): string
