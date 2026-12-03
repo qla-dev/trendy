@@ -6,6 +6,7 @@ import Chat, { type ChatMessage, type Conversation, type ConversationSummary } f
 import Extraction, { draftContext, type Review } from './Extraction';
 import Optimizations from './Optimizations';
 import ScanHistory from './ScanHistory';
+import Profile from './Profile';
 import Users from './Users';
 import Suppliers from './Suppliers';
 import Warehouse from './Warehouse';
@@ -166,6 +167,7 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession, 
             <Route path="/optimizacije" element={<Optimizations />} />
             <Route path="/historija-skeniranja" element={<ScanHistory onSessionExpired={expireSession}
               canGenerateInvoice={session.user.canManageUsers} />} />
+            <Route path="/profil" element={<Profile name={session.user.name} onSessionExpired={expireSession} />} />
             <Route path="/" element={loadingConversation
               ? conversationError?.id === displayedConversationId
                 ? <p className="notice" role="alert">{conversationError.message} <button type="button" className="button secondary"

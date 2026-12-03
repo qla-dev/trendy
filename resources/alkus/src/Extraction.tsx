@@ -539,15 +539,10 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             </section>)}
         </div>}
         {totals && <div className="invoice-check-totals">
-          <section className="panel">
-            <InvoiceCheck heading="Zbir stavki i osnovica" check={totals.net} calculation="Zbir stavki"
-              action={review && !review.transfer && !transferring && review.original.lines.some(canCalculateAmounts) &&
-                <AmountHelpButton className="invoice-calculation-button"
-                  calculating={calculating} disabled={draftLocked} onClick={() => void calculateAmounts(review)} />} />
-            {calculationError && <p className="notice" role="alert">{calculationError}</p>}
-          </section>
-          <section className="panel"><InvoiceCheck heading="Ukupno za plaćanje" check={totals.total} calculation="Osnovica + PDV" /></section>
+          <section className="panel"><InvoiceCheck heading="Zbir stavki i osnovica" check={totals.net} calculation="Zbir stavki" splitAmounts /></section>
+          <section className="panel"><InvoiceCheck heading="Ukupno za plaćanje" check={totals.total} calculation="Osnovica + PDV" splitAmounts /></section>
         </div>}
+        {calculationError && <p className="notice" role="alert">{calculationError}</p>}
         <RecordTable title="Stavke AI nacrta" headings={headings} className="extract-table" loading={loadingReview}
           empty={!lines.length ? search ? 'Nema stavki koje odgovaraju pretrazi.' : 'Nacrt nema stavki.' : undefined}>
           {review && lines.map(({ line, index }) => <tr key={index}>

@@ -25,7 +25,8 @@ class PantheonInvoiceArticles
     public function search(string $query, int $page): array
     {
         $search = $this->normalizeName($query);
-        $terms = array_unique(preg_split('/[^\p{L}\p{N}]+/u', $search, -1, PREG_SPLIT_NO_EMPTY));
+        $articleSearch = $this->normalizeDiameter($search);
+        $terms = array_unique(preg_split('/[^\p{L}\p{N}]+/u', $articleSearch, -1, PREG_SPLIT_NO_EMPTY));
         $items = $this->pantheon->db()->table('dbo.tHE_SetItem')->whereNotNull('acName')
             ->orderBy('acName')->orderBy('acIdent')->get(['acIdent', 'acName', 'acUM']);
         $ranked = [];
@@ -36,11 +37,14 @@ class PantheonInvoiceArticles
                 continue;
             }
             $normalized = $this->normalizeName($name);
+            $articleName = $this->normalizeDiameter($normalized);
             $itemCode = $this->normalizeName($code);
-            $score = count(array_filter($terms, fn ($term) => str_contains($normalized, $term)));
+            $score = count(array_filter($terms, fn ($term) => str_contains($articleName, $term)));
             if ($search === $normalized || $search === $itemCode) {
+                $score += count($terms) + 4;
+            } elseif ($articleSearch === $articleName) {
                 $score += count($terms) + 3;
-            } elseif ($search !== '' && (str_contains($normalized, $search) || str_starts_with($itemCode, $search))) {
+            } elseif ($search !== '' && (str_contains($articleName, $articleSearch) || str_starts_with($itemCode, $search))) {
                 $score += count($terms) + 1;
             }
             if ($search === '' || $score > 0) {
@@ -99,7 +103,7 @@ class PantheonInvoiceArticles
                 if ($vat === null || !in_array((float) $vat, [0.0, 17.0], true)) {
                     $this->invalid($index, 'Unesi PDV od 0% ili 17%.');
                 }
-                $key = $this->normalizeName($name);
+                $key = $this->normalizeDiameter($this->normalizeName($name));
                 $item = [
                     'product_name' => $name, 'product_um' => $unit, 'product_set' => '101',
                     'vat_code' => (float) $vat === 0.0 ? 'NN' : 'P1', 'vat_rate' => (float) $vat,
@@ -134,6 +138,7 @@ class PantheonInvoiceArticles
     {
         $exact = [];
         $unqualified = [];
+        $diameterAliases = [];
         foreach ($db->table('dbo.tHE_SetItem')->whereNotNull('acName')->get(['acIdent', 'acName']) as $item) {
             $name = $this->normalizeName($item->acName);
             if ($name === '') {
@@ -141,10 +146,12 @@ class PantheonInvoiceArticles
             }
             $code = trim($item->acIdent);
             $exact[$name][] = $code;
+            $diameterAliases[$this->normalizeDiameter($name)][] = $code;
             // Pantheon appends supplier names in parentheses. Keep dimensions and other numeric qualifiers.
             $base = preg_replace('/\s+\([\p{L}\p{M} .\'’&-]+\)$/u', '', $name);
             if ($base !== $name) {
                 $unqualified[$base][] = $code;
+                $diameterAliases[$this->normalizeDiameter($base)][] = $code;
             }
         }
 
@@ -154,7 +161,8 @@ class PantheonInvoiceArticles
         $ambiguous = [];
         foreach ($lines as $index => $line) {
             $name = $this->normalizeName($line['name'] ?? '');
-            $candidates = $exact[$name] ?? $unqualified[$name] ?? [];
+            $diameterName = $this->normalizeDiameter($name);
+            $candidates = $exact[$name] ?? $unqualified[$name] ?? $diameterAliases[$diameterName] ?? [];
             $selected = trim((string) ($line['pantheonCode'] ?? ''));
             if ($selected !== '' && in_array($selected, $exact[$name] ?? [], true)) {
                 $candidates = [$selected];
@@ -165,7 +173,7 @@ class PantheonInvoiceArticles
             }
             $codes[] = null;
             $missing[] = $index;
-            $missingNames[$name === '' ? "row:$index" : "name:$name"] = true;
+            $missingNames[$name === '' ? "row:$index" : "name:$diameterName"] = true;
             if (count($candidates) > 1) {
                 $ambiguous[] = $index;
             }
@@ -181,6 +189,14 @@ class PantheonInvoiceArticles
         $name = preg_replace('/\s+/u', ' ', $name) ?? $name;
 
         return trim(preg_replace('/\s*([-,\/:])\s*/u', '$1', $name) ?? $name);
+    }
+
+    private function normalizeDiameter(string $name): string
+    {
+        $name = preg_replace('/(?<![\p{L}\p{N}])(?:fi|[ø⌀φϕ])\s*(?=[0-9])/u', 'fi', $name) ?? $name;
+
+        // Pantheon can omit the millimetre suffix from a diameter–thickness pair.
+        return preg_replace('/(?<![\p{L}\p{N}])(fi[0-9]+(?:[.,][0-9]+)?-[0-9]+(?:[.,][0-9]+)?)\s*mm(?![\p{L}\p{N}])/u', '$1', $name) ?? $name;
     }
 
     private function invalid(int $index, string $message): never

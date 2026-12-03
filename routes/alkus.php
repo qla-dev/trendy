@@ -4,6 +4,7 @@ use App\Http\Controllers\Alkus\InvoiceController;
 use App\Http\Controllers\Alkus\InvoiceScanController;
 use App\Http\Controllers\Alkus\SessionController;
 use App\Http\Controllers\Alkus\AiController;
+use App\Http\Controllers\Alkus\ProfileController;
 use App\Http\Controllers\Alkus\UserDirectoryController;
 use App\Http\Controllers\Alkus\WarehouseController;
 use App\Http\Controllers\ExportPaymentDocumentController;
@@ -15,8 +16,11 @@ Route::middleware('alkus')->prefix('api')->name('api.')->group(function () {
     Route::post('login', [SessionController::class, 'store'])->name('login');
     Route::post('logout', [SessionController::class, 'destroy'])->name('logout');
     Route::middleware(AlkusAccess::class)->group(function () {
+        Route::get('profile', [ProfileController::class, 'show'])->name('profile');
+        Route::get('profile/database', [ProfileController::class, 'database'])->name('profile.database');
         Route::get('invoices', [InvoiceController::class, 'index'])->name('invoices');
         Route::get('warehouse', WarehouseController::class)->name('warehouse');
+        Route::get('warehouse/history', [WarehouseController::class, 'history'])->name('warehouse.history');
         Route::get('warehouse/export', [WarehouseController::class, 'export'])->name('warehouse.export');
         Route::get('warehouse/recent', [WarehouseController::class, 'recent'])->name('warehouse.recent');
         Route::patch('warehouse/stock/{id}', [WarehouseController::class, 'adjust'])->whereNumber('id')->name('warehouse.adjust');

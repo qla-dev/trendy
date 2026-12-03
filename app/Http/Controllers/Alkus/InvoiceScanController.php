@@ -35,10 +35,18 @@ class InvoiceScanController extends Controller
     {
         [$query, $month] = $this->filtered($request);
         $totals = $this->totals(clone $query);
-        $page = $query->latest('id')->simplePaginate(25, self::COLUMNS);
+        $page = $query->latest('id')->simplePaginate(25, [...self::COLUMNS, 'draft']);
 
         return response()->json([
-            'scans' => collect($page->items())->map(fn (AlkusInvoiceScan $scan) => $scan->summary()),
+            'scans' => collect($page->items())->map(function (AlkusInvoiceScan $scan) {
+                $summary = $scan->summary();
+                $draft = $scan->draft;
+                if ($summary['status'] === 'completed' && !$summary['isChatReply'] && $summary['calculationSourceId'] === null && is_array($draft)) {
+                    $summary['invoiceAmounts'] = InvoiceAmountCalculation::historyTotals($draft);
+                }
+
+                return $summary;
+            }),
             'page' => $page->currentPage(), 'hasMore' => $page->hasMorePages(),
             'month' => $month?->format('Y-m'),
             'totals' => $totals,

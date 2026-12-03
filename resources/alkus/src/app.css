@@ -213,6 +213,9 @@ main.shell { padding-block: var(--workspace-inset); }
 .workspace-page { display: grid; align-content: start; gap: var(--workspace-section-gap); min-width: 0; }
 .optimization-table :is(th, td) { white-space: normal; }
 .scan-history-error { max-width: 15rem; white-space: normal; }
+.scan-history-amount { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scan-history-amount.is-match { color: var(--success-ink); }
+.scan-history-amount.is-mismatch { color: var(--invoice-mismatch-ink); }
 .optimization-prompt { padding: var(--record-inset); }
 .optimization-prompt ul { display: grid; gap: .55rem; margin: .75rem 0 0; padding-left: 1.2rem; line-height: 1.55; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .7rem; }

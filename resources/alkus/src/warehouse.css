@@ -22,6 +22,10 @@
   gap: .5rem;
 }
 
+.warehouse-adjust-button { min-height: 2.1rem; padding: .3rem .55rem; }
+.warehouse-history-filters { display: flex; flex-wrap: wrap; gap: .45rem; }
+.warehouse-history-filters button[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent-line); color: var(--accent); }
+
 .stock-adjustment {
   width: min(32rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);

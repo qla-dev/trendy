@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Bot, FileScan, History, LogIn, LogOut, MessageCircle, Package, PanelLeftClose, PanelLeftOpen, ReceiptText, Rocket, SquarePen, Truck, UsersRound, Warehouse } from 'lucide-react';
+import { ArrowUpRight, Bot, CircleUserRound, FileScan, History, LogIn, LogOut, MessageCircle, Package, PanelLeftClose, PanelLeftOpen, ReceiptText, Rocket, SquarePen, Truck, UsersRound, Warehouse } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { api, ApiError, invoiceNumber, type Invoice, type InvoicePage, type Session } from './api';
 import { enterContent, exitContent, prefersReducedMotion } from './contentTransition';
@@ -21,6 +21,7 @@ const navigation = [
   { label: 'LaraAI', to: '/', icon: Bot },
   { label: 'Dobavljači', to: '/dobavljaci', icon: Truck },
   { label: 'Korisnici', to: '/korisnici', icon: UsersRound },
+  { label: 'Profil', to: '/profil', icon: CircleUserRound },
   { label: 'Skladište', to: '/skladiste', icon: Warehouse },
   { label: 'Optimizacije', to: '/optimizacije', icon: Rocket },
 ] as const;
@@ -279,7 +280,7 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
           </button>
         </div>
         <nav aria-label="Glavni meni" className="sidebar-nav">
-          {navigation.filter(({ to }) => to !== '/' && to !== '/korisnici').map(({ icon: Icon, label, to }) => (
+          {navigation.filter(({ to }) => to !== '/' && to !== '/korisnici' && to !== '/profil').map(({ icon: Icon, label, to }) => (
             <NavLink key={to} to={to} end={to === '/fakture'} aria-label={label} title={label}
               onPointerEnter={(event) => { if (user && !accountOpen && !docked && event.pointerType === 'mouse') setHovered(to); }}
               onClick={closePanel}
@@ -306,6 +307,10 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
               setAccountOpen(false);
               accountTrigger.current?.focus();
             }}><History size={17} aria-hidden="true" />AI Usage</Link>
+            <NavLink to="/profil" className="workspace-panel-row" onClick={() => {
+              setAccountOpen(false);
+              accountTrigger.current?.focus();
+            }}><CircleUserRound size={17} aria-hidden="true" />Profil</NavLink>
             {user.canManageUsers && <Link to="/korisnici" className="workspace-panel-row" onClick={() => {
               setAccountOpen(false);
               accountTrigger.current?.focus();

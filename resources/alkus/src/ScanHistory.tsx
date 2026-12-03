@@ -5,6 +5,12 @@ import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records
 import { fetchExport } from './tableExport';
 import { UsageCosts } from './UsageCosts';
 import { collectRows, InfiniteTail, useInfinitePages } from './InfiniteList';
+import { compareInvoiceAmounts, invoiceCheckLabel } from './InvoiceChecks';
+
+type InvoiceAmounts = {
+  currency: string | null; net: number | null; total: number | null;
+  expectedNet: number | null; expectedTotal: number | null;
+};
 
 export type ScanSummary = {
   id: number; sourceName: string; sourceMime: string; hasSource: boolean; createdAt: string;
@@ -13,6 +19,7 @@ export type ScanSummary = {
   pageCount: number; estimatedTokens: number; billedTokens: number; tokenPriceCents: number; costCents: number;
   calculationSourceId?: number | null;
   isChatReply?: boolean;
+  invoiceAmounts?: InvoiceAmounts;
 };
 
 type HistoryPage = {
@@ -28,6 +35,20 @@ const activityTypes = [
   { id: 'invoices', label: 'Fakture', icon: ReceiptText },
   { id: 'conversations', label: 'Razgovori', icon: MessageCircle },
 ] as const;
+
+function HistoryAmount({ value, expected, currency }: {
+  value?: number | null; expected?: number | null; currency?: string | null;
+}) {
+  if (value == null) return <td>—</td>;
+  const { state, difference } = compareInvoiceAmounts(value, expected);
+  const label = invoiceCheckLabel(state);
+  const title = state === 'mismatch' && difference !== null
+    ? `${label} · Razlika ${formatNumber(Math.abs(difference) / 100)}` : label;
+
+  return <td><span className={`scan-history-amount is-${state}`} title={title}>
+    {formatNumber(value)}{currency ? ` ${currency}` : ''}<span className="visually-hidden"> · {title}</span>
+  </span></td>;
+}
 
 export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
   onSessionExpired: () => void; canGenerateInvoice: boolean;
@@ -84,7 +105,8 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
       <ExportButton disabled={!scans.length} title="AI Usage" filename="alkus-ai-usage"
         getData={(signal) => fetchExport(`scans/export?${activityParams}`, signal)} />
     </ScreenHeader>
-    <RecordTable title="AI Usage" headings={['Aktivnost / datoteka', 'Datum', 'Status', 'Stranice', 'Tokeni', 'Akcije']} fixedActions
+    <RecordTable title="AI Usage" headings={['Aktivnost / datoteka', 'Datum', 'Status',
+      ...(type === 'invoices' ? ['Iznos bez PDV-a', 'Iznos sa PDV-om'] : []), 'Stranice', 'Tokeni', 'Akcije']} fixedActions
       loading={result.initialLoading} empty={scans.length ? undefined : result.error
         ? <span role="alert">Evidencija AI potrošnje trenutno nije dostupna.</span> : 'Nema aktivnosti za prikaz.'}>
       {scans.map((scan) => <tr key={scan.id}>
@@ -93,6 +115,10 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
         <td><span className={scan.status === 'completed' ? 'status success' : 'status'}>
           {scan.isChatReply ? 'Odgovor u chatu' : scan.calculationSourceId != null ? 'Proračun iznosa' : scanStatusLabels[scan.status]}</span>
           {scan.error && <small className="scan-history-error">{scan.error}</small>}</td>
+        {type === 'invoices' && <>
+          <HistoryAmount value={scan.invoiceAmounts?.net} expected={scan.invoiceAmounts?.expectedNet} currency={scan.invoiceAmounts?.currency} />
+          <HistoryAmount value={scan.invoiceAmounts?.total} expected={scan.invoiceAmounts?.expectedTotal} currency={scan.invoiceAmounts?.currency} />
+        </>}
         <td>{scan.isChatReply || scan.calculationSourceId != null ? '—' : scan.pageCount}</td>
         <td>{scan.status === 'processing' ? `~${scan.estimatedTokens}` : scan.billedTokens}</td>
         <td><div className="record-row-actions">

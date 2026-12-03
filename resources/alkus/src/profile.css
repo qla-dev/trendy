@@ -1,0 +1,70 @@
+.profile-page {
+  width: 100%;
+  max-width: 78rem;
+  margin-inline: auto;
+}
+
+.profile-overview {
+  display: flex;
+  align-items: center;
+  gap: clamp(.9rem, 2.5vw, 1.5rem);
+  padding: clamp(1rem, 3vw, 2rem);
+  background: linear-gradient(110deg, var(--header-tint), var(--surface) 68%);
+}
+.profile-overview h1, .profile-overview p { overflow-wrap: anywhere; }
+.profile-overview p { margin-top: .3rem; }
+.profile-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: clamp(3.4rem, 8vw, 5.6rem);
+  aspect-ratio: 1;
+  border: 1px solid var(--accent-line);
+  border-radius: 26%;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: clamp(1.2rem, 3vw, 2.1rem);
+  font-weight: 750;
+  letter-spacing: -.045em;
+}
+
+.profile-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: .65rem; }
+.profile-metric { padding: .85rem 1rem; border-top: 2px solid var(--accent-line); }
+.profile-metric dt, .profile-connection-values dt { color: var(--muted); font-size: .81rem; }
+.profile-metric dd { margin: .28rem 0 0; font-size: clamp(1rem, 2.5vw, 1.4rem); font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.profile-activity, .profile-database { display: grid; gap: .95rem; padding: clamp(.85rem, 2.5vw, 1.35rem); }
+.profile-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; }
+.profile-section-heading h2 { display: flex; align-items: center; gap: .45rem; }
+.profile-section-heading h2 svg { color: var(--accent); flex: none; }
+.profile-section-heading p { margin-top: .2rem; }
+.profile-period { display: flex; flex-wrap: wrap; gap: .3rem; }
+.profile-period .button { min-height: 2rem; padding: .3rem .55rem; }
+.profile-period .button[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent-line); color: var(--accent); }
+
+.profile-calendar-scroll { overflow: auto; padding: .2rem .15rem .45rem; }
+.profile-calendar {
+  display: grid;
+  grid-template-columns: 1.85rem;
+  grid-template-rows: 1rem repeat(7, auto);
+  grid-auto-columns: minmax(.61rem, 1fr);
+  gap: .23rem;
+  min-width: max-content;
+}
+.profile-month, .profile-weekday { align-self: center; color: var(--muted); font-size: .69rem; }
+.profile-month { width: 0; white-space: nowrap; }
+.profile-calendar-cell { display: block; min-width: .61rem; aspect-ratio: 1; border-radius: .2rem; background: var(--hover); }
+.profile-calendar-cell[data-level="1"] { background: color-mix(in srgb, var(--accent) 28%, var(--surface)); }
+.profile-calendar-cell[data-level="2"] { background: color-mix(in srgb, var(--accent) 48%, var(--surface)); }
+.profile-calendar-cell[data-level="3"] { background: color-mix(in srgb, var(--accent) 72%, var(--surface)); }
+.profile-calendar-cell[data-level="4"] { background: var(--accent); }
+.profile-calendar-cell[data-future] { opacity: .4; }
+.profile-calendar-cell[data-today] { outline: 1px solid var(--focus); }
+.profile-daily-data summary { color: var(--accent); font-size: .84rem; cursor: pointer; }
+.profile-daily-data dl { max-height: 15rem; overflow: auto; margin-top: .55rem; }
+.profile-daily-data dl > div { display: flex; justify-content: space-between; gap: .7rem; padding: .28rem .12rem; border-top: 1px solid var(--line); font-size: .82rem; }
+.profile-daily-data dd { margin: 0; }
+
+.profile-connection-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .85rem 1rem; }
+.profile-connection-values > div { padding: .68rem .75rem; border-radius: .55rem; background: var(--canvas); }
+.profile-connection-values dd { margin: .3rem 0 0; font-family: ui-monospace, monospace; font-size: .89rem; overflow-wrap: anywhere; }

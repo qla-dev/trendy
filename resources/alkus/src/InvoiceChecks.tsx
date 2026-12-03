@@ -1,5 +1,4 @@
 import { CheckCircle2, CircleAlert, MinusCircle } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { formatNumber } from './format';
 
 type Amount = number | null | undefined;
@@ -8,7 +7,7 @@ type AmountLine = { lineNet?: Amount; lineGross?: Amount; quantity: Amount; unit
 const available = (value: Amount): value is number => value != null && Number.isFinite(Number(value));
 const cents = (value: number) => Math.sign(value) * Math.round((Math.abs(value) + Number.EPSILON) * 100);
 
-function compare(scanned: Amount, calculated: Amount) {
+export function compareInvoiceAmounts(scanned: Amount, calculated: Amount) {
   const difference = available(scanned) && available(calculated) ? cents(scanned) - cents(calculated) : null;
   return { scanned, calculated, difference, state: difference === null ? 'missing' : Math.abs(difference) <= 1 ? 'match' : 'mismatch' } as const;
 }
@@ -20,19 +19,19 @@ export function checkPayable(total: string | number | null | undefined, rows: (s
   const amounts = rows.map(toAmount);
   const sum = amounts.length && amounts.every((value) => value !== null)
     ? amounts.reduce((total, value) => total + value, 0) : null;
-  return compare(toAmount(total), sum);
+  return compareInvoiceAmounts(toAmount(total), sum);
 }
 
 export function checkLine(line: AmountLine) {
   const { quantity, unitPrice, discountPct, lineNet } = line;
   const calculated = available(quantity) && available(unitPrice) && available(discountPct)
     ? quantity * unitPrice * (1 - discountPct / 100) : null;
-  return compare(lineNet, calculated);
+  return compareInvoiceAmounts(lineNet, calculated);
 }
 
 export function checkGross(line: AmountLine) {
   const { lineNet, lineGross, vatPct } = line;
-  return compare(lineGross, available(lineNet) && available(vatPct) ? lineNet * (1 + vatPct / 100) : null);
+  return compareInvoiceAmounts(lineGross, available(lineNet) && available(vatPct) ? lineNet * (1 + vatPct / 100) : null);
 }
 
 export function canCalculateAmounts({ lineNet, lineGross, quantity, unitPrice, discountPct, vatPct }: AmountLine) {
@@ -46,8 +45,8 @@ export function checkInvoice(lines: AmountLine[], net: Amount, vat: Amount, tota
   const lineSum = lines.length && lines.every(({ lineNet }) => available(lineNet))
     ? lines.reduce((sum, { lineNet }) => sum + Number(lineNet), 0) : null;
   return {
-    net: compare(net, lineSum),
-    total: compare(total, available(net) && available(vat) ? Number(net) + Number(vat) : null),
+    net: compareInvoiceAmounts(net, lineSum),
+    total: compareInvoiceAmounts(total, available(net) && available(vat) ? Number(net) + Number(vat) : null),
   };
 }
 
@@ -59,9 +58,9 @@ const status = {
 };
 export const invoiceCheckLabel = (state: keyof typeof status) => status[state].label;
 
-export function InvoiceCheck({ check, calculation, derived = false, recordedLabel = 'Očitano', heading, action }: {
-  check: ReturnType<typeof compare>; calculation: string; derived?: boolean; recordedLabel?: string;
-  heading?: string; action?: ReactNode;
+export function InvoiceCheck({ check, calculation, derived = false, recordedLabel = 'Očitano', heading, splitAmounts = false }: {
+  check: ReturnType<typeof compareInvoiceAmounts>; calculation: string; derived?: boolean; recordedLabel?: string;
+  heading?: string; splitAmounts?: boolean;
 }) {
   const { icon: Icon, label } = status[check.state];
   const difference = check.difference !== null && check.state === 'mismatch' ? ` · Razlika ${amount(Math.abs(check.difference) / 100)}` : '';
@@ -70,9 +69,8 @@ export function InvoiceCheck({ check, calculation, derived = false, recordedLabe
   return <div className={`invoice-check is-${check.state}${heading ? ' invoice-check-with-heading' : ''}`}>
     {heading && <h3>{heading}</h3>}
     <span><Icon size={16} aria-hidden="true" />{label}</span>
-    {heading ? <div className="invoice-check-details">
-      <div className="invoice-check-amounts"><small>{recorded}</small><small>{calculated}</small></div>
-      {action}
+    {heading ? <div className={`invoice-check-amounts${splitAmounts ? ' split-amounts' : ''}`}>
+      <small>{recorded}</small><small>{calculated}</small>
     </div> : <small>{recorded} · {calculated}</small>}
   </div>;
 }

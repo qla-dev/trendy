@@ -4,7 +4,9 @@ namespace App\Services\Alkus;
 
 use Illuminate\Database\Connection;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use RuntimeException;
+use Throwable;
 
 class PantheonInvoices
 {
@@ -84,14 +86,20 @@ class PantheonInvoices
 
     public function canAdjustWarehouseStock(): bool
     {
-        if (config('app.env') !== 'local') {
-            return false;
-        }
-
         return $this->db()->getDatabaseName() === self::STOCK_TEST_DATABASE;
     }
 
-    public function adjustWarehouseStock(int $id, string $warehouse, string $expected, string $target): array
+    public function warehouseHistory(WarehouseStockHistory $history, ?string $warehouse, string $search, string $source, int $page): array
+    {
+        [, $warehouse] = $this->selectWarehouse($warehouse);
+
+        return $warehouse === null ? ['items' => [], 'hasMore' => false]
+            : $history->page($this->db(), $warehouse, $search, $source, $page);
+    }
+
+    public function adjustWarehouseStock(
+        int $id, string $warehouse, string $expected, string $target, string $adjustedBy, WarehouseStockHistory $history
+    ): array
     {
         abort_unless($this->canAdjustWarehouseStock(), 403, 'Korekcija je dostupna samo na testnoj bazi.');
         $db = $this->db();
@@ -100,7 +108,8 @@ class PantheonInvoices
         abort_unless($db->table('dbo.tPA_User')->where('anUserId', $actor)->where('acActive', 'T')->exists(),
             503, 'Pantheon korisnik za testiranje nije podešen.');
 
-        return $db->transaction(function () use ($db, $id, $warehouse, $expected, $target, $actor) {
+        $entryId = null;
+        $stock = $db->transaction(function () use ($db, $id, $warehouse, $expected, $target, $actor, $adjustedBy, $history, &$entryId) {
             $row = $db->table('dbo.tHE_Stock')->where('anQId', $id)->where('acWarehouse', $warehouse);
             $item = $row->lockForUpdate()->first(['acIdent', 'anStock']);
             abort_unless($item, 404, 'Artikal nije pronađen u odabranom skladištu.');
@@ -111,14 +120,36 @@ class PantheonInvoices
 
             $quantity = bcadd($target, '0', 6);
             if (bccomp($quantity, $previous, 6) !== 0) {
+                $now = Carbon::now('Europe/Sarajevo');
                 $db->table('dbo.tHE_Stock')->where('anQId', $id)->where('acWarehouse', $warehouse)
-                    ->update(['anStock' => $quantity, 'anUserChg' => $actor, 'adTimeChg' => now()]);
-                $quantity = (string) $row->value('anStock');
+                    ->update(['anStock' => $quantity, 'anUserChg' => $actor, 'adTimeChg' => $now]);
+                $updated = $row->first(['anStock', 'adTimeChg']);
+                $quantity = (string) $updated->anStock;
+                if (bccomp($quantity, $previous, 6) !== 0) {
+                    $article = $db->table('dbo.tHE_SetItem')->where('acIdent', $item->acIdent)->first(['acName', 'acUM']);
+                    $entryId = $history->recordManual($db, [
+                        'occurredAt' => $now->format('Y-m-d\TH:i:s.uP'), 'warehouse' => $warehouse,
+                        'code' => trim($item->acIdent), 'name' => trim((string) ($article->acName ?? '')),
+                        'unit' => trim((string) ($article->acUM ?? '')), 'actor' => $adjustedBy,
+                        'previous' => $previous, 'quantity' => $quantity, 'delta' => bcsub($quantity, $previous, 6),
+                        'stockId' => $id, 'stockChangedAt' => $updated->adTimeChg, 'pantheonUserId' => $actor,
+                    ]);
+                }
             }
 
             return ['id' => $id, 'warehouse' => $warehouse, 'code' => trim($item->acIdent),
                 'previous' => $previous, 'quantity' => $quantity];
         });
+
+        if ($entryId !== null) {
+            try {
+                $history->confirmManual($db, $entryId);
+            } catch (Throwable $error) {
+                report($error);
+            }
+        }
+
+        return $stock;
     }
 
     public function recentWarehouseItems(?string $warehouse): array

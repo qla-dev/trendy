@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Alkus;
 use App\Http\Controllers\Controller;
 use App\Services\Alkus\CsvExport;
 use App\Services\Alkus\PantheonInvoices;
+use App\Services\Alkus\WarehouseStockHistory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -23,12 +24,15 @@ class WarehouseController extends Controller
         $stock = $pantheon->warehouseStock(
             $filter['warehouse'] ?? null, $filter['q'] ?? '', (int) ($filter['page'] ?? 1)
         );
-        $stock['canAdjustStock'] = Auth::guard('alkus')->user()?->canManageAlkusUsers() && $pantheon->canAdjustWarehouseStock();
+        $canManage = Auth::guard('alkus')->user()?->canManageAlkusUsers();
+        $stock['canAdjustStock'] = $canManage && $pantheon->canAdjustWarehouseStock();
+        $stock['adjustmentUnavailable'] = !$canManage ? 'Korekciju može sačuvati administrator Alkus računa.'
+            : ($stock['canAdjustStock'] ? null : 'Korekcija je dostupna samo na testnoj bazi.');
 
         return response()->json($stock)->header('Cache-Control', 'private, no-store');
     }
 
-    public function adjust(Request $request, int $id, PantheonInvoices $pantheon)
+    public function adjust(Request $request, int $id, PantheonInvoices $pantheon, WarehouseStockHistory $history)
     {
         $user = Auth::guard('alkus')->user();
         abort_unless($user?->canManageAlkusUsers(), 403);
@@ -39,10 +43,20 @@ class WarehouseController extends Controller
             'quantity' => $quantity,
         ]);
 
-        $stock = $pantheon->adjustWarehouseStock($id, $input['warehouse'], $input['expected'], $input['quantity']);
+        $stock = $pantheon->adjustWarehouseStock($id, $input['warehouse'], $input['expected'], $input['quantity'],
+            trim((string) ($user->name ?: $user->username)) ?: (string) $user->id, $history);
         Log::info('Alkus test warehouse stock adjusted.', $stock + ['user_id' => $user->id]);
 
         return response()->json($stock)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function history(Request $request, PantheonInvoices $pantheon, WarehouseStockHistory $history)
+    {
+        $filter = $request->validate(self::FILTERS + ['page' => 'nullable|integer|min:1|max:10000', 'source' => 'nullable|in:manual,invoice']);
+
+        return response()->json($pantheon->warehouseHistory(
+            $history, $filter['warehouse'] ?? null, $filter['q'] ?? '', $filter['source'] ?? '', (int) ($filter['page'] ?? 1)
+        ))->header('Cache-Control', 'private, no-store');
     }
 
     public function export(Request $request, PantheonInvoices $pantheon, CsvExport $csv)
