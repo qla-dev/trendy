@@ -13,12 +13,10 @@ use RuntimeException;
 class PantheonExpenseTransfer
 {
     public const SCAN_NOTE_PREFIX = 'ALKUS-SCAN:';
-    private const DATABASE = 'BA_ALKUSKRESEVO_TEST_CLONE';
     private const TYPE = '1200';
     private const ITEM = 'TRO00001';
 
     public function __construct(
-        private AlkusEnvironment $environment,
         private PantheonInvoices $invoices,
         private ProcurementCalculator $calculator,
     ) {
@@ -26,18 +24,12 @@ class PantheonExpenseTransfer
 
     public function enabled(): bool
     {
-        if (config('app.env') !== 'local') {
-            return false;
-        }
         try {
-            $profile = $this->environment->load();
-        } catch (DotenvException $error) {
+            return $this->invoices->db()->getDatabaseName() === PantheonInvoices::TEST_DATABASE;
+        } catch (DotenvException | RuntimeException $error) {
             report($error);
             return false;
         }
-
-        return ($profile['DB_DATABASE'] ?? null) === self::DATABASE
-            && filter_var($profile['ALKUS_PANTHEON_TEST_TRANSFER'] ?? false, FILTER_VALIDATE_BOOL);
     }
 
     public function reviewStatus(string $requestId): array
@@ -53,12 +45,12 @@ class PantheonExpenseTransfer
         return ['expenseTransferEnabled' => false, 'transfer' => null];
     }
 
-    public function transfer(string $requestId, array $draft): array
+    public function transfer(string $requestId, array $draft, string $username = ''): array
     {
         abort_unless($this->enabled(), 403, 'Prijenos je dostupan samo u Alkus testnoj bazi.');
         $db = $this->database();
 
-        return $db->transaction(function () use ($db, $requestId, $draft) {
+        return $db->transaction(function () use ($db, $requestId, $draft, $username) {
             $lock = $db->selectOne(
                 "DECLARE @result int; EXEC @result = sys.sp_getapplock
                 @Resource = 'alkus-expense-transfer', @LockMode = 'Exclusive',
@@ -96,10 +88,10 @@ class PantheonExpenseTransfer
                 ->where('acSetOf', 'F')->where('acType', 'P')->value('acReceiver');
             $item = $db->table('dbo.tHE_SetItem')->where('acIdent', self::ITEM)
                 ->first(['anQId', 'acIdent', 'acName', 'acUM', 'acVATCode']);
-            $actor = (int) ($this->environment->load()['ALKUS_PANTHEON_TEST_USER_ID'] ?? 0);
-            if (!$receiver || !$item || !$db->table('dbo.tPA_User')->where('anUserId', $actor)->where('acActive', 'T')->exists()) {
-                throw new RuntimeException('Pantheon testni tip dokumenta, artikal ili korisnik nije konfigurisan.');
+            if (!$receiver || !$item) {
+                $this->invalid('Pantheon testni tip dokumenta 1200 ili artikal TRO00001 nije konfigurisan.');
             }
+            $actor = $this->writerId($db, $username);
 
             $key = $this->createHeader($db, $supplier, $receiver, $reference, $draft['date'], $actor);
             $header = $db->table('dbo.tHE_Move')->where('acKey', $key);
@@ -133,11 +125,23 @@ class PantheonExpenseTransfer
     private function database(): Connection
     {
         $db = $this->invoices->db();
-        if ($db->selectOne('SELECT DB_NAME() AS database_name')->database_name !== self::DATABASE) {
+        if ($db->selectOne('SELECT DB_NAME() AS database_name')->database_name !== PantheonInvoices::TEST_DATABASE) {
             throw new RuntimeException('Pantheon konekcija nije spojena na Alkus testnu bazu.');
         }
 
         return $db;
+    }
+
+    private function writerId(Connection $db, string $username): int
+    {
+        $username = mb_strtolower(trim($username));
+        if ($username === '') {
+            return 0;
+        }
+        $matches = $db->table('dbo.tPA_User')->where('acActive', 'T')
+            ->whereRaw('LOWER(LTRIM(RTRIM(acUserId))) = ?', [$username])->limit(2)->pluck('anUserId');
+
+        return $matches->count() === 1 ? (int) $matches->first() : 0;
     }
 
     private function findTransfer(Connection $db, string $requestId): ?array
@@ -197,7 +201,7 @@ class PantheonExpenseTransfer
         } while ($statement->nextRowset());
 
         if (trim($result['status'] ?? '') !== 'T' || empty($result['document_key'])) {
-            throw new RuntimeException('Pantheon nije kreirao dokument: '.($result['error'] ?? 'bez potvrde'));
+            $this->invalid('Pantheon nije kreirao dokument: '.($result['error'] ?? 'bez potvrde'));
         }
 
         return trim($result['document_key']);

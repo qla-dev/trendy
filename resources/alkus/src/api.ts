@@ -32,7 +32,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, options?: RequestInit): Promise<T> {
+async function apiResponse(path: string, options?: RequestInit): Promise<Response> {
   const response = await fetch(`/alkus/api/${path}`, {
     ...options,
     headers: { Accept: 'application/json', ...options?.headers },
@@ -42,7 +42,11 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
     const data = await response.json().catch(() => null);
     throw new ApiError(response.status, data?.message || 'Zahtjev nije uspio.', data?.code);
   }
-  return response.json();
+  return response;
+}
+
+export async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  return (await apiResponse(path, options)).json();
 }
 
 export function postApi<T>(path: string, csrfToken: string, body: object, signal?: AbortSignal) {
@@ -53,6 +57,37 @@ export function postApi<T>(path: string, csrfToken: string, body: object, signal
     body: upload ? body : JSON.stringify(body),
     signal,
   });
+}
+
+export async function postArticleCreation<T>(path: string, csrfToken: string, lines: object[],
+  onProgress: (progress: { written: number; total: number }) => void): Promise<T> {
+  const response = await apiResponse(`${path}?progress=1`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+    body: JSON.stringify({ create: true, lines }),
+  });
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Upis artikala nije potvrđen.');
+  const decoder = new TextDecoder();
+  let buffered = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      buffered += decoder.decode(value, { stream: !done });
+      const events = buffered.split('\n');
+      buffered = events.pop() ?? '';
+      for (const event of events) {
+        if (!event.trim()) continue;
+        const data: { type: 'progress'; written: number; total: number } | { type: 'result'; catalog: T }
+          | { type: 'error'; status: number; message: string } = JSON.parse(event);
+        if (data.type === 'progress') onProgress(data);
+        else if (data.type === 'result') return data.catalog;
+        else if (data.type === 'error') throw new ApiError(data.status, data.message);
+      }
+      if (done) throw new Error('Upis artikala nije potvrđen.');
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 export function uploadApi<T>(path: string, csrfToken: string, body: FormData, signal: AbortSignal, {

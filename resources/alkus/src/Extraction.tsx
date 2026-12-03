@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { Bot, Calculator, Check, ChevronDown, FileScan, FileText, LoaderCircle, Package, Rocket, Truck, UploadCloud, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, ApiError, postApi, uploadApi } from './api';
+import { api, ApiError, postApi, postArticleCreation, uploadApi } from './api';
 import type { ChatMessage } from './Chat';
 import { enterContent, exitContent, prefersReducedMotion } from './contentTransition';
 import { canCalculateAmounts, checkGross, checkInvoice, checkLine, invoiceCheckLabel, InvoiceCheck, InvoiceTotalChecks } from './InvoiceChecks';
@@ -13,6 +13,7 @@ import { DateField, DecimalField } from './LocalizedFields';
 import { displayDecimal, formatNumber } from './format';
 import { loadOptimizationProfiles, useOptimizationProfiles } from './optimizationProfiles';
 import { InvoiceProcessing, type ScanPhase } from './InvoiceProcessing';
+import { InvoiceScanPreview } from './InvoiceScanPreview';
 import type { ScanSummary } from './ScanHistory';
 import { DropdownSkeleton, ExportButton, FilterPopover, HeaderSearch, RecordTable, ScreenHeader } from './records';
 import { TokenIcon } from './TokenIcon';
@@ -31,6 +32,7 @@ type Draft = {
   lines: DraftLine[]; issues: { message: string; page: number | null; line: number | null }[];
 };
 type Transfer = { key: string; number: string };
+type ArticleCheck = { missing: number[]; missingCount: number; codes: (string | null)[]; articleCreationEnabled: boolean };
 type ScanResult = { scan: ScanSummary; draft: Draft | null; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null };
 export type Review = { id: string; scan: ScanSummary; original: Draft; draft: Draft; checked: boolean; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null; articleCreationEnabled?: boolean; missingArticles?: number[]; missingArticleCount?: number; pantheonArticleCodes?: (string | null)[]; editingOriginal?: boolean };
 
@@ -128,6 +130,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const [calculationError, setCalculationError] = useState('');
   const [transferring, setTransferring] = useState(false);
   const [checkingArticles, setCheckingArticles] = useState(false);
+  const [articleProgress, setArticleProgress] = useState<{ written: number; total: number }>();
   const [articleError, setArticleError] = useState<{ id: string; message: string }>();
   const [transferError, setTransferError] = useState<{ id: string; message: string }>();
   const [file, setFile] = useState<File>();
@@ -166,6 +169,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
     && reviewedDraft.lines.every((line) => (line.name?.trim() || line.code?.trim()) && line.quantity !== null && line.unitPrice !== null));
   const picker = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const completedScan = useRef<string | null>(null);
   const documentButton = useRef<HTMLButtonElement>(null);
   const scanChatButton = useRef<HTMLButtonElement>(null);
   const requestId = useRef('');
@@ -215,6 +219,14 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
     animation.onfinish = () => setNewInvoiceTransition(undefined);
     return () => animation.cancel();
   }, [newInvoiceTransition, openIntake]);
+
+  useLayoutEffect(() => {
+    if (!review?.id || review.id !== completedScan.current) return;
+    completedScan.current = null;
+    if (!content.current || prefersReducedMotion()) return;
+    const animation = enterContent(content.current);
+    return () => animation.cancel();
+  }, [review?.id]);
 
   useEffect(() => {
     if (!/^\d+$/.test(requestedScan)) return;
@@ -288,6 +300,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
       await new Promise<void>((resolve) => window.setTimeout(resolve, 240));
       if (request.signal.aborted) return;
       const review = reviewFrom(result);
+      completedScan.current = review.id;
       onScanCompleted();
       onChange(review);
       onSelect(review.id);
@@ -373,22 +386,24 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   async function checkArticles(review: Review, advance: boolean) {
     const create = advance && Boolean(review.missingArticles?.length);
     setArticleError(undefined);
+    setArticleProgress(undefined);
     setCheckingArticles(true);
     try {
-      const { missing, missingCount, codes, articleCreationEnabled } = await postApi<{
-        missing: number[]; missingCount: number; codes: (string | null)[]; articleCreationEnabled: boolean;
-      }>(
-        'scans/' + review.scan.id + '/articles', token, {
-          create, lines: review.draft.lines.map(({ name, pantheonCode, unit, vatPct }) => ({ name, pantheonCode, unit, vatPct })),
-      });
+      const path = `scans/${review.scan.id}/articles`;
+      const articles = review.draft.lines.map(({ name, pantheonCode, unit, vatPct }) => ({ name, pantheonCode, unit, vatPct }));
+      const { missing, missingCount, codes, articleCreationEnabled } = create
+        ? await postArticleCreation<ArticleCheck>(path, token, articles, setArticleProgress)
+        : await postApi<ArticleCheck>(path, token, { lines: articles });
       if (missing.length) setSearch('');
       onChange({ ...review, articleCreationEnabled, missingArticles: missing, missingArticleCount: missingCount,
         pantheonArticleCodes: codes, editingOriginal: false, checked: advance && missing.length === 0 });
     } catch (failure) {
       if (failure instanceof ApiError && [401, 419].includes(failure.status)) onSessionExpired();
-      else setArticleError({ id: review.id, message: failure instanceof ApiError ? failure.message : 'Provjera artikala nije uspjela.' });
+      else setArticleError({ id: review.id, message: failure instanceof ApiError ? failure.message
+        : create ? 'Upis artikala nije potvrđen. Ponovi provjeru.' : 'Provjera artikala nije uspjela.' });
     } finally {
       setCheckingArticles(false);
+      setArticleProgress(undefined);
     }
   }
 
@@ -455,6 +470,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
         <div className="upload-panel">
           <input ref={picker} id="invoice-upload" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
             hidden disabled={uploadLocked} onChange={(event) => pickFile(event.target.files)} />
+          {pending && file && <InvoiceScanPreview file={file} />}
           {!pending && <div className="invoice-dropzone-frame"
             onDragOver={(event) => {
               event.preventDefault();
@@ -612,7 +628,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             const busy = current && Boolean(progressMessage);
             const showMissingCount = step === 4 && current;
             const subtitle = busy ? progressMessage : step === 5 && review?.expenseTransferEnabled
-              ? review.transfer?.number || review.transfer?.key || 'Testni prijenos.'
+              ? review.transfer?.number || review.transfer?.key || (review.checked && !transferReady
+                ? 'Provjeri datum, valutu KM/BAM, iznose i PDV.' : 'Testni prijenos.')
               : step === 4 && review?.missingArticles?.length === 0 ? 'Svi artikli postoje.' : description;
             return <li key={title} aria-current={current ? 'step' : undefined} className={step < currentStep ? 'is-complete' : undefined}>
               <span className="invoice-step-number" aria-hidden="true">{step}</span>
@@ -660,9 +677,12 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             <p className="muted">Upis artikala je dostupan samo u Alkus testnoj bazi.</p>}
           {currentStep === 4 && <button className="button primary" type="button"
             disabled={draftLocked || (hasMissingArticles && !review.articleCreationEnabled)}
-            onClick={() => void checkArticles(review, true)}>{hasMissingArticles
-              ? checkingArticles ? 'Upis artikala…' : 'Upiši artikle'
-              : checkingArticles ? 'Provjera artikala…' : 'Sljedeći korak'}</button>}
+            aria-busy={checkingArticles || undefined} onClick={() => void checkArticles(review, true)}>
+            {hasMissingArticles && checkingArticles && <LoaderCircle size={16} className="invoice-processing-icon" aria-hidden="true" />}
+            {hasMissingArticles ? checkingArticles
+              ? `Upis artikala${articleProgress ? ` ${articleProgress.written}/${articleProgress.total}` : '…'}` : 'Upiši artikle'
+              : checkingArticles ? 'Provjera artikala…' : 'Sljedeći korak'}
+          </button>}
           {review.checked && !review.transfer && <button type="button" className="button primary" disabled={!canConfirm || !transferReady || draftLocked}
             onClick={() => void transferExpense(review)}>{transferring ? 'Prijenos u toku…' : 'Prijenos u Pantheon bazu'}</button>}
         </footer>}

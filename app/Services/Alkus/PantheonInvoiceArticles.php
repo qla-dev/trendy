@@ -63,13 +63,13 @@ class PantheonInvoiceArticles
         return $this->pantheon->db()->getDatabaseName() === PantheonInvoices::TEST_DATABASE;
     }
 
-    public function create(array $lines): array
+    public function create(array $lines, ?callable $progress = null): array
     {
         abort_unless($this->canCreate(), 403, 'Upis artikala je dostupan samo u Alkus testnoj bazi.');
         $db = $this->pantheon->db();
         abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === PantheonInvoices::TEST_DATABASE, 403);
 
-        return $db->transaction(function () use ($db, $lines) {
+        return $db->transaction(function () use ($db, $lines, $progress) {
             $lock = $db->selectOne(
                 "DECLARE @result int; EXEC @result = sys.sp_getapplock
                 @Resource = 'alkus-invoice-articles', @LockMode = 'Exclusive',
@@ -124,11 +124,18 @@ class PantheonInvoiceArticles
             ");
             $next = (int) ($sequence->last_number ?? 0);
             $createdCodes = [];
+            $total = count($items);
+            if ($progress !== null) {
+                $progress(0, $total);
+            }
             foreach ($items as $item) {
                 $code = self::ITEM_CODE_PREFIX.str_pad((string) ++$next, 5, '0', STR_PAD_LEFT);
                 $result = Product::ensureCatalogProduct($item + ['product_code' => $code], null, $db);
                 abort_unless($result['created'], 409, 'Pantheon šifra je u međuvremenu zauzeta. Pokušaj ponovo.');
                 $createdCodes[] = $code;
+                if ($progress !== null) {
+                    $progress(count($createdCodes), $total);
+                }
             }
 
             return $this->matchNames($db, $lines) + ['createdCodes' => $createdCodes];

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, LoaderCircle } from 'lucide-react';
 
 export type ScanPhase = 'uploading' | 'reading' | 'checking';
@@ -17,6 +17,7 @@ const estimatedStageStarts = [0, 2000, 5000, 9000];
 
 export function InvoiceProcessing({ phase, uploadProgress }: { phase: ScanPhase; uploadProgress: number }) {
   const [elapsed, setElapsed] = useState(0);
+  const stepsRow = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
     if (phase !== 'reading') return;
@@ -31,6 +32,16 @@ export function InvoiceProcessing({ phase, uploadProgress }: { phase: ScanPhase;
   const progress = uploading ? uploadProgress * .15 : phase === 'checking' ? 100
     : Math.min(88, 15 + elapsed / 130);
 
+  useEffect(() => {
+    const row = stepsRow.current;
+    const current = row?.querySelector('[aria-current="step"]');
+    if (!row || !current) return;
+    const visible = row.getBoundingClientRect();
+    const target = current.getBoundingClientRect();
+    const offset = target.right > visible.right ? target.right - visible.right : Math.min(0, target.left - visible.left);
+    if (offset) row.scrollBy({ left: offset, behavior: 'auto' });
+  }, [step]);
+
   return <section className="invoice-processing" data-step={step} aria-label="Status obrade">
     <div className="invoice-processing-heading">
       <strong role="status">{steps[step]}</strong>
@@ -40,7 +51,7 @@ export function InvoiceProcessing({ phase, uploadProgress }: { phase: ScanPhase;
       aria-valuenow={uploading ? uploadProgress : undefined}>
       <span className="invoice-processing-fill" style={{ width: `${progress}%` }} />
     </div>
-    <ol className="invoice-processing-steps">
+    <ol className="invoice-processing-steps" ref={stepsRow} tabIndex={0} aria-label="Koraci obrade">
       {steps.map((label, index) => {
         const complete = index < step;
         const current = index === step;

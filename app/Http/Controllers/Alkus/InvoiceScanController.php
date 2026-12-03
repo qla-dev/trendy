@@ -18,7 +18,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Throwable;
 
 class InvoiceScanController extends Controller
 {
@@ -133,7 +136,35 @@ class InvoiceScanController extends Controller
         ]);
         abort_unless(array_is_list($data['lines']), 422, 'Stavke fakture moraju biti poredane u listi.');
 
-        $catalog = ($data['create'] ?? false) ? $articles->create($data['lines']) : $articles->check($data['lines']);
+        $create = $data['create'] ?? false;
+        if ($create && $request->boolean('progress')) {
+            return response()->stream(function () use ($articles, $data, $scan) {
+                $previous = ignore_user_abort(true);
+                try {
+                    $catalog = $this->articleResult($articles, $scan, $data['lines'], true, function (int $written, int $total) {
+                        $this->articleEvent(['type' => 'progress', 'written' => $written, 'total' => $total]);
+                    });
+                    $this->articleEvent(['type' => 'result', 'catalog' => $catalog]);
+                } catch (ValidationException $error) {
+                    $this->articleEvent(['type' => 'error', 'status' => 422, 'message' => $error->getMessage()]);
+                } catch (HttpExceptionInterface $error) {
+                    $this->articleEvent(['type' => 'error', 'status' => $error->getStatusCode(), 'message' => $error->getMessage()]);
+                } catch (Throwable $error) {
+                    report($error);
+                    $this->articleEvent(['type' => 'error', 'status' => 500, 'message' => 'Upis artikala nije uspio.']);
+                } finally {
+                    ignore_user_abort($previous);
+                }
+            }, 200, ['Content-Type' => 'application/x-ndjson', 'Cache-Control' => 'private, no-store, no-transform', 'X-Accel-Buffering' => 'no']);
+        }
+
+        return response()->json($this->articleResult($articles, $scan, $data['lines'], $create))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function articleResult(PantheonInvoiceArticles $articles, AlkusInvoiceScan $scan, array $lines, bool $create, ?callable $progress = null): array
+    {
+        $catalog = $create ? $articles->create($lines, $progress) : $articles->check($lines);
         if (!empty($catalog['createdCodes'])) {
             Log::info('Alkus articles created from invoice scan.', [
                 'user_id' => Auth::guard('alkus')->id(), 'scan_id' => $scan->id, 'codes' => $catalog['createdCodes'],
@@ -141,7 +172,16 @@ class InvoiceScanController extends Controller
         }
         $catalog['articleCreationEnabled'] = $articles->canCreate();
 
-        return response()->json($catalog)->header('Cache-Control', 'private, no-store');
+        return $catalog;
+    }
+
+    private function articleEvent(array $event): void
+    {
+        echo json_encode($event, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)."\n";
+        if (ob_get_level() > 0) {
+            ob_flush();
+        }
+        flush();
     }
 
     public function searchArticles(Request $request, PantheonInvoiceArticles $articles)
@@ -179,7 +219,11 @@ class InvoiceScanController extends Controller
         abort_if($articles->check($draft['lines'])['missing'], 422, 'Upiši nedostajuće artikle prije prijenosa.');
 
         try {
-            $transfer = $this->expenseTransfer->transfer($scan->request_id, $draft);
+            $user = Auth::guard('alkus')->user();
+            $transfer = $this->expenseTransfer->transfer($scan->request_id, $draft, (string) $user->username);
+            Log::info('Alkus invoice transferred to Pantheon.', [
+                'user_id' => $user->id, 'scan_id' => $scan->id, 'document_key' => $transfer['key'],
+            ]);
         } catch (RuntimeException $error) {
             report($error);
             abort(502, 'Pantheon nije potvrdio prijenos. Provjerite podatke ili pokušajte ponovo.');
