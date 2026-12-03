@@ -17,6 +17,9 @@
     RewriteCond %{REQUEST_FILENAME} -d
     RewriteRule ^alkus$ /alkus/ [R=301,END]
 
+    # Serve the slash URL from Laravel instead of the physical directory.
+    RewriteRule ^alkus/$ index.php [END]
+
     # Redirect Trailing Slashes If Not A Folder...
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_URI} (.+)/$
