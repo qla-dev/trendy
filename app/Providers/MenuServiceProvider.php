@@ -194,6 +194,7 @@ class MenuServiceProvider extends ServiceProvider
         }
 
         $adminOnlySlugs = [
+            'app-operator-work',
             'app-procurement-navheader',
             'app-procurement-materials',
             'app-procurement',
@@ -230,9 +231,11 @@ class MenuServiceProvider extends ServiceProvider
             return $menuData;
         }
 
-        $qlaDevOnlySlugs = [
-            'app-cnc-ponude',
-        ];
+        $qlaDevOnlySlugs = Auth::user()?->isAdmin() ? [] : ['app-cnc-ponude'];
+        // FAZA 3 probni rad: Rad operatera vidi samo qla.dev (i lokalni test korisnici).
+        if (!(Auth::check() && method_exists(Auth::user(), 'canSeeFaza3Preview') && Auth::user()->canSeeFaza3Preview())) {
+            $qlaDevOnlySlugs[] = 'app-operator-work';
+        }
 
         $menuData->menu = array_values(array_filter($menuData->menu, function ($menu) use ($qlaDevOnlySlugs) {
             return !isset($menu->slug) || !in_array($menu->slug, $qlaDevOnlySlugs, true);

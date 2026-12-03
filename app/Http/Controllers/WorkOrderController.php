@@ -10,6 +10,8 @@ use App\Services\WorkOrder\ProjectedProductionDateCalculator;
 use App\Services\WorkOrder\ExcessStockService;
 use App\Services\WorkOrder\DeliveryPriorityOptions;
 use App\Services\WorkOrder\PantheonMaterialPreparationService;
+use App\Services\OperatorWork\OperatorWorkException;
+use App\Services\OperatorWork\OperatorWorkService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -316,6 +318,9 @@ class WorkOrderController extends Controller
                     ? route('app-invoice-scan-operation-checkpoint', ['id' => $workOrderId])
                     : '',
                 'scanCheckpointRole' => $scanRole,
+                'operatorWorkUrl' => is_object($request->user()) && method_exists($request->user(), 'canRecordOperatorWork') && $request->user()->canRecordOperatorWork()
+                    ? route('app-invoice-operator-work', ['id' => $workOrderId])
+                    : '',
             ]);
         } catch (Throwable $exception) {
             Log::error('Work order preview query failed.', [
@@ -747,6 +752,193 @@ class WorkOrderController extends Controller
             Log::error('Admin operation completion failed.', ['id' => $id, 'message' => $exception->getMessage()]);
             return response()->json(['message' => 'Operaciju nije moguće označiti kao završenu.'], 500);
         }
+    }
+
+    /** FAZA 3, task 01: stanje rada prijavljenog operatera i operacija RN-a. */
+    public function operatorWorkState(Request $request, string $id, OperatorWorkService $work): JsonResponse
+    {
+        $user = $request->user();
+        if (!is_object($user) || !method_exists($user, 'canRecordOperatorWork') || !$user->canRecordOperatorWork()) {
+            return response()->json(['message' => 'Nemate dozvolu za evidenciju rada.'], 403);
+        }
+
+        try {
+            $context = $this->operatorWorkContext($id);
+            if ($context === null) return response()->json(['message' => 'Radni nalog nije pronađen.'], 404);
+
+            $state = $work->workOrderState($context['work_order_key'], (int) $user->id, $context['operations']);
+            $state['work_order'] = ['id' => $id, 'key' => $context['work_order_key'], 'number' => $context['work_order_number']];
+            $state['holdup_reasons'] = $this->operatorHoldupReasons();
+
+            return response()->json(['data' => $state]);
+        } catch (Throwable $exception) {
+            Log::error('Operator work state failed.', ['id' => $id, 'user_id' => (int) $user->id, 'message' => $exception->getMessage()]);
+            return response()->json(['message' => 'Stanje rada nije moguće učitati.'], 500);
+        }
+    }
+
+    /** FAZA 3, task 01: Početak, Zastoj, Nastavi, Kraj rada i Kraj rada + zatvori operaciju. */
+    public function operatorWorkCommand(Request $request, string $id, OperatorWorkService $work): JsonResponse
+    {
+        $user = $request->user();
+        if (!is_object($user) || !method_exists($user, 'canRecordOperatorWork') || !$user->canRecordOperatorWork()) {
+            return response()->json(['message' => 'Nemate dozvolu za evidenciju rada.'], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'action' => ['required', 'string', 'in:' . implode(',', OperatorWorkService::ACTIONS)],
+            'request_id' => ['required', 'uuid'],
+            'item_qid' => ['nullable', 'integer', 'min:1'],
+            'machine' => ['nullable', 'string', 'max:64'],
+            'reason_qid' => ['nullable', 'integer', 'min:0'],
+            'note' => ['nullable', 'string', 'max:500'],
+            'confirm_holdup' => ['nullable', 'boolean'],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['message' => 'Zahtjev nije ispravan.', 'errors' => $validator->errors()], 422);
+        }
+        $input = $validator->validated();
+
+        try {
+            $context = $this->operatorWorkContext($id);
+            if ($context === null) return response()->json(['message' => 'Radni nalog nije pronađen.'], 404);
+
+            $operation = ['work_order_key' => $context['work_order_key']];
+            if (!empty($input['item_qid'])) {
+                $match = collect($context['operations'])->firstWhere('item_qid', (int) $input['item_qid']);
+                if ($match === null) return response()->json(['message' => 'Operacija ne pripada ovom radnom nalogu.'], 422);
+                $operation = $match + [
+                    'work_order_key' => $context['work_order_key'],
+                    'work_order_id' => $id,
+                    'work_order_number' => $context['work_order_number'],
+                ];
+            }
+
+            if (($input['action'] ?? '') === 'hold' && (int) ($input['reason_qid'] ?? 0) > 0) {
+                $reason = collect($this->operatorHoldupReasons())->firstWhere('qid', (int) $input['reason_qid']);
+                if ($reason === null) return response()->json(['message' => 'Razlog zastoja nije na spisku.'], 422);
+                $input['reason_code'] = $reason['code'];
+                $input['reason_name'] = $reason['name'];
+            }
+
+            $actor = ['user_id' => (int) $user->id, 'user_name' => trim((string) ($user->name ?? $user->username ?? ''))];
+            $result = $work->command($actor, $operation, (string) $input['action'], $input, function (array $interval) use ($user) {
+                $this->markScannedOperationFinished($interval['work_order_key'], (string) $interval['item_qid'], (int) $user->id, true);
+            });
+
+            return response()->json(['message' => $result['message'], 'data' => $result]);
+        } catch (OperatorWorkException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'reason' => $exception->reason(),
+                'data' => $exception->context(),
+            ], $exception->status());
+        } catch (Throwable $exception) {
+            Log::error('Operator work command failed.', [
+                'id' => $id,
+                'user_id' => (int) $user->id,
+                'action' => $input['action'] ?? null,
+                'message' => $exception->getMessage(),
+            ]);
+            return response()->json(['message' => 'Komanda nije izvršena. Pokušajte ponovo.'], 500);
+        }
+    }
+
+    /** FAZA 3 task 02: voditelj (admin) unosi rad koji operater nije zabilježio. */
+    public function operatorWorkManual(Request $request, string $id, OperatorWorkService $work, \App\Services\WorkOrder\PantheonWorkerSearchService $workers): JsonResponse
+    {
+        $user = $request->user();
+        if (!is_object($user) || !method_exists($user, 'isAdmin') || !$user->isAdmin()
+            || !method_exists($user, 'canSeeFaza3Preview') || !$user->canSeeFaza3Preview()) {
+            return response()->json(['message' => 'Propušteni rad može unijeti samo voditelj.'], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'item_qid' => ['required', 'integer', 'min:1'],
+            'worker_id' => ['required', 'integer', 'min:1'],
+            'started_at' => ['required', 'date'],
+            'ended_at' => ['required', 'date'],
+            'machine' => ['nullable', 'string', 'max:64'],
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+        ], [
+            'worker_id.required' => 'Odaberite Pantheon radnika.',
+            'started_at.required' => 'Unesite početak rada.',
+            'ended_at.required' => 'Unesite kraj rada.',
+            'reason.required' => 'Upišite razlog unosa propuštenog rada.',
+            'reason.min' => 'Upišite razlog unosa propuštenog rada.',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
+        $input = $validator->validated();
+
+        try {
+            $context = $this->operatorWorkContext($id);
+            if ($context === null) return response()->json(['message' => 'Radni nalog nije pronađen.'], 404);
+            $match = collect($context['operations'])->firstWhere('item_qid', (int) $input['item_qid']);
+            if ($match === null) return response()->json(['message' => 'Operacija ne pripada ovom radnom nalogu.'], 422);
+
+            $worker = $workers->findActive((int) $input['worker_id']);
+            if ($worker === null) return response()->json(['message' => 'Pantheon radnik nije pronađen ili nije aktivan.'], 422);
+
+            $result = $work->addManual(
+                ['user_id' => (int) $user->id, 'user_name' => trim((string) ($user->name ?? $user->username ?? ''))],
+                $worker,
+                $match + ['work_order_key' => $context['work_order_key'], 'work_order_id' => $id, 'work_order_number' => $context['work_order_number']],
+                (string) $input['started_at'],
+                (string) $input['ended_at'],
+                $input['machine'] ?? null,
+                (string) $input['reason']
+            );
+
+            return response()->json(['message' => $result['message'], 'data' => $result]);
+        } catch (OperatorWorkException $exception) {
+            return response()->json(['message' => $exception->getMessage(), 'reason' => $exception->reason()], $exception->status());
+        } catch (Throwable $exception) {
+            Log::error('Manual operator work failed.', ['id' => $id, 'user_id' => (int) $user->id, 'message' => $exception->getMessage()]);
+
+            return response()->json(['message' => 'Rad nije dodan. Pokušajte ponovo.'], 500);
+        }
+    }
+
+    private function operatorWorkContext(string $id): ?array
+    {
+        $workOrder = $this->findMappedWorkOrder($id, true);
+        if ($workOrder === null) return null;
+
+        $workOrderKey = trim((string) $this->value((array) ($workOrder['raw'] ?? []), ['acKey'], ''));
+        if ($workOrderKey === '') return null;
+
+        $operations = array_values(array_filter(array_map(fn (array $operation): array => [
+            'item_qid' => (int) ($operation['id'] ?? 0),
+            'position' => (string) ($operation['pozicija'] ?? ''),
+            'code' => (string) ($operation['operacija'] ?? ''),
+            'name' => (string) ($operation['naziv'] ?? ''),
+            'finished' => (bool) ($operation['is_finished'] ?? false),
+        ], $this->fetchMappedOperationsFromItems($workOrderKey)), fn (array $operation): bool => $operation['item_qid'] > 0));
+
+        return [
+            'work_order_key' => $workOrderKey,
+            'work_order_number' => $this->formatWorkOrderNumberForCalendar((string) ($workOrder['broj_naloga'] ?? $workOrderKey)),
+            'operations' => $operations,
+        ];
+    }
+
+    /** Aktivni razlozi iz Pantheon šifrarnika tHF_SetHoldUps; prazna šifra (RI) se ne nudi. */
+    private function operatorHoldupReasons(): array
+    {
+        return DB::table($this->tableSchema() . '.tHF_SetHoldUps')
+            ->where('abActive', 1)
+            ->whereRaw("LTRIM(RTRIM(ISNULL(acKey, ''))) <> ''")
+            ->orderBy('acKey')
+            ->get(['anQId', 'acKey', 'acName'])
+            ->map(fn ($row): array => [
+                'qid' => (int) $row->anQId,
+                'code' => trim((string) $row->acKey),
+                'name' => trim((string) $row->acName),
+            ])
+            ->values()
+            ->all();
     }
 
     private function scanCheckpointRole(mixed $user): ?string

@@ -130,6 +130,14 @@ class PantheonOperationDocumentService
                 // corresponding total duration for the closed quantity.
                 $workerMinutesPerPiece = (string) ($workerEntry['minutes_per_unit'] ?? '0');
                 $workerTotalMinutes = $this->calculator->multiply($workerMinutesPerPiece, $producedQuantity);
+                // Mjereni rad (task 02) donosi neto minute intervala i Tn
+                // podijeljen na ispravno + škart, te stvarne datume rada.
+                if (isset($workerEntry['total_minutes'])) {
+                    $workerTotalMinutes = (string) $workerEntry['total_minutes'];
+                    $workerMinutesPerPiece = (string) $workerEntry['minutes_per_piece'];
+                }
+                $beginAt = $workerEntry['begin_at'] ?? null;
+                $endAt = $workerEntry['end_at'] ?? null;
 
                 $connection->table('dbo.tHF_WOExItemWork')->insert([
                     'acWorker' => (string) ($workerEntry['worker']['worker'] ?? ''),
@@ -137,7 +145,9 @@ class PantheonOperationDocumentService
                     'anQty' => 0,
                     'anPlanQty' => 0,
                     'anTime' => $workerTotalMinutes,
-                    'adDate' => $now->copy()->startOfDay(),
+                    'adDate' => $beginAt instanceof \DateTimeInterface
+                        ? Carbon::instance($beginAt)->startOfDay()
+                        : $now->copy()->startOfDay(),
                     'adTimeChg' => $now,
                     'anUserChg' => $userId,
                     'adTimeIns' => $now,
@@ -149,14 +159,20 @@ class PantheonOperationDocumentService
                     // separately while document quantities use net minutes.
                     'anHoldUp' => (string) ($workerEntry['downtime'] ?? '0.000000'),
                     'acHoldUpType' => '0',
-                    'adBeginTime' => $this->workTimeDate($now, $workerEntry['start_time'] ?? null),
-                    'adEndTime' => $this->workTimeDate($now, $workerEntry['end_time'] ?? null),
+                    'adBeginTime' => $beginAt instanceof \DateTimeInterface
+                        ? Carbon::instance($beginAt)
+                        : $this->workTimeDate($now, $workerEntry['start_time'] ?? null),
+                    'adEndTime' => $endAt instanceof \DateTimeInterface
+                        ? Carbon::instance($endAt)
+                        : $this->workTimeDate($now, $workerEntry['end_time'] ?? null),
                     'acET' => '',
                     'acWorkTimeType' => '3',
                     'anRatifyPcs' => 0,
                     'anRatifyTime' => 0,
                     'anSubNo' => $workEntryNo,
-                    'acNote' => '',
+                    // acResursID ima FK na tHF_SetResurs, koji nema mašine,
+                    // pa oznaka mašine ide u napomenu.
+                    'acNote' => mb_substr((string) ($workerEntry['note'] ?? ''), 0, 2000),
                     'acParentWorker' => '',
                     'anTn' => $workerMinutesPerPiece,
                     'anTpf' => 0,
@@ -168,6 +184,8 @@ class PantheonOperationDocumentService
                     'anWorkID' => $workEntryNo,
                     'anWOExItemQid' => (int) $operation['item_qid'],
                 ]);
+
+                $this->insertHoldupDetails($connection, $number['key'], $lineNo, $workEntryNo, $workerEntry['holdup_details'] ?? [], $now, $userId);
             }
 
             if ((int) ($operation['item_qid'] ?? 0) > 0) {
@@ -220,6 +238,42 @@ class PantheonOperationDocumentService
             'operation_cost' => $total,
             'items' => $prepared,
         ];
+    }
+
+    /**
+     * FAZA 3 task 03: šifrirani zastoji jednog reda rada, kao u nativnom
+     * pHF_WOPostWriteItemsCre: anWorkID = tHF_WOExItemWork.anQId, anNo redom,
+     * anHoldUpId = tHF_SetHoldUps.anQId, anTime u minutama kao anHoldUp.
+     */
+    private function insertHoldupDetails(ConnectionInterface $connection, string $documentKey, int $lineNo, int $subNo, array $details, Carbon $now, int $userId): void
+    {
+        if ($details === []) {
+            return;
+        }
+
+        // anQId daje INSTEAD OF trigger, pa se red pronalazi po vezi na dokument.
+        $workQId = (int) ($connection->table('dbo.tHF_WOExItemWork')
+            ->where('acLnkKey', $documentKey)
+            ->where('anLnkNo', $lineNo)
+            ->where('anSubNo', $subNo)
+            ->orderByDesc('anQId')
+            ->value('anQId') ?? 0);
+        if ($workQId < 1) {
+            throw new RuntimeException('Red rada za zastoje nije pronađen u Pantheonu.');
+        }
+
+        foreach (array_values($details) as $index => $detail) {
+            $connection->table('dbo.tHF_WOExItemWorkHoldUps')->insert([
+                'anWorkID' => $workQId,
+                'anNo' => $index + 1,
+                'anHoldUpId' => (int) $detail['reason_qid'],
+                'anTime' => (string) $detail['minutes'],
+                'adTimeChg' => $now,
+                'adTimeIns' => $now,
+                'anUserChg' => $userId,
+                'anUserIns' => $userId,
+            ]);
+        }
     }
 
     private function workTimeDate(Carbon $date, mixed $time): Carbon

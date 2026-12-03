@@ -157,6 +157,32 @@ class User extends Authenticatable
     }
 
     /**
+     * FAZA 3 je u probnom radu: nove ekrane (Moj rad, Rad operatera, obračun
+     * iz intervala) vidi samo qla.dev korisnik i lokalni korisnici iz
+     * config('faza3.preview_users').
+     */
+    public function canSeeFaza3Preview(): bool
+    {
+        if ($this->isQlaDevUser()) {
+            return true;
+        }
+
+        $username = strtolower(trim((string) ($this->username ?? '')));
+
+        return $username !== '' && in_array($username, (array) config('faza3.preview_users', []), true);
+    }
+
+    /**
+     * FAZA 3, task 01: operateri (uloga Proizvodnja) evidentiraju svoj rad
+     * na operacijama RN-a. Admin to može radi provjere i podrške.
+     */
+    public function canRecordOperatorWork(): bool
+    {
+        return in_array($this->getRole(), [self::ROLE_PROIZVODNJA, self::ROLE_ADMIN], true)
+            && $this->canSeeFaza3Preview();
+    }
+
+    /**
      * Check if user can access AI order module.
      */
     public function canAccessAiOrderModule(): bool
