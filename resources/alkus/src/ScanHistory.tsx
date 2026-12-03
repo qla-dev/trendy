@@ -1,4 +1,4 @@
-import { ChartNoAxesColumn, Download, FileText, History } from 'lucide-react';
+import { ChartNoAxesColumn, Download, FileText, History, MessageCircle, ReceiptText } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { formatDateTime, formatMonth, formatNumber } from './format';
 import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records';
@@ -18,12 +18,16 @@ export type ScanSummary = {
 type HistoryPage = {
   scans: ScanSummary[]; page: number; hasMore: boolean; tokenPriceCents: number;
   month: string | null;
-  totals: { documents: number; tokens: number; costCents: number };
+  totals: { documents: number; replies: number; tokens: number; costCents: number };
 };
 
 export const scanSource = (id: number) => `/alkus/api/scans/${id}/source`;
 export const scanStatusLabels = { completed: 'Očitano', processing: 'U obradi', failed: 'Neuspjelo' };
 const hasProcessingScans = (page: HistoryPage) => page.scans.some(({ status }) => status === 'processing');
+const activityTypes = [
+  { id: 'invoices', label: 'Fakture', icon: ReceiptText },
+  { id: 'conversations', label: 'Razgovori', icon: MessageCircle },
+] as const;
 
 export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
   onSessionExpired: () => void; canGenerateInvoice: boolean;
@@ -31,13 +35,18 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
   const month = params.get('month');
+  const type = params.get('type') === 'conversations' ? 'conversations' : 'invoices';
   const showingCosts = params.get('view') === 'costs';
   const activityParams = new URLSearchParams(params);
   activityParams.delete('view');
   activityParams.delete('page');
+  activityParams.set('type', type);
   const result = useInfinitePages<HistoryPage>(showingCosts ? null : `scans?${activityParams}`, onSessionExpired, 0, hasProcessingScans);
   const data = result.pages[0];
   const scans = collectRows(result.pages, (page) => page.scans, (scan) => scan.id);
+  const activityCount = data && (type === 'conversations'
+    ? data.totals.replies + ' ' + (data.totals.replies === 1 ? 'odgovor' : 'odgovora')
+    : data.totals.documents + ' dokumenata');
 
   function setFilter(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -62,10 +71,15 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
 
   return <section className="workspace-page">
     <ScreenHeader icon={History} title="AI Usage"
-      description={data ? `${data.month ? formatMonth(data.month) + ' · ' : ''}${data.totals.documents} dokumenata · ${formatNumber(data.totals.tokens, 0)} tokena`
+      description={data ? `${data.month ? formatMonth(data.month) + ' · ' : ''}${activityCount} · ${formatNumber(data.totals.tokens, 0)} tokena`
         : result.initialLoading && <span className="skeleton-cell" aria-hidden="true" />}>
       {month && <button className="button secondary" type="button" onClick={() => setFilter('month', '')}>Svi mjeseci</button>}
       <HeaderSearch label="Pretraži aktivnosti…" value={q} onSearch={(value) => setFilter('q', value)} />
+      {activityTypes.map(({ id, label, icon: Icon }) => <button key={id} type="button"
+        className={'button secondary usage-costs-toggle' + (type === id ? ' is-active' : '')}
+        aria-pressed={type === id} onClick={() => { if (type !== id) setFilter('type', id === 'invoices' ? '' : id); }}>
+        <Icon size={17} aria-hidden="true" />{label}
+      </button>)}
       {costsToggle}
       <ExportButton disabled={!scans.length} title="AI Usage" filename="alkus-ai-usage"
         getData={(signal) => fetchExport(`scans/export?${activityParams}`, signal)} />

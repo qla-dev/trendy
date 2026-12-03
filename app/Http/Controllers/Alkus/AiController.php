@@ -7,6 +7,7 @@ use App\Services\Alkus\ChatConversations;
 use App\Services\Alkus\InvoiceChat;
 use App\Services\Alkus\InvoicePromptCatalog;
 use App\Services\Alkus\InvoiceScanHistory;
+use App\Services\Alkus\PantheonExpenseTransfer;
 use Dotenv\Exception\ExceptionInterface as DotenvException;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Http\Request;
@@ -69,7 +70,7 @@ class AiController extends Controller
         return response()->json($answer)->header('Cache-Control', 'private, no-store');
     }
 
-    public function extract(Request $request, InvoiceScanHistory $history)
+    public function extract(Request $request, InvoiceScanHistory $history, PantheonExpenseTransfer $transfer)
     {
         $data = $request->validate([
             'invoice' => ['required', 'file', 'mimetypes:application/pdf,image/jpeg,image/png', 'max:10240'],
@@ -92,7 +93,7 @@ class AiController extends Controller
         return response()->json([
             'draft' => $scan->draft, 'optimization' => $scan->optimization,
             'requestedOptimization' => $scan->requested_optimization, 'scan' => $summary,
-        ])
+        ] + $transfer->reviewStatus($scan->request_id))
             ->header('Cache-Control', 'private, no-store');
     }
 

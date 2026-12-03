@@ -161,11 +161,13 @@ export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => 
             </dl>
         )}
         {(!result || verification) && <section className="panel invoice-detail-verification" aria-label="Provjera iznosa" aria-busy={!result}>
-          <h3>Provjera</h3>
-          {verification ? <InvoiceCheck check={verification} recordedLabel="Za plaćanje" calculation="Zbir stavki" />
-            : <div className="invoice-detail-check-skeleton" aria-hidden="true">
-              <span className="skeleton-cell" /><span className="skeleton-cell" />
-            </div>}
+          {verification ? <InvoiceCheck heading="Provjera" check={verification} recordedLabel="Za plaćanje" calculation="Zbir stavki" />
+            : <>
+              <h3>Provjera</h3>
+              <div className="invoice-detail-check-skeleton" aria-hidden="true">
+                <span className="skeleton-cell" /><span className="skeleton-cell" />
+              </div>
+            </>}
         </section>}
               <RecordTable title="Stavke dokumenta" headings={['R.br.', 'Artikal', 'Količina', 'Jed. cijena', 'Rabat', 'PDV', 'Veza s narudžbom']} className="invoice-table" loading={!result}
                 empty={result?.error ? <ErrorNotice error={result.error} onSessionExpired={onSessionExpired} />

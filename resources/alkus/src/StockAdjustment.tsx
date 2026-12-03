@@ -1,0 +1,108 @@
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { Database, Save, X } from 'lucide-react';
+import { api, ApiError } from './api';
+import { formatNumber } from './format';
+
+export type WarehouseStockItem = {
+  id: number | string;
+  code: string;
+  name: string | null;
+  unit: string | null;
+  quantity: string | number | null;
+};
+
+const stockQuantity = /^-?(?:\d{1,13}(?:\.\d{1,6})?|\.\d{1,6})$/;
+
+function stockMicrounits(quantity: string) {
+  const [whole, fraction = ''] = quantity.replace(/^-/, '').split('.');
+  const units = BigInt(whole + fraction.padEnd(6, '0'));
+  return quantity.startsWith('-') ? -units : units;
+}
+
+export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onConflict, onSessionExpired }: {
+  item: WarehouseStockItem; warehouse: string; token: string;
+  onClose: () => void; onSaved: (quantity: string) => void;
+  onConflict: () => void; onSessionExpired: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const expected = String(item.quantity ?? 0);
+  const [value, setValue] = useState(expected.replace('.', ','));
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const [stale, setStale] = useState(false);
+  const normalized = value.trim().replace(',', '.');
+  const valid = stockQuantity.test(normalized);
+  const delta = valid ? stockMicrounits(normalized) - stockMicrounits(expected) : null;
+
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    const trigger = document.activeElement;
+    element.showModal();
+    input.current?.focus();
+    input.current?.select();
+    return () => {
+      element.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, []);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || stale || !valid || delta === 0n) return;
+    setPending(true);
+    setError('');
+    try {
+      const result = await api<{ quantity: string }>('warehouse/stock/' + encodeURIComponent(item.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
+        body: JSON.stringify({ warehouse, expected, quantity: normalized }),
+      });
+      onSaved(result.quantity);
+    } catch (failure) {
+      if (failure instanceof ApiError && [401, 419].includes(failure.status)) onSessionExpired();
+      else {
+        if (failure instanceof ApiError && failure.status === 409) {
+          setStale(true);
+          onConflict();
+        }
+        setError(failure instanceof ApiError ? failure.message : 'Zaliha trenutno nije mogla biti ažurirana.');
+      }
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <dialog className="stock-adjustment" ref={dialog} aria-labelledby="stock-adjustment-title"
+    onCancel={(event) => { event.preventDefault(); if (!pending) onClose(); }}
+    onClick={(event) => { if (!pending && event.target === event.currentTarget) onClose(); }}>
+    <form onSubmit={save}>
+      <header className="stock-adjustment-header">
+        <span className="record-icon"><Database size={19} aria-hidden="true" /></span>
+        <h2 id="stock-adjustment-title">Ručno prilagođavanje zalihe</h2>
+        <button type="button" className="icon-button" aria-label="Zatvori" disabled={pending} onClick={onClose}><X size={19} /></button>
+      </header>
+      <dl className="stock-adjustment-details">
+        <div><dt>Šifra</dt><dd>{item.code.trim()}</dd></div>
+        <div><dt>Naziv</dt><dd>{item.name?.trim() || '—'}</dd></div>
+        <div><dt>Skladište</dt><dd>{warehouse}</dd></div>
+        <div><dt>JM</dt><dd>{item.unit?.trim() || '—'}</dd></div>
+        <div><dt>Trenutna zaliha</dt><dd>{formatNumber(expected, 0, 6)}</dd></div>
+        <div><dt>Promjena</dt><dd aria-live="polite">{delta === null ? '—' : (delta > 0n ? '+' : '') + formatNumber(Number(delta) / 1e6, 0, 6)}</dd></div>
+      </dl>
+      <label htmlFor="stock-adjustment-quantity">Nova zaliha</label>
+      <input ref={input} id="stock-adjustment-quantity" inputMode="decimal" value={value} required maxLength={21}
+        aria-describedby="stock-adjustment-help" aria-invalid={value !== '' && !valid} disabled={pending || stale}
+        onChange={(event) => setValue(event.target.value)} />
+      <p id="stock-adjustment-help" className="muted">Unesi novo stanje za ovo skladište. Dozvoljene su negativne vrijednosti.</p>
+      {error && <p className="notice" role="alert">{error}</p>}
+      <footer className="stock-adjustment-actions">
+        <button type="button" className="button secondary" disabled={pending} onClick={onClose}>Zatvori</button>
+        <button type="submit" className="button primary" disabled={!valid || delta === 0n || pending || stale}>
+          <Save size={16} aria-hidden="true" />{pending ? 'Sačuvavanje…' : 'Sačuvaj zalihu'}
+        </button>
+      </footer>
+    </form>
+  </dialog>;
+}

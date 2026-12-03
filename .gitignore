@@ -25,6 +25,7 @@
 /vendor
 .env
 .envalkus
+.envalkustest
 .env.backup
 AGENTS.md
 .phpunit.result.cache

@@ -8,6 +8,13 @@ use RuntimeException;
 
 class PantheonInvoices
 {
+    private const STOCK_TEST_DATABASE = 'BA_ALKUSKRESEVO_TEST_CLONE';
+
+    private const WAREHOUSE_COLUMNS = [
+        'stock.anQId as id', 'item.acIdent as code', 'item.acName as name',
+        'item.acUM as unit', 'stock.anStock as quantity',
+    ];
+
     public const TYPES = [
         '1000' => 'Nabavka robe i materijala',
         '1200' => 'Računi troškova',
@@ -55,6 +62,103 @@ class PantheonInvoices
         return $query->orderBy('acSubject')->orderBy('anQId')->select([
             'anQId', 'acSubject', 'acCode', 'acAddress', 'acPost', 'acCountry', 'acJIBCode',
         ]);
+    }
+
+    public function warehouseStock(?string $warehouse, string $search, int $page): array
+    {
+        [$warehouses, $warehouse] = $this->selectWarehouse($warehouse);
+        $result = $this->warehouseSearch($warehouse, $search)->simplePaginate(50, self::WAREHOUSE_COLUMNS, 'page', $page);
+
+        return [
+            'warehouses' => $warehouses, 'warehouse' => $warehouse,
+            'items' => $result->items(), 'hasMore' => $result->hasMorePages(),
+        ];
+    }
+
+    public function exportWarehouseStock(?string $warehouse, string $search)
+    {
+        [, $warehouse] = $this->selectWarehouse($warehouse);
+
+        return $this->warehouseSearch($warehouse, $search)->limit(10001)->get(self::WAREHOUSE_COLUMNS);
+    }
+
+    public function canAdjustWarehouseStock(): bool
+    {
+        if (config('app.env') !== 'local') {
+            return false;
+        }
+
+        return $this->db()->getDatabaseName() === self::STOCK_TEST_DATABASE;
+    }
+
+    public function adjustWarehouseStock(int $id, string $warehouse, string $expected, string $target): array
+    {
+        abort_unless($this->canAdjustWarehouseStock(), 403, 'Korekcija je dostupna samo na testnoj bazi.');
+        $db = $this->db();
+        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === self::STOCK_TEST_DATABASE, 403);
+        $actor = (int) ($this->environment->load()['ALKUS_PANTHEON_TEST_USER_ID'] ?? 0);
+        abort_unless($db->table('dbo.tPA_User')->where('anUserId', $actor)->where('acActive', 'T')->exists(),
+            503, 'Pantheon korisnik za testiranje nije podešen.');
+
+        return $db->transaction(function () use ($db, $id, $warehouse, $expected, $target, $actor) {
+            $row = $db->table('dbo.tHE_Stock')->where('anQId', $id)->where('acWarehouse', $warehouse);
+            $item = $row->lockForUpdate()->first(['acIdent', 'anStock']);
+            abort_unless($item, 404, 'Artikal nije pronađen u odabranom skladištu.');
+
+            $previous = (string) ($item->anStock ?? '0');
+            abort_if(bccomp($previous, $expected, 6) !== 0, 409,
+                'Zaliha je u međuvremenu promijenjena. Zatvori prozor i provjeri novo stanje.');
+
+            $quantity = bcadd($target, '0', 6);
+            if (bccomp($quantity, $previous, 6) !== 0) {
+                $db->table('dbo.tHE_Stock')->where('anQId', $id)->where('acWarehouse', $warehouse)
+                    ->update(['anStock' => $quantity, 'anUserChg' => $actor, 'adTimeChg' => now()]);
+                $quantity = (string) $row->value('anStock');
+            }
+
+            return ['id' => $id, 'warehouse' => $warehouse, 'code' => trim($item->acIdent),
+                'previous' => $previous, 'quantity' => $quantity];
+        });
+    }
+
+    public function recentWarehouseItems(?string $warehouse): array
+    {
+        [, $warehouse] = $this->selectWarehouse($warehouse);
+        $items = $this->warehouseItems($warehouse)
+            ->orderByDesc('item.adTimeIns')->orderByDesc('item.anQId')->orderByDesc('stock.anQId')
+            ->limit(8)->get(['stock.anQId as id', 'item.acIdent as code', 'item.acName as name']);
+
+        return ['warehouse' => $warehouse, 'items' => $items];
+    }
+
+    private function selectWarehouse(?string $warehouse): array
+    {
+        $warehouses = $this->db()->table('dbo.tHE_SetSubj')
+            ->where('acWarehouse', 'T')->where('acActive', 'T')->orderBy('acSubject')
+            ->pluck('acSubject')->map(fn ($name) => trim($name))->filter()->unique()->values();
+        $warehouse ??= $warehouses->contains('Skladište sirovina') ? 'Skladište sirovina' : $warehouses->first();
+        abort_if($warehouse !== null && !$warehouses->contains($warehouse), 422, 'Skladište nije dostupno.');
+
+        return [$warehouses, $warehouse];
+    }
+
+    private function warehouseItems(?string $warehouse)
+    {
+        return $this->db()->table('dbo.tHE_Stock as stock')
+            ->join('dbo.tHE_SetItem as item', 'item.acIdent', '=', 'stock.acIdent')
+            ->where('stock.acWarehouse', $warehouse);
+    }
+
+    private function warehouseSearch(?string $warehouse, string $search)
+    {
+        $stock = $this->warehouseItems($warehouse)->orderBy('item.acIdent')->orderBy('stock.anQId');
+        if ($search !== '') {
+            $pattern = $this->contains($search);
+            $stock->where(fn ($query) => $query->where('item.acIdent', 'like', $pattern)
+                ->orWhere('item.acName', 'like', $pattern));
+        }
+
+        return $stock;
     }
 
     private function filteredList(array $filters)
@@ -246,7 +350,7 @@ class PantheonInvoices
             ->whereIn('acDocType', array_map('strval', array_keys(self::TYPES)));
     }
 
-    private function db(): Connection
+    public function db(): Connection
     {
         if ($this->connection !== null) {
             return $this->connection;

@@ -6,6 +6,7 @@ use App\Http\Controllers\Alkus\InvoiceScanController;
 use App\Http\Controllers\Alkus\SessionController;
 use App\Http\Controllers\Alkus\AiController;
 use App\Http\Controllers\Alkus\UserDirectoryController;
+use App\Http\Controllers\Alkus\WarehouseController;
 use App\Http\Controllers\ExportPaymentDocumentController;
 use App\Http\Middleware\AlkusAccess;
 use Illuminate\Support\Facades\Route;
@@ -16,7 +17,12 @@ Route::middleware('alkus')->prefix('api')->name('api.')->group(function () {
     Route::post('logout', [SessionController::class, 'destroy'])->name('logout');
     Route::middleware(AlkusAccess::class)->group(function () {
         Route::get('invoices', [InvoiceController::class, 'index'])->name('invoices');
+        Route::get('warehouse', WarehouseController::class)->name('warehouse');
+        Route::get('warehouse/export', [WarehouseController::class, 'export'])->name('warehouse.export');
+        Route::get('warehouse/recent', [WarehouseController::class, 'recent'])->name('warehouse.recent');
+        Route::patch('warehouse/stock/{id}', [WarehouseController::class, 'adjust'])->whereNumber('id')->name('warehouse.adjust');
         Route::get('suppliers', [InvoiceController::class, 'suppliers'])->name('suppliers');
+        Route::get('articles/search', [InvoiceScanController::class, 'searchArticles'])->name('articles.search');
         Route::get('suppliers/export', [InvoiceController::class, 'exportSuppliers'])->name('suppliers.export');
         Route::post('suppliers/{supplierId}/optimization-request', [InvoiceController::class, 'requestSupplierOptimization'])
             ->where('supplierId', '[1-9][0-9]{0,9}')->name('suppliers.optimization.request');
@@ -37,6 +43,8 @@ Route::middleware('alkus')->prefix('api')->name('api.')->group(function () {
         Route::get('scans/recent', [InvoiceScanController::class, 'recent'])->name('scans.recent');
         Route::get('scans/export', [InvoiceScanController::class, 'export'])->name('scans.export');
         Route::get('scans/{id}', [InvoiceScanController::class, 'show'])->whereNumber('id')->name('scans.show');
+        Route::post('scans/{id}/articles', [InvoiceScanController::class, 'articles'])->whereNumber('id')->name('scans.articles');
+        Route::post('scans/{id}/transfer-expense', [InvoiceScanController::class, 'transferExpense'])->whereNumber('id')->name('scans.transfer-expense');
         Route::post('scans/{id}/calculate-amounts', [InvoiceScanController::class, 'calculateAmounts'])->whereNumber('id')->name('scans.calculate-amounts');
         Route::get('scans/{id}/source', [InvoiceScanController::class, 'source'])->whereNumber('id')->name('scans.source');
     });
@@ -45,6 +53,6 @@ Route::middleware('alkus')->prefix('api')->name('api.')->group(function () {
 Route::get('/', FrontendController::class)->name('home');
 Route::get('login', FrontendController::class)->name('login');
 Route::get('{section}', FrontendController::class)
-    ->whereIn('section', ['fakture', 'obrada', 'optimizacije', 'historija-skeniranja', 'chat', 'dobavljaci', 'korisnici'])->name('section');
+    ->whereIn('section', ['fakture', 'obrada', 'optimizacije', 'historija-skeniranja', 'chat', 'dobavljaci', 'korisnici', 'skladiste'])->name('section');
 Route::get('fakture/{key}', FrontendController::class)
     ->where('key', '[A-Za-z0-9]{1,20}')->name('invoice');

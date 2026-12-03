@@ -8,6 +8,7 @@ import Optimizations from './Optimizations';
 import ScanHistory from './ScanHistory';
 import Users from './Users';
 import Suppliers from './Suppliers';
+import Warehouse from './Warehouse';
 import { Workspace } from './Workspace';
 
 function Login({ onLogin, onDismiss, session, sessionError, onRetry }: {
@@ -177,6 +178,7 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession, 
               drafts={reviews.length ? draftContext(reviews, activeId) : null} onSessionExpired={expireSession} onReplyCompleted={refreshUsage} />} />
             <Route path="/chat" element={<Navigate to="/" state={location.state} replace />} />
             <Route path="/dobavljaci" element={<Suppliers token={session.csrfToken} onSessionExpired={expireSession} />} />
+            <Route path="/skladiste" element={<Warehouse token={session.csrfToken} onSessionExpired={expireSession} />} />
             <Route path="/korisnici" element={session.user.canManageUsers ? <Users onSessionExpired={expireSession} /> : <Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
@@ -205,7 +207,9 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     setSessionError('');
-    api<Session>('session', { signal: controller.signal }).then(setSession).catch(() => {
+    api<Session>('session', { signal: controller.signal }).then((value) => {
+      if (!controller.signal.aborted) setSession(value);
+    }).catch(() => {
       if (!controller.signal.aborted) setSessionError('Prijava trenutno nije dostupna.');
     });
     return () => controller.abort();
@@ -243,6 +247,10 @@ export default function App() {
       error={sessionError} signOut={signOut} expireSession={expireSession}
       guestQuestion={guestQuestion} clearGuestQuestion={clearGuestQuestion} />;
   }
+
+  if (!session && !sessionError) return <main className="session-startup">
+    <div className="session-loader" role="status"><span className="session-spinner" aria-hidden="true" />Učitavanje…</div>
+  </main>;
 
   const openLogin = () => setDismissedLogin(null);
 

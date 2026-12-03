@@ -455,6 +455,25 @@ if ($ponudaOnly || $offersOnly) {
 }
 
 if ($alkusOnly) {
+    if (filter_var($_GET['verify_alkus_test_clone'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+        try {
+            require_once $baseDir . '/vendor/autoload.php';
+            $app = require $baseDir . '/bootstrap/app.php';
+            $app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+            $connection = $app->make(\App\Services\Alkus\PantheonInvoices::class)->db();
+            $database = $connection->selectOne('SELECT DB_NAME() AS name')->name ?? null;
+        } catch (Throwable $error) {
+            $write("Alküs test clone check failed: could not query Pantheon.\n");
+            exit(1);
+        }
+
+        if ($database !== 'BA_ALKUSKRESEVO_TEST_CLONE') {
+            $write("Alküs test clone check failed: Pantheon returned a different database.\n");
+            exit(1);
+        }
+        $write("Alküs Pantheon connection verified against BA_ALKUSKRESEVO_TEST_CLONE.\n");
+    }
+
     $write("\nAlküs aplikacija je spremna: /alkus.\n");
 } else {
     $write(count($offerFolders) === 1

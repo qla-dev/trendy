@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Layers, ShieldCheck, UsersRound } from 'lucide-react';
+import { Layers, UsersRound } from 'lucide-react';
 import { ApiError } from './api';
 import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records';
 import { fetchExport } from './tableExport';
@@ -7,10 +7,12 @@ import { collectRows, InfiniteTail, useInfinitePages } from './InfiniteList';
 
 type Member = { id: number; name: string; username: string; email: string | null; role: string | null };
 type Directory = {
-  rolloutReady: boolean; users: Member[]; operator: { username: string; name: string } | null;
+  rolloutReady: boolean; users: Member[];
   page: number; hasMore: boolean;
   roles: string[];
 };
+
+const roleLabel = (role: string | null) => !role || role === 'user' ? 'Korisnik' : role;
 
 export default function Users({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [q, setQ] = useState('');
@@ -32,18 +34,15 @@ export default function Users({ onSessionExpired }: { onSessionExpired: () => vo
         <button type="button" disabled={!directory} className={`filter-pill${!role ? ' chosen' : ''}`} onClick={() => setRole('')}><Layers size={16} />Sve uloge</button>
         {!directory && <span className="filter-pill" aria-hidden="true"><span className="skeleton-cell" /></span>}
         {directory?.roles?.map((value) => <button key={value} type="button" className={`filter-pill${role === value ? ' chosen' : ''}`}
-          onClick={() => setRole(value)}>{value}</button>)}
+          onClick={() => setRole(value)}>{roleLabel(value)}</button>)}
       </div>}
-        {directory?.operator && (
-          <div className="directory-operator"><ShieldCheck size={21} /><div><strong>{directory.operator.username}</strong><p>Pristup svim aplikacijama</p></div></div>
-        )}
           <RecordTable title="Korisnici kompanije Alkus" headings={['Ime', 'Korisničko ime', 'E-mail', 'Uloga']} loading={loading}
               empty={users.length ? undefined : result.error ? <p role="alert">{result.error instanceof ApiError && result.error.status === 403
                 ? 'Nemate pristup korisničkom imeniku.' : 'Imenik trenutno nije dostupan.'}</p> : directory && !directory.rolloutReady
                 ? 'Povezivanje korisnika s kompanijama još nije primijenjeno u MySQL-u.'
                 : 'Nema korisnika za ovu pretragu.'}>
               {users.map((user) => <tr key={user.id}>
-                <th scope="row">{user.name}</th><td>{user.username}</td><td>{user.email || '—'}</td><td>{user.role || 'user'}</td>
+                <th scope="row">{user.name}</th><td>{user.username}</td><td>{user.email || '—'}</td><td>{roleLabel(user.role)}</td>
               </tr>)}
           </RecordTable>
         <InfiniteTail {...result} />

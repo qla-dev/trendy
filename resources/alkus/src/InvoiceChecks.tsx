@@ -1,4 +1,5 @@
 import { CheckCircle2, CircleAlert, MinusCircle } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { formatNumber } from './format';
 
 type Amount = number | null | undefined;
@@ -58,13 +59,20 @@ const status = {
 };
 export const invoiceCheckLabel = (state: keyof typeof status) => status[state].label;
 
-export function InvoiceCheck({ check, calculation, derived = false, recordedLabel = 'Očitano' }: {
+export function InvoiceCheck({ check, calculation, derived = false, recordedLabel = 'Očitano', heading, action }: {
   check: ReturnType<typeof compare>; calculation: string; derived?: boolean; recordedLabel?: string;
+  heading?: string; action?: ReactNode;
 }) {
   const { icon: Icon, label } = status[check.state];
   const difference = check.difference !== null && check.state === 'mismatch' ? ` · Razlika ${amount(Math.abs(check.difference) / 100)}` : '';
-  return <div className={`invoice-check is-${check.state}`}>
+  const recorded = (derived ? 'Dopunjeno' : recordedLabel) + ' ' + amount(check.scanned);
+  const calculated = calculation + ' ' + amount(check.calculated) + difference;
+  return <div className={`invoice-check is-${check.state}${heading ? ' invoice-check-with-heading' : ''}`}>
+    {heading && <h3>{heading}</h3>}
     <span><Icon size={16} aria-hidden="true" />{label}</span>
-    <small>{derived ? 'Dopunjeno' : recordedLabel} {amount(check.scanned)} · {calculation} {amount(check.calculated)}{difference}</small>
+    {heading ? <div className="invoice-check-details">
+      <div className="invoice-check-amounts"><small>{recorded}</small><small>{calculated}</small></div>
+      {action}
+    </div> : <small>{recorded} · {calculated}</small>}
   </div>;
 }

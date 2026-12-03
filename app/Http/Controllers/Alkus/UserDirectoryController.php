@@ -13,7 +13,7 @@ class UserDirectoryController extends Controller
 {
     public function __invoke(Request $request)
     {
-        [$viewer, $rolloutReady] = $this->access();
+        $rolloutReady = $this->access();
         $roles = $rolloutReady ? $this->members()->distinct()->orderBy('role')->pluck('role')->filter()->values() : [];
         $users = $rolloutReady
             ? $this->filteredMembers($request)->simplePaginate(40, ['id', 'name', 'username', 'email', 'role'])
@@ -25,28 +25,29 @@ class UserDirectoryController extends Controller
             'roles' => $roles,
             'page' => $users?->currentPage() ?? 1,
             'hasMore' => $users?->hasMorePages() ?? false,
-            'operator' => $viewer->username === 'qla.dev' ? ['username' => $viewer->username, 'name' => $viewer->name] : null,
         ])->header('Cache-Control', 'private, no-store');
     }
 
     public function export(Request $request, CsvExport $csv)
     {
-        [, $ready] = $this->access();
-        abort_unless($ready, 422, 'Imenik kompanija još nije spreman za izvoz.');
+        abort_unless($this->access(), 422, 'Imenik kompanija još nije spreman za izvoz.');
         $rows = $this->filteredMembers($request)->limit(10001)->get(['name', 'username', 'email', 'role']);
         abort_if($rows->count() > 10000, 422, 'Suzi filtere na najviše 10.000 korisnika.');
 
         return $csv->respond($request, 'alkus-korisnici.csv', ['Ime', 'Korisničko ime', 'E-mail', 'Uloga'],
-            $rows->map(fn ($user) => [$user->name, $user->username, $user->email, $user->role]));
+            $rows->map(fn ($user) => [
+                $user->name, $user->username, $user->email,
+                $user->getRole() === User::ROLE_USER ? 'Korisnik' : $user->getRole(),
+            ]));
     }
 
-    private function access(): array
+    private function access(): bool
     {
         $viewer = Auth::guard('alkus')->user();
         abort_unless($viewer->canManageAlkusUsers(), 403);
 
-        return [$viewer, array_key_exists('company_id', $viewer->getAttributes())
-            && Company::query()->where('slug', Company::ALKUS)->exists()];
+        return array_key_exists('company_id', $viewer->getAttributes())
+            && Company::query()->where('slug', Company::ALKUS)->exists();
     }
 
     private function members()

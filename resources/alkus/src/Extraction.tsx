@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, Calculator, Check, ChevronDown, FileScan, FileText, LoaderCircle, Rocket, UploadCloud, X } from 'lucide-react';
+import { Bot, Calculator, Check, ChevronDown, FileScan, FileText, LoaderCircle, Package, Rocket, Truck, UploadCloud, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError, postApi, uploadApi } from './api';
 import { enterContent, exitContent, prefersReducedMotion } from './contentTransition';
 import { canCalculateAmounts, checkGross, checkInvoice, checkLine, invoiceCheckLabel, InvoiceCheck } from './InvoiceChecks';
 import { InvoiceOriginalPanel } from './InvoiceOriginalPanel';
+import { InvoiceArticlePicker } from './InvoiceArticlePicker';
 import { DateField, DecimalField } from './LocalizedFields';
-import { formatNumber } from './format';
+import { displayDecimal, formatNumber } from './format';
 import { useOptimizationProfiles } from './optimizationProfiles';
 import type { ScanSummary } from './ScanHistory';
 import { DropdownSkeleton, ExportButton, FilterPopover, HeaderSearch, RecordTable, ScreenHeader } from './records';
 import { TokenIcon } from './TokenIcon';
+import { SupplierPickerModal } from './SupplierPicker';
 import { invoiceLineFields as lineFields, invoiceLineHeadings } from './invoiceLines';
 import './extraction.css';
 
 type DraftLine = {
-  code: string | null; name: string | null; unit: string | null; quantity: number | null;
+  code: string | null; name: string | null; pantheonCode?: string | null; unit: string | null; quantity: number | null;
   unitPrice: number | null; discountPct: number | null; vatPct: number | null; lineNet?: number | null; page: number | null;
   lineGross?: number | null; lineNetCalculated?: boolean; lineGrossCalculated?: boolean;
 };
@@ -25,8 +27,9 @@ type Draft = {
   net: number | null; vat: number | null; total: number | null;
   lines: DraftLine[]; issues: { message: string; page: number | null; line: number | null }[];
 };
-type ScanResult = { scan: ScanSummary; draft: Draft | null; optimization?: string | null; requestedOptimization?: string | null };
-export type Review = { id: string; scan: ScanSummary; original: Draft; draft: Draft; checked: boolean; optimization?: string | null; requestedOptimization?: string | null };
+type Transfer = { key: string; number: string };
+type ScanResult = { scan: ScanSummary; draft: Draft | null; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null };
+export type Review = { id: string; scan: ScanSummary; original: Draft; draft: Draft; checked: boolean; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null; missingArticles?: number[]; missingArticleCount?: number; pantheonArticleCodes?: (string | null)[]; editingOriginal?: boolean };
 
 const headerFields = {
   supplier: 'Dobavljač', reference: 'Broj fakture', date: 'Datum fakture', currency: 'Valuta',
@@ -36,18 +39,19 @@ const numeric = new Set(['net', 'vat', 'total', 'quantity', 'unitPrice', 'discou
 const maxUploadSize = 10 * 1024 * 1024;
 const allowedMimeTypes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 const workflowSteps = [
-  { title: 'Dodaj izvornu fakturu', description: 'Original i AI nacrt dostupni su u historiji.' },
-  { title: 'Pripremi AI nacrt', description: 'AI očitava dobavljača, iznose i stavke.' },
-  { title: 'Provjeri uz original', description: 'Uporedi broj fakture, količine, PDV i ukupan iznos.' },
-  { title: 'Prijenos u Pantheon', description: 'Prijenos trenutno nije aktivan.' },
+  { title: 'Dodaj izvornu fakturu', description: 'PDF ili slika.' },
+  { title: 'Pripremi AI nacrt', description: 'Očitaj fakturu.' },
+  { title: 'Provjeri uz original', description: 'Provjeri iznose.' },
+  { title: 'Upis novih artikala', description: 'Dopuni u provjeri.' },
+  { title: 'Prijenos u Pantheon', description: 'Prijenos nije aktivan.' },
 ];
 const formatFileSize = (size: number) => size >= 1024 * 1024
   ? `${formatNumber(size / (1024 * 1024), 0, 1)} MB`
   : `${Math.ceil(size / 1024)} KB`;
 const brief = (value: string | number | null) => typeof value === 'string' ? value.slice(0, 90) : value;
 
-function reviewFrom({ scan, draft, optimization, requestedOptimization }: ScanResult & { draft: Draft }): Review {
-  return { id: String(scan.id), scan, original: draft, draft, checked: false, optimization, requestedOptimization };
+function reviewFrom({ scan, draft, optimization, requestedOptimization, expenseTransferEnabled, transfer }: ScanResult & { draft: Draft }): Review {
+  return { id: String(scan.id), scan, original: draft, draft, checked: Boolean(transfer), optimization, requestedOptimization, expenseTransferEnabled, transfer };
 }
 
 function ScanMetrics({ scan }: { scan: ScanSummary }) {
@@ -60,10 +64,10 @@ function ScanMetrics({ scan }: { scan: ScanSummary }) {
   </span>;
 }
 
-function AmountHelpButton({ className, calculating, onClick }: {
-  className: string; calculating: boolean; onClick: () => void;
+function AmountHelpButton({ className, calculating, disabled, onClick }: {
+  className: string; calculating: boolean; disabled: boolean; onClick: () => void;
 }) {
-  return <button type="button" className={`button secondary ${className}`} disabled={calculating} onClick={onClick}>
+  return <button type="button" className={`button secondary ${className}`} disabled={disabled} onClick={onClick}>
     <Calculator size={16} aria-hidden="true" />{calculating ? 'Računam iznose…' : 'AI pomoć · 2 tokena'}
   </button>;
 }
@@ -85,9 +89,9 @@ export function draftContext(reviews: Review[], activeId: string | null) {
     }),
   };
   return JSON.stringify({
-    drafts: reviews.slice(-8).map(({ draft, checked }) => ({
+    drafts: reviews.slice(-8).map(({ draft, checked, transfer }) => ({
       reference: draft.reference?.slice(0, 120), supplier: draft.supplier?.slice(0, 120), date: draft.date,
-      currency: draft.currency, total: draft.total, status: checked ? 'Provjeren, čeka prijenos' : 'Čeka provjeru',
+      currency: draft.currency, total: draft.total, status: transfer ? 'Prenesen u Pantheon' : checked ? 'Provjeren, čeka prijenos' : 'Čeka provjeru',
       issueCount: draft.issues.length,
     })),
     selected: active && {
@@ -110,9 +114,15 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const [scanPhase, setScanPhase] = useState<'uploading' | 'reading' | 'checking'>('uploading');
   const [newInvoiceTransition, setNewInvoiceTransition] = useState<'exit' | 'enter'>();
   const [documentScanId, setDocumentScanId] = useState<number | null>(null);
+  const [directoryPicker, setDirectoryPicker] = useState<{ reviewId: string; field: 'supplier' }
+    | { reviewId: string; field: 'article'; index: number }>();
   const [error, setError] = useState('');
   const [calculating, setCalculating] = useState(false);
   const [calculationError, setCalculationError] = useState('');
+  const [transferring, setTransferring] = useState(false);
+  const [checkingArticles, setCheckingArticles] = useState(false);
+  const [articleError, setArticleError] = useState<{ id: string; message: string }>();
+  const [transferError, setTransferError] = useState<{ id: string; message: string }>();
   const [file, setFile] = useState<File>();
   const [optimizationAnchor, setOptimizationAnchor] = useState<HTMLButtonElement>();
   const [dragging, setDragging] = useState(false);
@@ -131,11 +141,17 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const loadingReview = pending || restoring;
   const showIntake = !loadingReview && !active;
   const review = loadingReview || showIntake ? undefined : active;
+  const openDirectory = directoryPicker?.reviewId === review?.id ? directoryPicker : undefined;
   const documentOpen = review?.scan.id === documentScanId;
   const lines = review?.draft.lines.map((line, index) => ({ line, index })).filter(({ line, index }) =>
     [line.code, line.name, line.unit, line.page, index + 1].some((value) => String(value ?? '').toLocaleLowerCase().includes(search.toLocaleLowerCase()))) ?? [];
   const headings = invoiceLineHeadings;
   const reviewedDraft = review?.draft;
+  const transferReady = review?.expenseTransferEnabled && review.checked && reviewedDraft?.date
+    && ['KM', 'BAM'].includes(reviewedDraft.currency ?? '')
+    && reviewedDraft.net !== null && reviewedDraft.vat !== null
+    && reviewedDraft.lines.every((line) => line.name?.trim() && [0, 17].includes(line.vatPct ?? -1));
+  const draftLocked = calculating || checkingArticles || transferring || Boolean(review?.transfer);
   const totals = reviewedDraft && checkInvoice(reviewedDraft.lines, reviewedDraft.net, reviewedDraft.vat, reviewedDraft.total);
   const canConfirm = Boolean(reviewedDraft?.reference?.trim() && reviewedDraft.supplier?.trim() && reviewedDraft.currency?.trim()
     && reviewedDraft.total !== null && reviewedDraft.lines.length
@@ -145,12 +161,15 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const documentButton = useRef<HTMLButtonElement>(null);
   const requestId = useRef('');
   const uploadLocked = pending;
+  const hasMissingArticles = Boolean(review?.missingArticles?.length);
   const currentStep = pending
     ? ({ uploading: 1, reading: 2, checking: 3 } as const)[scanPhase]
-    : review?.checked ? 4 : review || restoring ? 3 : 1;
+    : review?.transfer ? 6 : review?.editingOriginal ? 3 : review?.checked ? 5
+      : review?.missingArticles !== undefined ? 4 : review || restoring ? 3 : 1;
+  const editingLines = currentStep === 3;
   const progressMessage = pending
-    ? { uploading: 'Šaljem izvornu fakturu…', reading: 'AI očitava fakturu…', checking: 'Pripremam provjeru iznosa…' }[scanPhase]
-    : restoring ? 'Učitavam sačuvani nacrt…' : '';
+    ? { uploading: 'Šaljem fakturu…', reading: 'Očitavam fakturu…', checking: 'Pripremam nacrt…' }[scanPhase]
+    : restoring ? 'Učitavam nacrt…' : '';
 
   function selectOptimization(id: string) {
     const next = new URLSearchParams(params);
@@ -278,6 +297,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
     const parsed = value === '' ? null : numeric.has(key) ? Number(value) : value;
     const lines = active.draft.lines.map((line, row) => row === index ? {
       ...line, [key]: parsed,
+      ...(key === 'name' ? { pantheonCode: null } : {}),
       ...(key === 'lineNet' ? { lineNetCalculated: false } : key === 'lineGross' ? { lineGrossCalculated: false } : {}),
     } : line);
     onChange({ ...active, checked: false, draft: { ...active.draft, lines } });
@@ -313,6 +333,52 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   function closeDocument() {
     setDocumentScanId(null);
     documentButton.current?.focus({ preventScroll: true });
+  }
+
+  async function checkArticles(review: Review, advance: boolean) {
+    const create = advance && Boolean(review.missingArticles?.length);
+    setArticleError(undefined);
+    setCheckingArticles(true);
+    try {
+      const { missing, missingCount, codes } = await postApi<{ missing: number[]; missingCount: number; codes: (string | null)[] }>(
+        'scans/' + review.scan.id + '/articles', token, {
+          create, lines: review.draft.lines.map(({ name, pantheonCode, unit, vatPct }) => ({ name, pantheonCode, unit, vatPct })),
+      });
+      if (missing.length) setSearch('');
+      onChange({ ...review, missingArticles: missing, missingArticleCount: missingCount,
+        pantheonArticleCodes: codes, editingOriginal: false, checked: advance && missing.length === 0 });
+    } catch (failure) {
+      if (failure instanceof ApiError && [401, 419].includes(failure.status)) onSessionExpired();
+      else setArticleError({ id: review.id, message: failure instanceof ApiError ? failure.message : 'Provjera artikala nije uspjela.' });
+    } finally {
+      setCheckingArticles(false);
+    }
+  }
+
+  function selectArticle(review: Review, index: number, article: { id: string; name: string }) {
+    const lines = review.draft.lines.map((line, row) => row === index ? {
+      ...line, name: article.name, pantheonCode: article.id || null,
+    } : line);
+    const updated = { ...review, checked: false, draft: { ...review.draft, lines } };
+    onChange(updated);
+    if (currentStep === 4) void checkArticles(updated, false);
+  }
+
+  async function transferExpense(review: Review) {
+    if (transferring || !window.confirm('Prenijeti provjereni nacrt kao račun troškova (1200) u testni Pantheon?')) return;
+    setTransferError(undefined);
+    setTransferring(true);
+    try {
+      const { transfer } = await postApi<{ transfer: Transfer }>(
+        'scans/' + review.scan.id + '/transfer-expense', token, { draft: review.draft },
+      );
+      onChange({ ...review, transfer });
+    } catch (failure) {
+      if (failure instanceof ApiError && [401, 419].includes(failure.status)) onSessionExpired();
+      else setTransferError({ id: review.id, message: failure instanceof Error ? failure.message : 'Prijenos nije uspio.' });
+    } finally {
+      setTransferring(false);
+    }
   }
 
   return (
@@ -427,10 +493,22 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
                 const key = field as keyof typeof headerFields;
                 const value = review.draft[key];
                 const update = (next: string) => edit(review, key, next);
+                if (key === 'supplier') return <div key={key} className="draft-supplier-field">
+                  <label htmlFor="draft-supplier">{label}</label>
+                  <div className="invoice-picker-field">
+                    <input id="draft-supplier" maxLength={350} value={review.draft.supplier ?? ''} disabled={draftLocked}
+                      onChange={(event) => update(event.target.value)} />
+                    <button type="button" className="invoice-picker-trigger" aria-label="Odaberi dobavljača"
+                      title="Odaberi dobavljača" aria-haspopup="dialog" aria-expanded={openDirectory?.field === 'supplier'}
+                      disabled={draftLocked} onClick={() => setDirectoryPicker({ reviewId: review.id, field: 'supplier' })}>
+                      <Truck size={16} aria-hidden="true" /><ChevronDown size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>;
                 return <label key={key}>{label}
-                  {key === 'date' ? <DateField label={label} value={review.draft.date ?? ''} onChange={update} disabled={calculating} />
-                    : numeric.has(key) ? <DecimalField value={value as number | null} onChange={update} disabled={calculating} />
-                    : <input maxLength={350} value={value ?? ''} disabled={calculating} onChange={(event) => update(event.target.value)} />}
+                  {key === 'date' ? <DateField label={label} value={review.draft.date ?? ''} onChange={update} disabled={draftLocked} />
+                    : numeric.has(key) ? <DecimalField value={value as number | null} onChange={update} disabled={draftLocked} />
+                    : <input maxLength={350} value={value ?? ''} disabled={draftLocked} onChange={(event) => update(event.target.value)} />}
                 </label>;
               })}
             </div>
@@ -451,15 +529,14 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             </section>)}
         </div>}
         {totals && <div className="invoice-check-totals">
-          <section className="panel"><h3>Zbir stavki i osnovica</h3>
-            <div className="invoice-check-actions">
-              <InvoiceCheck check={totals.net} calculation="Zbir stavki" />
-              {review?.original.lines.some(canCalculateAmounts) && <AmountHelpButton className="invoice-calculation-button"
-                calculating={calculating} onClick={() => void calculateAmounts(review)} />}
-            </div>
+          <section className="panel">
+            <InvoiceCheck heading="Zbir stavki i osnovica" check={totals.net} calculation="Zbir stavki"
+              action={review && !review.transfer && !transferring && review.original.lines.some(canCalculateAmounts) &&
+                <AmountHelpButton className="invoice-calculation-button"
+                  calculating={calculating} disabled={draftLocked} onClick={() => void calculateAmounts(review)} />} />
             {calculationError && <p className="notice" role="alert">{calculationError}</p>}
           </section>
-          <section className="panel"><h3>Ukupno za plaćanje</h3><InvoiceCheck check={totals.total} calculation="Osnovica + PDV" /></section>
+          <section className="panel"><InvoiceCheck heading="Ukupno za plaćanje" check={totals.total} calculation="Osnovica + PDV" /></section>
         </div>}
         <RecordTable title="Stavke AI nacrta" headings={headings} className="extract-table" loading={loadingReview}
           empty={!lines.length ? search ? 'Nema stavki koje odgovaraju pretrazi.' : 'Nacrt nema stavki.' : undefined}>
@@ -467,20 +544,35 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             <th scope="row">{index + 1}</th>
             {Object.entries(lineFields).map(([field, label]) => {
               const key = field as keyof typeof lineFields;
+              const value = line[key];
+              const missingArticleField = review.missingArticles?.includes(index) && (key === 'code' || key === 'name');
+              const missingClass = missingArticleField ? 'missing-article-field' : '';
               const inputLabel = `${label}, stavka ${index + 1}`;
               const update = (next: string) => editLine(review, index, key, next);
               const saved = review.original.lines[index];
-              if (key === 'lineGross' && line.lineGross == null) {
+              if (editingLines && key === 'lineGross' && line.lineGross == null) {
                 const canHelp = saved?.lineGross == null && saved?.vatPct != null && saved.vatPct >= 0 && canCalculateAmounts(saved);
                 return <td key={key}>
-                  {canHelp ? <AmountHelpButton className="invoice-amount-help" calculating={calculating}
-                    onClick={() => void calculateAmounts(review)} /> : '—'}
+                  {canHelp ? <AmountHelpButton className="invoice-amount-help" calculating={calculating} disabled={draftLocked}
+                    onClick={() => void calculateAmounts(review)} /> : <span className="invoice-line-value">—</span>}
                 </td>;
               }
-              return <td key={key}>{numeric.has(key)
-                ? <DecimalField aria-label={inputLabel} value={line[key] as number | null | undefined} onChange={update} disabled={calculating} />
-                : <input aria-label={inputLabel} maxLength={350} value={line[key] ?? ''} disabled={calculating} onChange={(event) => update(event.target.value)} />}
-              </td>;
+              const pantheonCode = key === 'code' ? review.pantheonArticleCodes?.[index] : null;
+              const text = pantheonCode || (typeof value === 'number' ? displayDecimal(value) : value?.trim() || '—');
+              const tooltip = pantheonCode && value && value !== pantheonCode ? 'Šifra fakture: ' + value : text;
+              const cellContent = !editingLines ? <span className={'invoice-line-value ' + missingClass} title={tooltip}>{text}</span>
+                : numeric.has(key) ? <DecimalField aria-label={inputLabel} value={line[key] as number | null | undefined} onChange={update} disabled={draftLocked} />
+                  : <input aria-label={inputLabel} className={missingClass}
+                    maxLength={350} value={line[key] ?? ''} disabled={draftLocked} onChange={(event) => update(event.target.value)} />;
+              return <td key={key}>{key === 'name' && missingArticleField && !review.transfer
+                ? <div className="invoice-picker-field">{cellContent}
+                  <button type="button" className="invoice-picker-trigger" aria-label={`Odaberi artikal, stavka ${index + 1}`}
+                    title="Odaberi artikal" aria-haspopup="dialog"
+                    aria-expanded={openDirectory?.field === 'article' && openDirectory.index === index}
+                    disabled={draftLocked} onClick={() => setDirectoryPicker({ reviewId: review.id, field: 'article', index })}>
+                    <Package size={16} aria-hidden="true" /><ChevronDown size={14} aria-hidden="true" />
+                  </button>
+                </div> : cellContent}</td>;
             })}
             <td>{line.page ?? '—'}</td>
             <td><InvoiceCheck check={checkLine(line)} calculation="Proračun" derived={line.lineNetCalculated} /></td>
@@ -497,11 +589,29 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             const step = index + 1;
             const current = step === currentStep;
             const busy = current && Boolean(progressMessage);
+            const showMissingCount = step === 4 && current;
+            const subtitle = busy ? progressMessage : step === 5 && review?.expenseTransferEnabled
+              ? review.transfer?.number || review.transfer?.key || 'Testni prijenos.'
+              : step === 4 && review?.missingArticles?.length === 0 ? 'Svi artikli postoje.' : description;
             return <li key={title} aria-current={current ? 'step' : undefined} className={step < currentStep ? 'is-complete' : undefined}>
               <span className="invoice-step-number" aria-hidden="true">{step}</span>
-              <div><strong>{title}</strong><p>{busy ? progressMessage : description}</p></div>
+              <div className={showMissingCount ? 'invoice-step-with-count' : undefined}>
+                <strong>{title}</strong><p title={subtitle}>{step === 5 && review?.transfer
+                  ? <Link to={'/fakture/' + review.transfer.key}>{subtitle}</Link> : subtitle}</p>
+                {showMissingCount && <span className="invoice-missing-count" title="Nedostajući artikli">
+                  <span className="visually-hidden">Nedostaje artikala: </span>{review?.missingArticleCount ?? 0}
+                </span>}
+              </div>
               {step < currentStep && <Check className="invoice-step-check" size={17} aria-label="Završeno" />}
               {busy && <LoaderCircle size={17} className="invoice-processing-icon invoice-step-active" aria-hidden="true" />}
+              {review && !review.transfer && (step === 3 || step === 4) &&
+                <button type="button" className="invoice-step-navigation" aria-label={title}
+                  disabled={draftLocked || (step === 4 && !review.draft.lines.length)}
+                  onClick={() => {
+                    if (current) return;
+                    if (step === 3) onChange({ ...review, editingOriginal: true, checked: false });
+                    else void checkArticles(review, false);
+                  }} />}
             </li>;
           })}
         </ol>
@@ -518,12 +628,29 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
         <Link className="muted invoice-history-link" to="/historija-skeniranja">AI Usage</Link>
         </div>
         {review && <footer className="invoice-review-buttons">
+          {articleError?.id === review.id && <p className="notice" role="alert">{articleError.message}</p>}
+          {transferError?.id === review.id && <p role="alert">{transferError.message}</p>}
           <button type="button" className="button secondary" onClick={onAskAboutDrafts}><Bot size={17} aria-hidden="true" />Pitaj LaraAI o nacrtima</button>
-          <button className="button primary" type="button" disabled={review.checked || !canConfirm || calculating}
-            onClick={() => onChange({ ...review, checked: true })}><Check size={17} aria-hidden="true" />Označi provjerenim</button>
+          {currentStep === 3 && <button className="button primary" type="button" disabled={!review.draft.lines.length || draftLocked}
+            onClick={() => void checkArticles(review, false)}>{checkingArticles ? 'Provjera artikala…' : 'Potvrdi provjeru'}</button>}
+          {currentStep === 4 && <button className="button primary" type="button"
+            disabled={draftLocked || (hasMissingArticles && !review.expenseTransferEnabled)}
+            onClick={() => void checkArticles(review, true)}>{hasMissingArticles
+              ? checkingArticles ? 'Upis artikala…' : 'Upiši artikle'
+              : checkingArticles ? 'Provjera artikala…' : 'Sljedeći korak'}</button>}
+          {review.checked && !review.transfer && <button type="button" className="button primary" disabled={!canConfirm || !transferReady || draftLocked}
+            onClick={() => void transferExpense(review)}>{transferring ? 'Prijenos u toku…' : 'Prijenos u Pantheon bazu'}</button>}
         </footer>}
       </aside>
       </div>
+      {review && openDirectory?.field === 'supplier' && <SupplierPickerModal allowManual
+        value={{ id: '', name: review.draft.supplier ?? '' }} onSelect={(supplier) => edit(review, 'supplier', supplier.name)}
+        onSessionExpired={onSessionExpired} onClose={() => setDirectoryPicker(undefined)} />}
+      {review && openDirectory?.field === 'article' && <InvoiceArticlePicker
+        name={review.draft.lines[openDirectory.index]?.name ?? ''}
+        selectedId={review.draft.lines[openDirectory.index]?.pantheonCode ?? undefined}
+        onSelect={(item) => selectArticle(review, openDirectory.index, item)}
+        onSessionExpired={onSessionExpired} onClose={() => setDirectoryPicker(undefined)} />}
       {documentOpen && review && <InvoiceOriginalPanel key={review.scan.id} scan={review.scan} onClose={closeDocument} />}
     </div>
   );

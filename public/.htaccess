@@ -9,6 +9,14 @@
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
+    # Recover requests redirected to the public directory URL.
+    RewriteCond %{THE_REQUEST} "\s/+public/alkus/?[?\s]" [NC]
+    RewriteRule ^alkus/?$ /alkus/ [R=301,END]
+
+    # Add the slash before Apache can expose the internal public directory URL.
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^alkus$ /alkus/ [R=301,END]
+
     # Redirect Trailing Slashes If Not A Folder...
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_URI} (.+)/$

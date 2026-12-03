@@ -7,6 +7,8 @@ use App\Models\AlkusInvoiceScan;
 use App\Services\Alkus\CsvExport;
 use App\Services\Alkus\InvoiceAmountCalculation;
 use App\Services\Alkus\InvoiceScanHistory;
+use App\Services\Alkus\PantheonExpenseTransfer;
+use App\Services\Alkus\PantheonInvoiceArticles;
 use App\Services\Alkus\UsageCharges;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -15,9 +17,14 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 class InvoiceScanController extends Controller
 {
+    public function __construct(private PantheonExpenseTransfer $expenseTransfer)
+    {
+    }
+
     private const COLUMNS = [
         'id', 'source_name', 'source_mime', 'source_path', 'status', 'created_at', 'updated_at', 'page_count',
         'estimated_tokens', 'billed_tokens', 'token_price_cents', 'error', 'calculation_source_id',
@@ -102,6 +109,70 @@ class InvoiceScanController extends Controller
         return $this->draftResponse($this->invoiceEntries()->findOrFail($id));
     }
 
+    public function articles(Request $request, int $id, PantheonInvoiceArticles $articles)
+    {
+        $scan = $this->invoiceEntries()->whereNull('calculation_source_id')->findOrFail($id);
+        abort_unless($scan->state() === 'completed' && $scan->draft, 422, 'Nacrt još nije dostupan.');
+        $data = $request->validate([
+            'create' => 'sometimes|boolean',
+            'lines' => 'required|array|max:250',
+            'lines.*' => 'required|array',
+            'lines.*.name' => 'nullable|string|max:350',
+            'lines.*.pantheonCode' => 'nullable|string|max:16',
+            'lines.*.unit' => 'nullable|string|max:20',
+            'lines.*.vatPct' => 'nullable|numeric',
+        ]);
+        abort_unless(array_is_list($data['lines']), 422, 'Stavke fakture moraju biti poredane u listi.');
+
+        $catalog = ($data['create'] ?? false) ? $articles->create($data['lines']) : $articles->check($data['lines']);
+
+        return response()->json($catalog)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function searchArticles(Request $request, PantheonInvoiceArticles $articles)
+    {
+        $filter = $request->validate(['q' => 'nullable|string|max:80', 'page' => 'nullable|integer|min:1|max:10000']);
+
+        return response()->json($articles->search($filter['q'] ?? '', (int) ($filter['page'] ?? 1)))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function transferExpense(Request $request, int $id, PantheonInvoiceArticles $articles)
+    {
+        abort_unless($this->expenseTransfer->enabled(), 403, 'Prijenos je dostupan samo u Alkus testnoj bazi.');
+        $scan = $this->invoiceEntries()->whereNull('calculation_source_id')->findOrFail($id);
+        abort_unless($scan->state() === 'completed' && $scan->draft, 422, 'Nacrt još nije dostupan.');
+        $draft = $request->validate([
+            'draft' => 'required|array',
+            'draft.supplier' => 'required|string|max:80',
+            'draft.reference' => 'required|string|max:50',
+            'draft.date' => 'required|date_format:Y-m-d',
+            'draft.currency' => 'required|in:KM,BAM',
+            'draft.net' => 'required|numeric|min:0|max:999999999999',
+            'draft.vat' => 'required|numeric|min:0|max:999999999999',
+            'draft.total' => 'required|numeric|gt:0|max:999999999999',
+            'draft.lines' => 'required|array|max:250',
+            'draft.lines.*.code' => 'nullable|string|max:350',
+            'draft.lines.*.name' => 'required|string|max:350',
+            'draft.lines.*.pantheonCode' => 'nullable|string|max:16',
+            'draft.lines.*.quantity' => 'required|numeric|gt:0',
+            'draft.lines.*.unitPrice' => 'required|numeric|min:0',
+            'draft.lines.*.discountPct' => 'nullable|numeric|between:0,100',
+            'draft.lines.*.vatPct' => 'required|numeric|in:0,17',
+        ])['draft'];
+        abort_unless(array_is_list($draft['lines']), 422, 'Stavke fakture moraju biti poredane u listi.');
+        abort_if($articles->check($draft['lines'])['missing'], 422, 'Upiši nedostajuće artikle prije prijenosa.');
+
+        try {
+            $transfer = $this->expenseTransfer->transfer($scan->request_id, $draft);
+        } catch (RuntimeException $error) {
+            report($error);
+            abort(502, 'Pantheon nije potvrdio prijenos. Provjerite podatke ili pokušajte ponovo.');
+        }
+
+        return response()->json(['transfer' => $transfer]);
+    }
+
     public function calculateAmounts(int $id)
     {
         $scan = DB::connection('mysql')->transaction(function () use ($id) {
@@ -138,10 +209,11 @@ class InvoiceScanController extends Controller
 
     private function draftResponse(AlkusInvoiceScan $scan)
     {
+        $transferStatus = $scan->calculation_source_id === null ? $this->expenseTransfer->reviewStatus($scan->request_id) : [];
         return response()->json([
             'scan' => $scan->summary(), 'draft' => $scan->draft,
             'optimization' => $scan->optimization, 'requestedOptimization' => $scan->requested_optimization,
-        ])->header('Cache-Control', 'private, no-store');
+        ] + $transferStatus)->header('Cache-Control', 'private, no-store');
     }
 
     public function source(Request $request, int $id)
@@ -160,10 +232,16 @@ class InvoiceScanController extends Controller
     {
         $filter = $request->validate([
             'q' => 'nullable|string|max:80',
+            'type' => 'nullable|in:invoices,conversations',
             'page' => 'nullable|integer|min:1',
             'month' => ['nullable', 'regex:/^(?:current|[1-9]\d{3}-(?:0[1-9]|1[0-2]))$/D'],
         ]);
         $query = $this->visible();
+        match ($filter['type'] ?? null) {
+            'invoices' => $query->where('source_mime', '<>', AlkusInvoiceScan::CHAT_USAGE_MIME),
+            'conversations' => $query->where('source_mime', AlkusInvoiceScan::CHAT_USAGE_MIME),
+            default => null,
+        };
         $month = match ($filter['month'] ?? null) {
             null => null,
             'current' => Carbon::now('Europe/Sarajevo')->startOfMonth(),
@@ -191,11 +269,13 @@ class InvoiceScanController extends Controller
     {
         $totals = $query->toBase()->selectRaw(
             'COUNT(DISTINCT CASE WHEN source_mime <> ? THEN COALESCE(calculation_source_id, id) END) AS documents, '
+            .'COUNT(CASE WHEN source_mime = ? THEN 1 END) AS replies, '
             .'COALESCE(SUM(billed_tokens), 0) AS tokens, COALESCE(SUM(billed_tokens * token_price_cents), 0) AS cost_cents',
-            [AlkusInvoiceScan::CHAT_USAGE_MIME],
+            [AlkusInvoiceScan::CHAT_USAGE_MIME, AlkusInvoiceScan::CHAT_USAGE_MIME],
         )->first();
 
-        return ['documents' => (int) $totals->documents, 'tokens' => (int) $totals->tokens, 'costCents' => (int) $totals->cost_cents];
+        return ['documents' => (int) $totals->documents, 'replies' => (int) $totals->replies,
+            'tokens' => (int) $totals->tokens, 'costCents' => (int) $totals->cost_cents];
     }
 
     private function invoiceEntries(): Builder

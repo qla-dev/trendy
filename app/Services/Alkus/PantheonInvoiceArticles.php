@@ -1,0 +1,190 @@
+<?php
+
+namespace App\Services\Alkus;
+
+use App\Models\Product;
+use Illuminate\Database\Connection;
+use Illuminate\Validation\ValidationException;
+
+class PantheonInvoiceArticles
+{
+    private const ITEM_CODE_PREFIX = 'MAT';
+
+    public function __construct(
+        private PantheonInvoices $pantheon,
+        private PantheonExpenseTransfer $transfer,
+        private AlkusEnvironment $environment,
+    ) {
+    }
+
+    public function check(array $lines): array
+    {
+        return $this->matchNames($this->pantheon->db(), $lines);
+    }
+
+    public function search(string $query, int $page): array
+    {
+        $search = $this->normalizeName($query);
+        $terms = array_unique(preg_split('/[^\p{L}\p{N}]+/u', $search, -1, PREG_SPLIT_NO_EMPTY));
+        $items = $this->pantheon->db()->table('dbo.tHE_SetItem')->whereNotNull('acName')
+            ->orderBy('acName')->orderBy('acIdent')->get(['acIdent', 'acName', 'acUM']);
+        $ranked = [];
+        foreach ($items as $row) {
+            $code = trim($row->acIdent);
+            $name = trim($row->acName);
+            if ($name === '') {
+                continue;
+            }
+            $normalized = $this->normalizeName($name);
+            $itemCode = $this->normalizeName($code);
+            $score = count(array_filter($terms, fn ($term) => str_contains($normalized, $term)));
+            if ($search === $normalized || $search === $itemCode) {
+                $score += count($terms) + 3;
+            } elseif ($search !== '' && (str_contains($normalized, $search) || str_starts_with($itemCode, $search))) {
+                $score += count($terms) + 1;
+            }
+            if ($search === '' || $score > 0) {
+                $ranked[] = ['score' => $score, 'id' => $code, 'name' => $name, 'unit' => trim((string) $row->acUM)];
+            }
+        }
+        usort($ranked, fn ($left, $right) => $right['score'] <=> $left['score']);
+        $offset = ($page - 1) * 25;
+
+        return [
+            'articles' => array_map(fn ($item) => array_diff_key($item, ['score' => true]), array_slice($ranked, $offset, 25)),
+            'page' => $page,
+            'hasMore' => count($ranked) > $offset + 25,
+        ];
+    }
+
+    public function create(array $lines): array
+    {
+        abort_unless($this->transfer->enabled(), 403, 'Upis artikala je dostupan samo u Alkus testnoj bazi.');
+        $db = $this->pantheon->db();
+        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === 'BA_ALKUSKRESEVO_TEST_CLONE', 403);
+        $actor = (int) ($this->environment->load()['ALKUS_PANTHEON_TEST_USER_ID'] ?? 0);
+        abort_unless($db->table('dbo.tPA_User')->where('anUserId', $actor)->where('acActive', 'T')->exists(),
+            503, 'Pantheon korisnik za testiranje nije podešen.');
+
+        return $db->transaction(function () use ($db, $lines, $actor) {
+            $lock = $db->selectOne(
+                "DECLARE @result int; EXEC @result = sys.sp_getapplock
+                @Resource = 'alkus-invoice-articles', @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction', @LockTimeout = 10000; SELECT @result AS result;"
+            );
+            abort_if(!$lock || (int) $lock->result < 0, 503, 'Pantheon katalog je zauzet. Pokušaj ponovo.');
+
+            $matches = $this->matchNames($db, $lines);
+            if ($matches['missing'] === []) {
+                return $matches;
+            }
+            if ($matches['ambiguous'] !== []) {
+                $this->invalid($matches['ambiguous'][0], 'Naziv odgovara više artikala. Unesi puni Pantheon naziv.');
+            }
+
+            $items = [];
+            $units = $db->table('dbo.tHE_SetUM')->pluck('acUM')
+                ->mapWithKeys(fn ($unit) => [$this->normalizeName($unit) => trim($unit)]);
+            foreach ($matches['missing'] as $index) {
+                $line = $lines[$index];
+                $name = trim((string) ($line['name'] ?? ''));
+                $unit = $units->get($this->normalizeName($line['unit'] ?? ''));
+                if ($name === '' || mb_strlen($name) > 80) {
+                    $this->invalid($index, 'Unesi naziv do 80 znakova.');
+                }
+                if (!$unit) {
+                    $this->invalid($index, 'Unesi jedinicu mjere iz Pantheon kataloga.');
+                }
+                $vat = $line['vatPct'] ?? null;
+                if ($vat === null || !in_array((float) $vat, [0.0, 17.0], true)) {
+                    $this->invalid($index, 'Unesi PDV od 0% ili 17%.');
+                }
+                $key = $this->normalizeName($name);
+                $item = [
+                    'product_name' => $name, 'product_um' => $unit, 'product_set' => '101',
+                    'vat_code' => (float) $vat === 0.0 ? 'NN' : 'P1', 'vat_rate' => (float) $vat,
+                ];
+                if (isset($items[$key])) {
+                    if ($items[$key]['product_um'] !== $unit || $items[$key]['vat_rate'] !== (float) $vat) {
+                        $this->invalid($index, 'Isti naziv ima različitu jedinicu mjere ili PDV.');
+                    }
+                    continue;
+                }
+                $items[$key] = $item;
+            }
+
+            $sequence = $db->selectOne("
+                SELECT MAX(TRY_CONVERT(bigint, SUBSTRING(RTRIM(acIdent), 4, 13))) AS last_number
+                FROM dbo.tHE_SetItem WITH (UPDLOCK, HOLDLOCK)
+                WHERE acIdent LIKE 'MAT[0-9][0-9][0-9][0-9][0-9]%'
+                    AND SUBSTRING(RTRIM(acIdent), 4, 13) NOT LIKE '%[^0-9]%'
+            ");
+            $next = (int) ($sequence->last_number ?? 0);
+            foreach ($items as $item) {
+                $code = self::ITEM_CODE_PREFIX.str_pad((string) ++$next, 5, '0', STR_PAD_LEFT);
+                $result = Product::ensureCatalogProduct($item + ['product_code' => $code], ['pantheon_user_id' => $actor], $db);
+                abort_unless($result['created'], 409, 'Pantheon šifra je u međuvremenu zauzeta. Pokušaj ponovo.');
+            }
+
+            return $this->matchNames($db, $lines);
+        });
+    }
+
+    private function matchNames(Connection $db, array $lines): array
+    {
+        $exact = [];
+        $unqualified = [];
+        foreach ($db->table('dbo.tHE_SetItem')->whereNotNull('acName')->get(['acIdent', 'acName']) as $item) {
+            $name = $this->normalizeName($item->acName);
+            if ($name === '') {
+                continue;
+            }
+            $code = trim($item->acIdent);
+            $exact[$name][] = $code;
+            // Pantheon appends supplier names in parentheses. Keep dimensions and other numeric qualifiers.
+            $base = preg_replace('/\s+\([\p{L}\p{M} .\'’&-]+\)$/u', '', $name);
+            if ($base !== $name) {
+                $unqualified[$base][] = $code;
+            }
+        }
+
+        $codes = [];
+        $missing = [];
+        $missingNames = [];
+        $ambiguous = [];
+        foreach ($lines as $index => $line) {
+            $name = $this->normalizeName($line['name'] ?? '');
+            $candidates = $exact[$name] ?? $unqualified[$name] ?? [];
+            $selected = trim((string) ($line['pantheonCode'] ?? ''));
+            if ($selected !== '' && in_array($selected, $exact[$name] ?? [], true)) {
+                $candidates = [$selected];
+            }
+            if (count($candidates) === 1) {
+                $codes[] = $candidates[0];
+                continue;
+            }
+            $codes[] = null;
+            $missing[] = $index;
+            $missingNames[$name === '' ? "row:$index" : "name:$name"] = true;
+            if (count($candidates) > 1) {
+                $ambiguous[] = $index;
+            }
+        }
+
+        return ['codes' => $codes, 'missing' => $missing, 'missingCount' => count($missingNames), 'ambiguous' => $ambiguous];
+    }
+
+    private function normalizeName(?string $value): string
+    {
+        $name = mb_strtolower((string) $value);
+        $name = preg_replace('/[\p{Pd}−]/u', '-', $name) ?? $name;
+        $name = preg_replace('/\s+/u', ' ', $name) ?? $name;
+
+        return trim(preg_replace('/\s*([-,\/:])\s*/u', '$1', $name) ?? $name);
+    }
+
+    private function invalid(int $index, string $message): never
+    {
+        throw ValidationException::withMessages(['lines' => 'Stavka '.($index + 1).': '.$message]);
+    }
+}

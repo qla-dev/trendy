@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Bot, FileScan, History, LogIn, LogOut, MessageCircle, PanelLeftClose, PanelLeftOpen, ReceiptText, Rocket, SquarePen, Truck, UsersRound } from 'lucide-react';
+import { ArrowUpRight, Bot, FileScan, History, LogIn, LogOut, MessageCircle, Package, PanelLeftClose, PanelLeftOpen, ReceiptText, Rocket, SquarePen, Truck, UsersRound, Warehouse } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { api, ApiError, invoiceNumber, type Invoice, type InvoicePage, type Session } from './api';
 import { enterContent, exitContent, prefersReducedMotion } from './contentTransition';
@@ -12,15 +12,17 @@ import type { ConversationSummary } from './Chat';
 import { formatDate, formatDateTime } from './format';
 import { scanStatusLabels, type ScanSummary } from './ScanHistory';
 import { ThemeToggle } from './ThemeToggle';
+import type { RecentWarehouseArticles } from './Warehouse';
 import alkusLogo from './alkus-logo.png';
 
 const navigation = [
   { label: 'Ulazne fakture', to: '/fakture', icon: ReceiptText },
   { label: 'AI Usage', to: '/historija-skeniranja', icon: History },
-  { label: 'Optimizacije', to: '/optimizacije', icon: Rocket },
   { label: 'LaraAI', to: '/', icon: Bot },
   { label: 'Dobavljači', to: '/dobavljaci', icon: Truck },
   { label: 'Korisnici', to: '/korisnici', icon: UsersRound },
+  { label: 'Skladište', to: '/skladiste', icon: Warehouse },
+  { label: 'Optimizacije', to: '/optimizacije', icon: Rocket },
 ] as const;
 type WorkspacePath = (typeof navigation)[number]['to'];
 const dockingMedia = '(min-width: 56rem)';
@@ -57,6 +59,7 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
   const [invoiceError, setInvoiceError] = useState(false);
   const [recentScans, setRecentScans] = useState<ScanSummary[]>();
   const [scanError, setScanError] = useState(false);
+  const [recentArticles, setRecentArticles] = useState<{ warehouse: string; data?: RecentWarehouseArticles }>();
   const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const account = useRef<HTMLDivElement>(null);
@@ -90,6 +93,9 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
   const showScans = panel?.to === '/historija-skeniranja';
   const showOptimizations = panel?.to === '/optimizacije';
   const showSuppliers = panel?.to === '/dobavljaci';
+  const showWarehouse = panel?.to === '/skladiste';
+  const warehouse = location.pathname === '/skladiste' ? new URLSearchParams(location.search).get('skladiste') ?? '' : '';
+  const visibleArticles = recentArticles?.warehouse === warehouse ? recentArticles : undefined;
   const catalog = useOptimizationProfiles(showOptimizations);
   const supplierDirectory = useSuppliers('', onSessionExpired, 160, showSuppliers);
 
@@ -156,6 +162,25 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
       controller.abort();
     };
   }, [showInvoices, onSessionExpired]);
+
+  useEffect(() => {
+    if (!showWarehouse) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      const path = warehouse ? 'warehouse/recent?' + new URLSearchParams({ warehouse }) : 'warehouse/recent';
+      api<RecentWarehouseArticles>(path, { signal: controller.signal })
+        .then((data) => { if (!controller.signal.aborted) setRecentArticles({ warehouse, data }); })
+        .catch((error) => {
+          if (controller.signal.aborted) return;
+          if (error instanceof ApiError && error.status === 401) onSessionExpired();
+          else setRecentArticles({ warehouse });
+        });
+    }, 160);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [showWarehouse, warehouse, onSessionExpired]);
 
   useEffect(() => {
     if (!showScans) return;
@@ -316,11 +341,31 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
               </ul> : conversationsLoading ? <DropdownSkeleton label="Učitavanje razgovora…" />
                 : <p className="muted" role="status">{conversationsError || 'Još nema razgovora.'}</p>}
             </> : <>
-              <Link className="workspace-panel-action" to={panel.to} onClick={closePanel}>
+              <Link className="workspace-panel-action" to={showWarehouse && warehouse
+                ? panel.to + '?' + new URLSearchParams({ skladiste: warehouse }) : panel.to} onClick={closePanel}>
                 <panel.icon size={17} aria-hidden="true" /> {showInvoices ? 'Sve ulazne fakture'
-                  : showScans ? 'Sva skeniranja' : showOptimizations ? 'Sve optimizacije' : showSuppliers ? 'Svi dobavljači' : panel.label}
+                  : showScans ? 'Sva skeniranja' : showOptimizations ? 'Sve optimizacije' : showSuppliers ? 'Svi dobavljači'
+                    : showWarehouse ? 'Svi artikli' : panel.label}
                 <ArrowUpRight size={15} aria-hidden="true" />
               </Link>
+              {showWarehouse && <>
+                <h3>Najnoviji artikli</h3>
+                {!visibleArticles ? <DropdownSkeleton label="Učitavanje artikala…" detailed />
+                  : !visibleArticles.data ? <p className="muted" role="status">Artikli trenutno nisu dostupni.</p>
+                  : !visibleArticles.data.items.length ? <p className="muted">Nema artikala na skladištu.</p>
+                  : <ul className="workspace-panel-list">
+                    {visibleArticles.data.items.map(({ id, code, name }) => {
+                      const filters = new URLSearchParams({ q: code.trim() });
+                      if (visibleArticles.data?.warehouse) filters.set('skladiste', visibleArticles.data.warehouse);
+                      return <li key={id}>
+                        <Link className="workspace-panel-row" to={'/skladiste?' + filters} onClick={closePanel}>
+                          <Package size={16} aria-hidden="true" />
+                          <span><strong>{name?.trim() || code.trim()}</strong><small>{code.trim()}</small></span>
+                        </Link>
+                      </li>;
+                    })}
+                  </ul>}
+              </>}
               {showInvoices && <>
                 <h3>Najnovije fakture</h3>
                 {invoiceError ? <p className="muted" role="status">Fakture trenutno nisu dostupne.</p>

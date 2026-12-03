@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
@@ -98,7 +99,7 @@ class Product extends Model
     public static function ensureCatalogProduct(
         array $attributes,
         mixed $auditUser = null,
-        ?string $connectionName = null
+        Connection|string|null $connectionName = null
     ): array
     {
         $productCode = trim((string) ($attributes['product_code'] ?? $attributes['acIdent'] ?? ''));
@@ -222,7 +223,7 @@ class Product extends Model
     /**
      * Maximum acIdent length the Pantheon catalog accepts, or 0 when unknown.
      */
-    public static function catalogIdentMaxLength(?string $connectionName = null): int
+    public static function catalogIdentMaxLength(Connection|string|null $connectionName = null): int
     {
         $identColumn = self::catalogItemColumns($connectionName)['acIdent'] ?? null;
 
@@ -238,7 +239,7 @@ class Product extends Model
     private static function repairCatalogProductQuickId(
         array $row,
         string $productCode,
-        ?string $connectionName = null
+        Connection|string|null $connectionName = null
     ): ?array {
         if (!array_key_exists('anQId', self::catalogItemColumns($connectionName))) {
             return null;
@@ -825,15 +826,26 @@ class Product extends Model
         return min($limit, 100);
     }
 
-    private static function connectionCacheKey(?string $connectionName = null): string
+    private static function connectionCacheKey(Connection|string|null $connectionName = null): string
     {
+        if ($connectionName instanceof Connection) {
+            return implode(':', [
+                $connectionName->getName(), $connectionName->getConfig('host'), $connectionName->getConfig('port'),
+                $connectionName->getDatabaseName(),
+            ]);
+        }
+
         $connectionName = trim((string) $connectionName);
 
         return $connectionName !== '' ? $connectionName : (string) config('database.default');
     }
 
-    private static function db(?string $connectionName = null)
+    private static function db(Connection|string|null $connectionName = null)
     {
+        if ($connectionName instanceof Connection) {
+            return $connectionName;
+        }
+
         $connectionName = trim((string) $connectionName);
 
         return $connectionName !== '' ? DB::connection($connectionName) : DB::connection();
@@ -851,7 +863,7 @@ class Product extends Model
         return is_array($defaults) ? $defaults : [];
     }
 
-    private static function catalogItemColumns(?string $connectionName = null): array
+    private static function catalogItemColumns(Connection|string|null $connectionName = null): array
     {
         $cacheKey = self::connectionCacheKey($connectionName);
 
@@ -883,7 +895,7 @@ class Product extends Model
         return self::$catalogItemColumnsCache[$cacheKey];
     }
 
-    private static function catalogItemNonInsertableColumns(?string $connectionName = null): array
+    private static function catalogItemNonInsertableColumns(Connection|string|null $connectionName = null): array
     {
         $cacheKey = self::connectionCacheKey($connectionName);
 
@@ -951,7 +963,7 @@ class Product extends Model
         return $fallback;
     }
 
-    private static function resolveCatalogAuditUserId(mixed $auditUser, ?string $connectionName = null): int
+    private static function resolveCatalogAuditUserId(mixed $auditUser, Connection|string|null $connectionName = null): int
     {
         $explicitPantheonId = self::extractAuditUserIntegerValue($auditUser, [
             'pantheon_user_id',
@@ -978,7 +990,7 @@ class Product extends Model
         return $numericUserId > 0 ? $numericUserId : 0;
     }
 
-    private static function resolveMappedPantheonUserId(mixed $auditUser, ?string $connectionName = null): int
+    private static function resolveMappedPantheonUserId(mixed $auditUser, Connection|string|null $connectionName = null): int
     {
         $configuredMap = config('workorders.pantheon_user_map', []);
         $normalizedConfiguredMap = [];
@@ -1073,7 +1085,7 @@ class Product extends Model
         return preg_replace('/[^a-z0-9]+/', '', $value) ?? '';
     }
 
-    private static function pantheonUserIdExists(int $pantheonUserId, ?string $connectionName = null): bool
+    private static function pantheonUserIdExists(int $pantheonUserId, Connection|string|null $connectionName = null): bool
     {
         if ($pantheonUserId < 1) {
             return false;
@@ -1088,7 +1100,7 @@ class Product extends Model
         return false;
     }
 
-    private static function pantheonUsers(?string $connectionName = null): array
+    private static function pantheonUsers(Connection|string|null $connectionName = null): array
     {
         $cacheKey = self::connectionCacheKey($connectionName);
 

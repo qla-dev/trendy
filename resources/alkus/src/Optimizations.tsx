@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, FileScan, SlidersHorizontal } from 'lucide-react';
+import { FileScan, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useOptimizationProfiles } from './optimizationProfiles';
 import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records';
@@ -11,7 +11,7 @@ export default function Optimizations() {
   const catalog = useOptimizationProfiles();
   const profiles = Object.entries(catalog.profiles ?? {});
   const [search, setSearch] = useState('');
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const { hash } = useLocation();
   const prompt = useRef<HTMLElement>(null);
   const opened = params.get('prompt');
@@ -25,13 +25,6 @@ export default function Optimizations() {
   useEffect(() => {
     if (selected && hash === '#optimization-prompt') prompt.current?.scrollIntoView({ block: 'nearest' });
   }, [selected, hash]);
-
-  function togglePrompt(id: string) {
-    const next = new URLSearchParams(params);
-    if (opened === id) next.delete('prompt');
-    else next.set('prompt', id);
-    setParams(next, { replace: true });
-  }
 
   return <section className="workspace-page">
     <ScreenHeader icon={SlidersHorizontal} title="Optimizacije" description="Promptovi za očitanje faktura po dobavljaču">
@@ -49,9 +42,6 @@ export default function Optimizations() {
         <td>{focus}</td>
         <td>{samples}</td>
         <td><div className="record-row-actions">
-          <button type="button" className="icon-button" aria-expanded={opened === id} aria-controls={opened === id ? 'optimization-prompt' : undefined}
-            title={opened === id ? 'Sakrij prompt' : 'Pogledaj prompt'} aria-label={opened === id ? 'Sakrij prompt' : 'Pogledaj prompt'}
-            onClick={() => togglePrompt(id)}>{opened === id ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button>
           <Link className="icon-button" to={`/obrada?optimizacija=${id}`} title="Obradi fakturu"
             aria-label="Obradi fakturu"><FileScan size={16} aria-hidden="true" /></Link>
         </div></td>

@@ -118,6 +118,7 @@ button svg, a svg { flex: none; }
 
 .shell { width: calc(100% - 2 * var(--workspace-inset)); margin-inline: auto; }
 main.shell { padding-block: var(--workspace-inset); }
+.session-startup { display: grid; min-height: 100dvh; place-items: center; }
 .session-loader {
   display: grid;
   justify-items: center;
@@ -197,7 +198,7 @@ main.shell { padding-block: var(--workspace-inset); }
 .topbar-action-slot { display: contents; }
 .scan-token-icon { flex: none; color: #52320a; }
 :root[data-theme="dark"] .scan-token-icon { color: #ffe6b8; }
-.topbar-token-usage { min-height: 2.52rem; gap: .38rem; border-radius: .75rem; padding-inline: .65rem; }
+.topbar-token-usage { min-height: 2.52rem; gap: .38rem; padding-inline: .65rem; }
 .topbar-token-label { color: var(--muted); font-weight: 650; }
 .topbar-token-usage strong { padding-inline-start: .45rem; border-inline-start: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 @media (max-width: 38rem) {
@@ -223,9 +224,6 @@ main.shell { padding-block: var(--workspace-inset); }
 .extract-table td { padding: .35rem; }
 .extract-table input { min-width: 5.6rem; }
 .extract-table td:nth-child(3) input { min-width: 10rem; }
-.directory-operator { display: flex; align-items: center; gap: .65rem; border: 1px solid var(--line); border-radius: .6rem; padding: .7rem; color: var(--ink); background: var(--canvas); }
-.directory-operator svg { color: var(--accent); }
-.directory-operator p { font-size: .85rem; color: var(--muted); margin-top: .25rem; }
 
 .workspace-viewport { height: 100dvh; min-height: 0; overflow: hidden; }
 .workspace-viewport :is(.workspace-main, .workspace-content, .workspace-route) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
