@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bot, Calculator, Check, ChevronDown, FileScan, FileText, LoaderCircle, Package, Rocket, Truck, UploadCloud, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -9,7 +9,8 @@ import { InvoiceOriginalPanel } from './InvoiceOriginalPanel';
 import { InvoiceArticlePicker } from './InvoiceArticlePicker';
 import { DateField, DecimalField } from './LocalizedFields';
 import { displayDecimal, formatNumber } from './format';
-import { useOptimizationProfiles } from './optimizationProfiles';
+import { loadOptimizationProfiles, useOptimizationProfiles } from './optimizationProfiles';
+import { InvoiceProcessing, type ScanPhase } from './InvoiceProcessing';
 import type { ScanSummary } from './ScanHistory';
 import { DropdownSkeleton, ExportButton, FilterPopover, HeaderSearch, RecordTable, ScreenHeader } from './records';
 import { TokenIcon } from './TokenIcon';
@@ -111,7 +112,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   actionSlot: HTMLDivElement | null;
 }) {
   const [pending, setPending] = useState(false);
-  const [scanPhase, setScanPhase] = useState<'uploading' | 'reading' | 'checking'>('uploading');
+  const [scanPhase, setScanPhase] = useState<ScanPhase>('uploading');
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [newInvoiceTransition, setNewInvoiceTransition] = useState<'exit' | 'enter'>();
   const [documentScanId, setDocumentScanId] = useState<number | null>(null);
   const [directoryPicker, setDirectoryPicker] = useState<{ reviewId: string; field: 'supplier' }
@@ -138,8 +140,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const active = requestedScan === activeId ? reviews.find(({ id }) => id === activeId) : undefined;
   const differentScan = /^\d+$/.test(requestedScan) && active?.id !== requestedScan;
   const restoring = differentScan && historyError?.id !== requestedScan;
-  const loadingReview = pending || restoring;
-  const showIntake = !loadingReview && !active;
+  const loadingReview = restoring && !pending;
+  const showIntake = pending || (!loadingReview && !active);
   const review = loadingReview || showIntake ? undefined : active;
   const openDirectory = directoryPicker?.reviewId === review?.id ? directoryPicker : undefined;
   const documentOpen = review?.scan.id === documentScanId;
@@ -181,8 +183,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   }
 
   useEffect(() => {
-    if (!showIntake) setOptimizationAnchor(undefined);
-  }, [showIntake]);
+    if (!showIntake || pending) setOptimizationAnchor(undefined);
+  }, [showIntake, pending]);
 
   const openIntake = useCallback(() => {
     if (content.current) content.current.scrollTop = 0;
@@ -231,12 +233,13 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   }, [requestedScan, cachedScan, onChange, onSelect, onSessionExpired]);
 
   // A request created by the user is aborted on navigation.
-  const [activeRequest, setActiveRequest] = useState<AbortController>();
-  useEffect(() => () => activeRequest?.abort(), [activeRequest]);
+  const activeRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => activeRequest.current?.abort(), []);
 
   function pickFile(files: FileList | null) {
-    if (uploadLocked || !files?.length) return;
+    if (activeRequest.current || !files?.length) return;
     const next = files[0];
+    setFile(undefined);
     if (files.length > 1) setError('Odaberi jednu fakturu po obradi.');
     else if (!allowedMimeTypes.has(next.type) && !/\.(pdf|jpe?g|png)$/i.test(next.name)) setError('Odaberi PDF, JPG ili PNG.');
     else if (next.size === 0) setError('Dokument je prazan.');
@@ -244,30 +247,38 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
     else {
       setFile(next);
       requestId.current = crypto.randomUUID();
-      setError('');
+      void extract(next);
     }
     if (picker.current) picker.current.value = '';
   }
 
-  async function extract(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!file || uploadLocked || waitingForOptimization) return;
+  async function extract(invoice: File) {
+    if (activeRequest.current) return;
     const request = new AbortController();
-    setActiveRequest(request);
+    activeRequest.current = request;
     setPending(true);
     setScanPhase('uploading');
+    setUploadProgress(0);
     setSearch('');
     if (content.current) content.current.scrollTop = 0;
     setError('');
     const upload = new FormData();
-    upload.append('invoice', file);
+    upload.append('invoice', invoice);
     if (requestId.current) upload.append('requestId', requestId.current);
-    if (optimization) upload.append('optimization', optimization);
     try {
-      const result = await uploadApi<ScanResult & { draft: Draft }>('ai/extract', token, upload, request.signal,
-        () => setScanPhase('reading'));
+      let selectedOptimization = optimization;
+      if (waitingForOptimization) {
+        const profiles = await loadOptimizationProfiles().catch(() => undefined);
+        if (profiles && Object.hasOwn(profiles, requested)) selectedOptimization = requested;
+      }
+      if (request.signal.aborted) return;
+      if (selectedOptimization) upload.append('optimization', selectedOptimization);
+      const result = await uploadApi<ScanResult & { draft: Draft }>('ai/extract', token, upload, request.signal, {
+        onProgress: setUploadProgress,
+        onUploaded: () => setScanPhase('reading'),
+      });
       setScanPhase('checking');
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 120));
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 240));
       if (request.signal.aborted) return;
       const review = reviewFrom(result);
       onScanCompleted();
@@ -284,6 +295,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
       else setError(error instanceof ApiError && error.status === 422 ? 'Odaberite ispravan PDF, JPG ili PNG do 10 MB.'
         : error instanceof ApiError && error.status < 504 ? error.message : 'Obrada dokumenta nije završena.');
     } finally {
+      activeRequest.current = null;
       if (!request.signal.aborted) setPending(false);
     }
   }
@@ -398,7 +410,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
         </button>
       </ScreenHeader>
       {actionSlot && createPortal(<button type="button" className="button primary topbar-action"
-        aria-label="Nova faktura" title="Nova faktura" disabled={loadingReview || newInvoiceTransition === 'exit' || calculating} onClick={() => {
+        aria-label="Nova faktura" title="Nova faktura" disabled={pending || loadingReview || newInvoiceTransition === 'exit' || calculating} onClick={() => {
           if (showIntake) {
             picker.current?.click();
             return;
@@ -415,10 +427,10 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
       <div className="extraction-content" ref={content} tabIndex={0} role="region" aria-label="Faktura i stavke" inert={newInvoiceTransition === 'exit'}>
       {historyError?.id === requestedScan && !pending && <p className="notice" role="status">{historyError.message}</p>}
       {showIntake && <section className="panel extraction-intake" aria-label="Priprema fakture">
-        <form className="upload-panel" onSubmit={extract} aria-busy={pending}>
+        <div className="upload-panel">
           <input ref={picker} id="invoice-upload" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
             hidden disabled={uploadLocked} onChange={(event) => pickFile(event.target.files)} />
-          <div className="invoice-dropzone-frame"
+          {!pending && <div className="invoice-dropzone-frame"
             onDragOver={(event) => {
               event.preventDefault();
               if (!uploadLocked) {
@@ -462,21 +474,19 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
                 {catalog.failed && <p className="muted" role="status">Optimizacije trenutno nisu dostupne.</p>}
               </div>}
             </FilterPopover>}
-          </div>
+          </div>}
           {file && <div className="invoice-file-row">
             <FileText size={21} aria-hidden="true" />
             <div><strong title={file.name}>{file.name}</strong><span className="muted">{formatFileSize(file.size)}</span></div>
             {!pending && <button className="icon-button" type="button" title="Ukloni datoteku" aria-label="Ukloni datoteku"
               onClick={() => { setFile(undefined); setError(''); }}><X size={17} /></button>}
           </div>}
-          {file && <div className="invoice-intake-actions">
-            <p className="muted" role="status">Datoteka je spremna za obradu.</p>
-            <button className="button primary" type="submit" disabled={uploadLocked || waitingForOptimization}>
-              <FileScan size={17} aria-hidden="true" />Pripremi nacrt
-            </button>
-          </div>}
+          {pending && <InvoiceProcessing phase={scanPhase} uploadProgress={uploadProgress} />}
           {error && <p className="notice" role="alert">{error}</p>}
-        </form>
+          {file && error && !pending && <button className="button secondary invoice-retry" type="button" onClick={() => void extract(file)}>
+            Ponovi obradu
+          </button>}
+        </div>
       </section>}
       {loadingReview && <section className="panel review-panel invoice-review-loading" aria-busy="true">
           <h2>AI nacrt</h2>
@@ -615,7 +625,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             </li>;
           })}
         </ol>
-        <span className="visually-hidden" role="status">{progressMessage}</span>
+        <span className="visually-hidden" role="status">{!pending && progressMessage}</span>
         {review && (review.optimization || review.requestedOptimization || !canConfirm) && <div className="invoice-review-actions">
           {review.optimization && <p className="muted">Optimizacija prompta: {catalog.loading
             ? <span className="skeleton-cell" aria-hidden="true" />

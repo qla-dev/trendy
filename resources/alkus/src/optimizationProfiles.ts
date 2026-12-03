@@ -7,6 +7,16 @@ type Profiles = Record<string, {
 let cached: Profiles | undefined;
 let request: Promise<Profiles> | undefined;
 
+export function loadOptimizationProfiles() {
+  return request ??= import('../invoice-optimizations.json').then(({ default: catalog }) => {
+    cached = catalog;
+    return catalog;
+  }).catch((error) => {
+    request = undefined;
+    throw error;
+  });
+}
+
 export function useOptimizationProfiles(enabled = true) {
   const [profiles, setProfiles] = useState(cached);
   const [failed, setFailed] = useState(false);
@@ -15,14 +25,7 @@ export function useOptimizationProfiles(enabled = true) {
     if (!enabled || profiles) return;
     let active = true;
     setFailed(false);
-    request ??= import('../invoice-optimizations.json').then(({ default: catalog }) => {
-      cached = catalog;
-      return catalog;
-    }).catch((error) => {
-      request = undefined;
-      throw error;
-    });
-    request.then((catalog) => { if (active) setProfiles(catalog); })
+    loadOptimizationProfiles().then((catalog) => { if (active) setProfiles(catalog); })
       .catch(() => { if (active) setFailed(true); });
 
     return () => { active = false; };

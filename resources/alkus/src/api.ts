@@ -47,7 +47,9 @@ export function postApi<T>(path: string, csrfToken: string, body: object, signal
   });
 }
 
-export function uploadApi<T>(path: string, csrfToken: string, body: FormData, signal: AbortSignal, onUploaded: () => void) {
+export function uploadApi<T>(path: string, csrfToken: string, body: FormData, signal: AbortSignal, {
+  onProgress, onUploaded,
+}: { onProgress: (percent: number) => void; onUploaded: () => void }) {
   return new Promise<T>((resolve, reject) => {
     const request = new XMLHttpRequest();
     const abort = () => request.abort();
@@ -59,6 +61,9 @@ export function uploadApi<T>(path: string, csrfToken: string, body: FormData, si
     request.responseType = 'json';
     request.setRequestHeader('Accept', 'application/json');
     request.setRequestHeader('X-CSRF-TOKEN', csrfToken);
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(Math.round(event.loaded / event.total * 100));
+    };
     request.upload.onload = onUploaded;
     request.onload = () => {
       if (request.status >= 200 && request.status < 300 && request.response) {
