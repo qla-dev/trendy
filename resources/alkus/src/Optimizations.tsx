@@ -3,7 +3,6 @@ import { FileScan, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useOptimizationProfiles } from './optimizationProfiles';
 import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records';
-import { useDisplayedContent } from './contentTransition';
 
 const headings = ['Dobavljač', 'Prilagodba prompta', 'Pregledani dokumenti', 'Akcije'];
 
@@ -13,18 +12,15 @@ export default function Optimizations() {
   const [search, setSearch] = useState('');
   const [params] = useSearchParams();
   const { hash } = useLocation();
-  const prompt = useRef<HTMLElement>(null);
+  const selectedRow = useRef<HTMLTableRowElement>(null);
   const opened = params.get('prompt');
-  const pendingPrompt = opened && catalog.profiles && Object.hasOwn(catalog.profiles, opened) ? opened : null;
-  const displayedPrompt = useDisplayedContent(pendingPrompt, prompt);
   const filter = search.toLocaleLowerCase('bs');
   const matches = profiles.filter(([, profile]) =>
     [profile.supplier, profile.focus, ...profile.aliases].some((value) => value.toLocaleLowerCase('bs').includes(filter)));
-  const selected = displayedPrompt ? catalog.profiles?.[displayedPrompt] : undefined;
 
   useEffect(() => {
-    if (selected && hash === '#optimization-prompt') prompt.current?.scrollIntoView({ block: 'nearest' });
-  }, [selected, hash]);
+    if (hash === '#optimization-prompt') selectedRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [opened, hash, catalog.profiles]);
 
   return <section className="workspace-page">
     <ScreenHeader icon={SlidersHorizontal} title="Optimizacije" description="Promptovi za očitanje faktura po dobavljaču">
@@ -37,7 +33,8 @@ export default function Optimizations() {
     <RecordTable title="Optimizacije prompta" headings={headings} className="optimization-table" fixedActions
       loading={catalog.loading} empty={catalog.failed ? <span role="alert">Optimizacije trenutno nisu dostupne.</span>
         : !matches.length ? 'Nema optimizacija za ovu pretragu.' : undefined}>
-      {matches.map(([id, { supplier, focus, samples }]) => <tr key={id}>
+      {matches.map(([id, { supplier, focus, samples }]) => <tr key={id}
+        ref={opened === id ? selectedRow : undefined} id={opened === id ? 'optimization-prompt' : undefined}>
         <th scope="row">{supplier}</th>
         <td>{focus}</td>
         <td>{samples}</td>
@@ -47,10 +44,5 @@ export default function Optimizations() {
         </div></td>
       </tr>)}
     </RecordTable>
-    {selected && <section ref={prompt} className="panel optimization-prompt" id="optimization-prompt"
-      aria-labelledby="optimization-prompt-title" inert={displayedPrompt !== pendingPrompt}>
-      <h2 id="optimization-prompt-title">{selected.supplier}</h2>
-      <ul>{selected.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
-    </section>}
   </section>;
 }

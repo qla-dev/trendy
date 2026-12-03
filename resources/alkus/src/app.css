@@ -218,8 +218,7 @@ main.shell { padding-block: var(--workspace-inset); }
 .scan-history-amount.is-match { color: #007b2b; }
 :root[data-theme="dark"] .scan-history-amount.is-match { color: #55ed87; }
 .scan-history-amount.is-mismatch { color: var(--invoice-mismatch-ink); }
-.optimization-prompt { padding: var(--record-inset); }
-.optimization-prompt ul { display: grid; gap: .55rem; margin: .75rem 0 0; padding-left: 1.2rem; line-height: 1.55; }
+.optimization-table #optimization-prompt { background: var(--hover); scroll-margin-top: calc(var(--workspace-header-height) + 3rem); }
 .section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .7rem; }
 .workspace-route > .notice { margin-bottom: 1rem; }
 
