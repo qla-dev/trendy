@@ -3,8 +3,11 @@
 namespace App\Services\Alkus;
 
 use Dotenv\Exception\ExceptionInterface as DotenvException;
+use GuzzleHttp\Exception\ConnectException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class OpenRouter
 {
@@ -28,13 +31,17 @@ class OpenRouter
         try {
             $response = Http::withToken($key)->withHeaders(['X-Title' => 'Orderflow.ai'])
                 ->acceptJson()->connectTimeout(8)->timeout($purpose === 'extraction' ? 95 : 25)
+                ->retry(2, 250, fn (Throwable $error) => in_array($this->connectionCode($error), [6, 7], true), throw: false)
                 ->post('https://openrouter.ai/api/v1/chat/completions', array_merge([
                     'model' => $model,
                     'provider' => ['require_parameters' => true, 'data_collection' => 'deny'],
                     'temperature' => 0,
                 ], $payload));
         } catch (ConnectionException $exception) {
-            abort(502, 'Veza s AI servisom nije uspjela. Pokušajte ponovo.');
+            $code = $this->connectionCode($exception);
+            Log::warning('Alkus OpenRouter connection failed.', ['purpose' => $purpose, 'curl_error' => $code]);
+            abort(502, $code === 28 ? 'AI servis nije odgovorio na vrijeme. Pokušajte ponovo.'
+                : 'Veza s AI servisom nije uspjela. Pokušajte ponovo.');
         }
 
         abort_if($response->status() === 429, 429, 'Dostignuto je ograničenje AI zahtjeva. Pokušajte kasnije.');
@@ -43,5 +50,13 @@ class OpenRouter
         abort_unless(is_array($message), 502, 'AI servis nije vratio odgovor.');
 
         return $message;
+    }
+
+    private function connectionCode(Throwable $error): ?int
+    {
+        $cause = $error->getPrevious();
+
+        return $error instanceof ConnectionException && $cause instanceof ConnectException
+            ? ($cause->getHandlerContext()['errno'] ?? null) : null;
     }
 }
