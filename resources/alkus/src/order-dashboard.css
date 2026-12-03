@@ -7,4 +7,4 @@
 .invoice-table .invoice-line-note { min-width: 13rem; max-width: 24rem; white-space: normal; overflow-wrap: anywhere; }
 .invoice-table a { font-weight: 650; }
 .invoice-link-row { position: relative; }
-.invoice-row-link::after { content: ''; position: absolute; inset: 0; }
+.invoice-link-row .invoice-row-link::after { content: ''; position: absolute; inset: 0; }

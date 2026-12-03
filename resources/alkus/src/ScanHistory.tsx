@@ -134,7 +134,7 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
           {scan.isChatReply ? 'Odgovor u chatu' : scan.calculationSourceId != null ? 'Proračun iznosa' : scanStatusLabels[scan.workflowStatus ?? scan.status]}</span>
           {scan.error && <small className="scan-history-error">{scan.error}</small>}</td>
         {type === 'invoices' && <>
-          <td>{scan.invoice?.key ? <Link className="invoice-row-link" to={`/fakture/${scan.invoice.key}`}>{scan.invoice.number || scan.invoice.key}</Link> : '—'}</td>
+          <td>{scan.invoice?.key ? <Link to={`/fakture/${scan.invoice.key}`}>{scan.invoice.number || scan.invoice.key}</Link> : '—'}</td>
           <td>{scan.invoice?.supplier || '—'}</td>
           <td>{scan.invoice?.reference || '—'}</td>
           <td>{scan.invoice?.invoice ? formatDate(scan.invoice.invoice) : '—'}</td>
