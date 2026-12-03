@@ -32,7 +32,7 @@ type Draft = {
 };
 type Transfer = { key: string; number: string };
 type ScanResult = { scan: ScanSummary; draft: Draft | null; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null };
-export type Review = { id: string; scan: ScanSummary; original: Draft; draft: Draft; checked: boolean; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null; missingArticles?: number[]; missingArticleCount?: number; pantheonArticleCodes?: (string | null)[]; editingOriginal?: boolean };
+export type Review = { id: string; scan: ScanSummary; original: Draft; draft: Draft; checked: boolean; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null; articleCreationEnabled?: boolean; missingArticles?: number[]; missingArticleCount?: number; pantheonArticleCodes?: (string | null)[]; editingOriginal?: boolean };
 
 const headerFields = {
   supplier: 'Dobavljač', reference: 'Broj fakture', date: 'Datum fakture', currency: 'Valuta',
@@ -375,12 +375,14 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
     setArticleError(undefined);
     setCheckingArticles(true);
     try {
-      const { missing, missingCount, codes } = await postApi<{ missing: number[]; missingCount: number; codes: (string | null)[] }>(
+      const { missing, missingCount, codes, articleCreationEnabled } = await postApi<{
+        missing: number[]; missingCount: number; codes: (string | null)[]; articleCreationEnabled: boolean;
+      }>(
         'scans/' + review.scan.id + '/articles', token, {
           create, lines: review.draft.lines.map(({ name, pantheonCode, unit, vatPct }) => ({ name, pantheonCode, unit, vatPct })),
       });
       if (missing.length) setSearch('');
-      onChange({ ...review, missingArticles: missing, missingArticleCount: missingCount,
+      onChange({ ...review, articleCreationEnabled, missingArticles: missing, missingArticleCount: missingCount,
         pantheonArticleCodes: codes, editingOriginal: false, checked: advance && missing.length === 0 });
     } catch (failure) {
       if (failure instanceof ApiError && [401, 419].includes(failure.status)) onSessionExpired();
@@ -663,8 +665,10 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             onClick={() => askAboutScan(review)}><Bot size={17} aria-hidden="true" />Pitaj LaraAI</button>
           {currentStep === 3 && <button className="button primary" type="button" disabled={!review.draft.lines.length || draftLocked}
             onClick={() => void checkArticles(review, false)}>{checkingArticles ? 'Provjera artikala…' : 'Potvrdi provjeru'}</button>}
+          {currentStep === 4 && hasMissingArticles && !review.articleCreationEnabled &&
+            <p className="muted">Upis artikala je dostupan samo u Alkus testnoj bazi.</p>}
           {currentStep === 4 && <button className="button primary" type="button"
-            disabled={draftLocked || (hasMissingArticles && !review.expenseTransferEnabled)}
+            disabled={draftLocked || (hasMissingArticles && !review.articleCreationEnabled)}
             onClick={() => void checkArticles(review, true)}>{hasMissingArticles
               ? checkingArticles ? 'Upis artikala…' : 'Upiši artikle'
               : checkingArticles ? 'Provjera artikala…' : 'Sljedeći korak'}</button>}

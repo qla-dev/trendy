@@ -133,6 +133,7 @@ class InvoiceScanController extends Controller
         abort_unless(array_is_list($data['lines']), 422, 'Stavke fakture moraju biti poredane u listi.');
 
         $catalog = ($data['create'] ?? false) ? $articles->create($data['lines']) : $articles->check($data['lines']);
+        $catalog['articleCreationEnabled'] = $articles->canCreate();
 
         return response()->json($catalog)->header('Cache-Control', 'private, no-store');
     }

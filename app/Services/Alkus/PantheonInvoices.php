@@ -10,7 +10,7 @@ use Throwable;
 
 class PantheonInvoices
 {
-    private const STOCK_TEST_DATABASE = 'BA_ALKUSKRESEVO_TEST_CLONE';
+    public const TEST_DATABASE = 'BA_ALKUSKRESEVO_TEST_CLONE';
 
     private const WAREHOUSE_COLUMNS = [
         'stock.anQId as id', 'item.acIdent as code', 'item.acName as name',
@@ -86,7 +86,7 @@ class PantheonInvoices
 
     public function canAdjustWarehouseStock(): bool
     {
-        return $this->db()->getDatabaseName() === self::STOCK_TEST_DATABASE;
+        return $this->db()->getDatabaseName() === self::TEST_DATABASE;
     }
 
     public function warehouseHistory(WarehouseStockHistory $history, ?string $warehouse, string $search, string $source, int $page): array
@@ -103,7 +103,7 @@ class PantheonInvoices
     {
         abort_unless($this->canAdjustWarehouseStock(), 403, 'Korekcija je dostupna samo na testnoj bazi.');
         $db = $this->db();
-        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === self::STOCK_TEST_DATABASE, 403);
+        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === self::TEST_DATABASE, 403);
         $actor = (int) ($this->environment->load()['ALKUS_PANTHEON_TEST_USER_ID'] ?? 0);
         abort_unless($db->table('dbo.tPA_User')->where('anUserId', $actor)->where('acActive', 'T')->exists(),
             503, 'Pantheon korisnik za testiranje nije podešen.');

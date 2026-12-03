@@ -12,7 +12,6 @@ class PantheonInvoiceArticles
 
     public function __construct(
         private PantheonInvoices $pantheon,
-        private PantheonExpenseTransfer $transfer,
         private AlkusEnvironment $environment,
     ) {
     }
@@ -61,11 +60,16 @@ class PantheonInvoiceArticles
         ];
     }
 
+    public function canCreate(): bool
+    {
+        return $this->pantheon->db()->getDatabaseName() === PantheonInvoices::TEST_DATABASE;
+    }
+
     public function create(array $lines): array
     {
-        abort_unless($this->transfer->enabled(), 403, 'Upis artikala je dostupan samo u Alkus testnoj bazi.');
+        abort_unless($this->canCreate(), 403, 'Upis artikala je dostupan samo u Alkus testnoj bazi.');
         $db = $this->pantheon->db();
-        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === 'BA_ALKUSKRESEVO_TEST_CLONE', 403);
+        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === PantheonInvoices::TEST_DATABASE, 403);
         $actor = (int) ($this->environment->load()['ALKUS_PANTHEON_TEST_USER_ID'] ?? 0);
         abort_unless($db->table('dbo.tPA_User')->where('anUserId', $actor)->where('acActive', 'T')->exists(),
             503, 'Pantheon korisnik za testiranje nije podešen.');
