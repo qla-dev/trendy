@@ -221,6 +221,9 @@ return [
                 'Trendy Germany',
             ],
         ],
+        'kostwein' => [
+            'subject_aliases' => ['KOSTWEIN Proizvodnja Strojeva d.o.o', 'KOSTWEIN Proizvodnja Strojeva', 'KOSTWEIN'],
+        ],
     ],
     'prompt' => trim($promptBase . PHP_EOL . $grobPromptRules),
 ];

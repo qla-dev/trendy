@@ -26,6 +26,7 @@ class OrderAiDigitalPdfRulesParser
         return match ($profileKey) {
             'grob' => $this->parseGrob($scan, $preparedDocument, $startedAt),
             'trendy_de' => $this->parseTrendyDe($scan, $preparedDocument, $startedAt),
+            'kostwein' => $this->parseKostwein($scan, $preparedDocument, $startedAt),
             default => null,
         };
     }
@@ -138,6 +139,82 @@ class OrderAiDigitalPdfRulesParser
             'matched_item_count' => count($parsedItems),
             'line_total_sum' => $lineTotalSum,
         ]);
+    }
+
+    private function parseKostwein(OrderAiScan $scan, array $preparedDocument, float $startedAt): ?array
+    {
+        $text = $this->resolvePreparedSearchableText($preparedDocument);
+        $amount = $this->compactGermanAmountPattern();
+        $date = '\d{1,2}\.\d{1,2}\.\d{2,4}';
+
+        if (
+            preg_match('/^\h*(KOSTWEIN\h+Proizvodnja\h+Strojeva\h+d\.o\.o\b\.?)/imu', $text, $supplier) !== 1
+            || preg_match('/\bBestellung\h+Nr\.?\h*:\h*(\d+)\h+vom\h+(' . $date . ')/iu', $text, $order) !== 1
+            || preg_match('/\bWert\h*\[\h*EUR\h*\]/iu', $text) !== 1
+            || preg_match('/^\h*Summe\h*:\h*(' . $amount . ')/imu', $text, $total) !== 1
+        ) {
+            return null;
+        }
+
+        $lines = $this->flattenPreparedLines($preparedDocument);
+        $rowPattern = '/^(?<position>\d+)\h+(?<code>[A-Z\d][A-Z\d.\/-]*(?:\h+[A-Z\d][A-Z\d.\/-]*)*?)'
+            . '\h+[A-Z\d]{1,4}\h+(?<quantity>' . $amount . ')\h+(?<unit>[A-Z]{1,5})\h+(?<date>' . $date . ')'
+            . '\h+(?<price>' . $amount . ')\h+(?<discount>' . $this->germanAmountPattern(true) . ')\h*%'
+            . '\h+(?<total>' . $amount . ')$/iu';
+        $items = [];
+
+        foreach ($lines as $index => $line) {
+            if (preg_match($rowPattern, $line, $row) !== 1) {
+                continue;
+            }
+
+            // The description is followed by the separate customs-code column on some rows.
+            $description = '';
+            if (preg_match('/^Preis\/EH\h*=/iu', $lines[$index + 2] ?? '') === 1) {
+                $description = $lines[$index + 1];
+                $description = preg_replace('/\h+\d{8}$/u', '', $description) ?? $description;
+            }
+
+            $items[] = [
+                'line_number' => (int) $row['position'],
+                'product_code' => $this->normalizeScannedProductCode($row['code']),
+                'product_name' => $this->normalizeScannedProductName($description),
+                'quantity' => $this->parseGermanNumber($row['quantity']),
+                'unit' => $this->normalizeScannedUnit($row['unit']),
+                'delivery_deadline' => $this->expandKostweinDate($row['date']),
+                'unit_price' => $this->parseGermanNumber($row['price']),
+                'discount_percent' => $this->parseGermanNumber($row['discount']),
+                'line_total' => $this->parseGermanNumber($row['total']),
+                'vat_rate' => 0.0,
+                'vat_code' => (string) config('ai-order-scan.default_vat_code', 'P1'),
+            ];
+        }
+
+        $expectedTotal = $this->parseGermanNumber($total[1]);
+        $lineTotalSum = round(array_sum(array_column($items, 'line_total')), 4);
+
+        return $this->buildResult($scan, $preparedDocument, [
+            'order' => [
+                'customer_name' => $this->extractFieldValue($text, ['/^(Trendy\h+d\.o\.o\.?)(?=\h|$)/imu']),
+                'supplier_name' => $supplier[1],
+                'document_type' => (string) config('ai-order-scan.default_doc_type', '0110'),
+                'external_document_number' => $order[1],
+                'external_document_date' => $this->expandKostweinDate($order[2]),
+                'currency' => 'EUR',
+                'page_count' => (int) ($preparedDocument['source_page_count'] ?? 0),
+            ],
+            'items' => $items,
+            'summary' => ['subtotal' => $expectedTotal, 'vat_total' => 0.0, 'grand_total' => $expectedTotal],
+        ], 'kostwein_rules_v1', $startedAt, [
+            'matched_item_count' => count($items),
+            'expected_total' => $expectedTotal,
+            'line_total_sum' => $lineTotalSum,
+        ]);
+    }
+
+    private function expandKostweinDate(string $date): string
+    {
+        return preg_replace('/\.(\d{2})$/', '.20$1', $date) ?? $date;
     }
 
     private function parseTrendyDe(OrderAiScan $scan, array $preparedDocument, float $startedAt): ?array
@@ -2698,7 +2775,7 @@ class OrderAiDigitalPdfRulesParser
                     continue;
                 }
 
-                if (preg_match('/\bwert\b.*?(' . $this->germanAmountPattern() . ')/iu', $line, $matches) === 1) {
+                if (preg_match('/\bwert\b\h*:?\h*(?:EUR\h+)?(' . $this->germanAmountPattern() . ')/iu', $line, $matches) === 1) {
                     $currentItem['product_name_capture_complete'] = true;
                     $currentItem['line_total'] = $this->parseGermanNumber((string) ($matches[1] ?? ''));
                     $currentItem['line_total_found'] = $currentItem['line_total'] > 0;
@@ -2870,7 +2947,7 @@ class OrderAiDigitalPdfRulesParser
                 continue;
             }
 
-            if (preg_match('/\bwert\b.*?(' . $this->germanAmountPattern() . ')/iu', $line, $matches) === 1) {
+            if (preg_match('/\bwert\b\h*:?\h*(?:EUR\h+)?(' . $this->germanAmountPattern() . ')/iu', $line, $matches) === 1) {
                 $currentItem['product_name_capture_complete'] = true;
                 $currentItem['line_total'] = $this->parseGermanNumber((string) ($matches[1] ?? ''));
                 $currentItem['line_total_found'] = $currentItem['line_total'] > 0;

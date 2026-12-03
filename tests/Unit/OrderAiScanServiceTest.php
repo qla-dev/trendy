@@ -3186,6 +3186,81 @@ class OrderAiScanServiceTest extends TestCase
         $this->assertSame(127.8, data_get($result, 'normalized_payload.summary.subtotal'));
     }
 
+    public function test_grob_extraction_keeps_the_net_total_across_a_page_break_with_a_setup_charge(): void
+    {
+        Storage::fake('local');
+        config([
+            'ai-order-scan.storage_disk' => 'local',
+            'ai-order-scan.digital_pdf.rules_first' => true,
+            'ai-order-scan.digital_pdf.fallback_to_ai' => false,
+        ]);
+
+        $sourcePath = 'order-ai-scans/grob-continuation.pdf';
+        Storage::disk('local')->put($sourcePath, $this->buildSyntheticPdf([[
+            'GROB-WERKE GmbH & Co. KG',
+            'Bestell-Nr.: 4512000000',
+            '40 5218260 8,00 ST',
+            'Stift',
+            'Bruttopreis 3,87 EUR ST 1',
+            '30,96',
+        ], [
+            'Bestell-Nr.: 4512000000',
+            'Wert Ruesten/Termin abs. 11,19 EUR',
+            '11,19 Nettopreis 5,27 EUR ST 1',
+            '42,15 Lieferdatum: 17.12.2026',
+            'Nettowert: 42,15',
+        ]]));
+
+        $service = app(OrderAiScanService::class);
+        $scan = $service->createTransientScanForStoredFile($sourcePath, '4512000000.pdf', 'application/pdf');
+        $result = $service->executeExtraction($scan);
+        $finalized = $service->finalizeExtractionResult($scan, $result, null, false);
+
+        $this->assertSame('digital_pdf_rules', $result['provider']);
+        $this->assertSame(5.27, data_get($finalized, 'normalized_payload.items.0.unit_price'));
+        $this->assertSame(42.15, data_get($finalized, 'normalized_payload.items.0.line_total'));
+    }
+
+    public function test_kostwein_extraction_preserves_repeated_codes_on_separate_positions(): void
+    {
+        Storage::fake('local');
+        config([
+            'ai-order-scan.storage_disk' => 'local',
+            'ai-order-scan.digital_pdf.rules_first' => true,
+            'ai-order-scan.digital_pdf.fallback_to_ai' => false,
+        ]);
+
+        $sourcePath = 'order-ai-scans/kostwein.pdf';
+        Storage::disk('local')->put($sourcePath, $this->buildSyntheticPdf([[
+            'KOSTWEIN Proizvodnja Strojeva d.o.o',
+            'TRENDY D.O.O.',
+            'Bestellung Nr.: 1234567 vom 02.12.26',
+            'Pos Art.Nr./Bezeichnung Index Menge EH Lieferdatum Preis/EH Rabatt Wert[EUR]',
+            '5 RIT 0100-P-00000001 00 5,00 STK 13.01.27 7,88 0,0% 39,40',
+            'DIN EN 10278 100X8-80 84669360',
+            'Preis/EH = h X EUR',
+            'laut Zeichnung',
+            '10 RIT 0100-P-00000001 00 45,00 STK 03.02.27 7,88 0,0% 354,60',
+            'DIN EN 10278 100X8-80 84669360',
+            'Preis/EH = h X EUR',
+            'Summe: 394,00',
+        ]]));
+
+        $service = app(OrderAiScanService::class);
+        $scan = $service->createTransientScanForStoredFile($sourcePath, 'kostwein.pdf', 'application/pdf');
+        $result = $service->executeExtraction($scan);
+        $finalized = $service->finalizeExtractionResult($scan, $result, null, false);
+        $items = $finalized['normalized_payload']['items'];
+
+        $this->assertSame('kostwein', $result['document_profile']);
+        $this->assertSame('digital_pdf_rules', $result['provider']);
+        $this->assertSame([5, 10], array_column($items, 'line_number'));
+        $this->assertSame(['RIT 0100-P-00000001', 'RIT 0100-P-00000001'], array_column($items, 'product_code'));
+        $this->assertSame(['13.01.2027', '03.02.2027'], array_column($items, 'delivery_deadline'));
+        $this->assertSame('DIN EN 10278 100X8-80', $items[0]['product_name']);
+        $this->assertSame(394.0, data_get($finalized, 'normalized_payload.summary.subtotal'));
+    }
+
     public function test_digital_grob_parser_deduplicates_repeated_product_name_rows(): void
     {
         $parser = app(OrderAiDigitalPdfRulesParser::class);

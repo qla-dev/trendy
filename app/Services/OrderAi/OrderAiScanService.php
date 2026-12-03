@@ -975,7 +975,8 @@ class OrderAiScanService
 
         $profilePayload = $this->postProcessProfilePayload(
             $scan,
-            is_array($result['normalized_payload'] ?? null) ? $result['normalized_payload'] : []
+            is_array($result['normalized_payload'] ?? null) ? $result['normalized_payload'] : [],
+            data_get($result, 'raw_response.parser') === 'grob_rules_v1'
         );
 
         if ($resultDocumentProfile === 'trendy_de') {
@@ -2368,7 +2369,7 @@ class OrderAiScanService
             ? $this->normalizeDocumentProfileKey($profileKey)
             : $this->resolveDocumentProfileKey($scan);
 
-        return in_array($resolvedProfileKey, ['grob', 'trendy_de'], true);
+        return in_array($resolvedProfileKey, ['grob', 'trendy_de', 'kostwein'], true);
     }
 
     private function normalizePayload(array $payload): array
@@ -3542,7 +3543,7 @@ class OrderAiScanService
         return false;
     }
 
-    private function postProcessProfilePayload(OrderAiScan $scan, array $payload): array
+    private function postProcessProfilePayload(OrderAiScan $scan, array $payload, bool $keepGrobPrices = false): array
     {
         $profileKey = $this->resolveDocumentProfileKey($scan);
         $bytes = $this->readStoredFileBytes($scan);
@@ -3578,7 +3579,7 @@ class OrderAiScanService
             return $this->postProcessTrendyDePayload($payload, $context);
         }
 
-        return $this->postProcessGrobPayload($payload, $context);
+        return $this->postProcessGrobPayload($payload, $context, $keepGrobPrices);
     }
 
     private function prepareDocumentContext(OrderAiScan $scan, ?string $profileKey = null, ?string $bytes = null): array
@@ -4177,7 +4178,7 @@ class OrderAiScanService
         }, $items, array_keys($items)));
     }
 
-    private function postProcessGrobPayload(array $payload, array $context = []): array
+    private function postProcessGrobPayload(array $payload, array $context = [], bool $keepParsedPrices = false): array
     {
         $searchableText = trim((string) ($context['searchable_text'] ?? ''));
         $processedPages = is_array($context['processed_pages'] ?? null) ? $context['processed_pages'] : [];
@@ -4218,8 +4219,8 @@ class OrderAiScanService
         }
 
         if (is_array($payload['items'] ?? null)) {
-            if (!empty($parsedItems)) {
-                $payload['items'] = $this->mergeGrobParsedItemsIntoPayload($payload['items'], $parsedItems);
+            if ($parsedItems !== []) {
+                $payload['items'] = $this->mergeGrobParsedItemsIntoPayload($payload['items'], $parsedItems, $keepParsedPrices);
             }
 
             $payload['items'] = $this->sanitizeGrobPayloadItems($payload['items']);
@@ -4254,7 +4255,7 @@ class OrderAiScanService
         return $payload;
     }
 
-    private function mergeGrobParsedItemsIntoPayload(array $items, array $parsedItems): array
+    private function mergeGrobParsedItemsIntoPayload(array $items, array $parsedItems, bool $keepParsedPrices): array
     {
         $remaining = array_values($parsedItems);
         $payloadItemCount = count($items);
@@ -4303,8 +4304,10 @@ class OrderAiScanService
             unset($remaining[$matchIndex]);
             $mergedItem = $item;
 
-            $mergedItem['unit_price'] = (float) ($parsedItem['unit_price'] ?? 0);
-            $mergedItem['line_total'] = (float) ($parsedItem['line_total'] ?? 0);
+            if (!$keepParsedPrices) {
+                $mergedItem['unit_price'] = (float) ($parsedItem['unit_price'] ?? 0);
+                $mergedItem['line_total'] = (float) ($parsedItem['line_total'] ?? 0);
+            }
 
             if (trim((string) ($parsedItem['product_code'] ?? '')) !== '') {
                 $mergedItem['product_code'] = $this->normalizeScannedProductCode((string) $parsedItem['product_code']);

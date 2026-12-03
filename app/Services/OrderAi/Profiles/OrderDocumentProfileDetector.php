@@ -15,6 +15,13 @@ class OrderDocumentProfileDetector
 
     public function detectFromText(string $fileName, string $searchableText): string
     {
+        if (
+            preg_match('/^\h*KOSTWEIN\h+Proizvodnja\h+Strojeva\b/imu', $searchableText) === 1
+            && preg_match('/\bBestellung\h+Nr\.?\h*:\h*\d+/iu', $searchableText) === 1
+        ) {
+            return 'kostwein';
+        }
+
         $scores = [
             'trendy_de' => $this->scoreTrendyDe($fileName, $searchableText),
             'grob' => $this->scoreGrob($fileName, $searchableText),
