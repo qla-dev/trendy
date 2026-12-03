@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
@@ -22,6 +23,11 @@ class AlkusInvoiceScan extends Model
         'draft' => 'array', 'page_count' => 'integer', 'estimated_tokens' => 'integer',
         'billed_tokens' => 'integer', 'token_price_cents' => 'integer',
     ];
+
+    public function scopeVisibleTo(Builder $query, User $user): Builder
+    {
+        return $query->when(!$user->canManageAlkusUsers(), fn (Builder $scans) => $scans->where('user_id', $user->id));
+    }
 
     public function state(): string
     {

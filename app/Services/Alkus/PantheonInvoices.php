@@ -3,6 +3,7 @@
 namespace App\Services\Alkus;
 
 use Illuminate\Database\Connection;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use RuntimeException;
@@ -33,12 +34,12 @@ class PantheonInvoices
 
     public function page(array $filters)
     {
-        return $this->filteredList($filters)->simplePaginate(25);
+        return $this->withScanMarker($this->filteredList($filters))->simplePaginate(25);
     }
 
     public function export(array $filters)
     {
-        return $this->filteredList($filters)->limit(10001)->get();
+        return $this->withScanMarker($this->filteredList($filters))->limit(10001)->get();
     }
 
     public function options(): array
@@ -371,14 +372,19 @@ class PantheonInvoices
 
     public function document(string $key, ?int $lineLimit = null): ?array
     {
-        $invoice = $this->headers()->where(str_contains($key, '-') ? 'acKeyView' : 'acKey', $key)->first();
+        $query = $this->headers()->where(str_contains($key, '-') ? 'acKeyView' : 'acKey', $key);
+        if ($lineLimit === null) {
+            $this->withScanMarker($query)->addSelect('anCurrValue');
+        }
+        $invoice = $query->first();
         if ($invoice === null) {
             return null;
         }
 
         $columns = ['anQId', 'anNo', 'acIdent', 'acName', 'anQty', 'acUM', 'anPrice', 'anRebate', 'acVATCode', 'anVAT'];
         if ($lineLimit === null) {
-            array_push($columns, 'anPVOCVATBase', 'anPVOCForPay', 'anVATIn');
+            array_push($columns, 'acNote', 'anQtyConverted', 'acUMConverted', 'acVATCodeTR', 'anVATIn', 'anPVOCValue',
+                'anPVOCDiscount', 'anPVOCVATBase', 'anPVOCIncVAT', 'anPVOCForPay');
         }
         $lines = $this->db()->table('dbo.tHE_MoveItem')->where('anMoveQId', $invoice->anQId)
             ->orderBy('anNo')->when($lineLimit, fn ($query) => $query->limit($lineLimit + 1))
@@ -397,6 +403,12 @@ class PantheonInvoices
             ->get(['item.anQId', 'link.acLnkKey', 'link.anLnkNo', 'link.anQty'])->groupBy('anQId');
 
         return ['invoice' => $invoice, 'lines' => $lines, 'links' => (object) $links->all()];
+    }
+
+    private function withScanMarker(Builder $query): Builder
+    {
+        return $query->selectRaw('CASE WHEN LTRIM(acInternalNote) LIKE ? THEN acInternalNote END AS scanMarker',
+            [PantheonExpenseTransfer::SCAN_NOTE_PREFIX.'%']);
     }
 
     private function headers()

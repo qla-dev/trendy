@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowUp, ArrowUpDown, ReceiptText, SlidersHorizontal } from 'lucide-react';
-import { api, ApiError, invoiceNumber, type InvoiceDetail, type InvoicePage } from './api';
+import { ArrowDown, ArrowUp, ArrowUpDown, FileScan, ReceiptText, SlidersHorizontal } from 'lucide-react';
+import { api, ApiError, invoiceNumber, type InvoiceDetail, type InvoiceDocumentLine, type InvoicePage } from './api';
 import { formatDate, formatNumber, invoiceStatusLabel } from './format';
 import './order-dashboard.css';
 
@@ -10,7 +10,7 @@ import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records
 import { fetchExport } from './tableExport';
 import { collectRows, InfiniteTail, useInfinitePages } from './InfiniteList';
 import { useDisplayedContent } from './contentTransition';
-import { checkPayable, InvoiceCheck } from './InvoiceChecks';
+import { checkGross, checkInvoice, checkLine, invoiceCheckLabel, InvoiceCheck, InvoiceTotalChecks, parseInvoiceAmount } from './InvoiceChecks';
 
 function useInvoiceData<T>(path: string) {
   const [result, setResult] = useState<{ path: string; data?: T; error?: Error }>();
@@ -80,6 +80,7 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
         onClick={() => apply({ sort: key, dir: key === activeSort && activeDir === 'desc' ? 'asc' : 'desc' })}>{label}<Icon size={13} /></button>,
     };
   });
+  const listHeadings = [...headings.slice(0, 5), 'Porijeklo', ...headings.slice(5)];
 
   return (
     <section className="workspace-page">
@@ -94,7 +95,7 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
         <InvoiceFilters params={params} data={data} loading={result.initialLoading}
           apply={apply} reset={() => setParams(new URLSearchParams())} onSessionExpired={onSessionExpired} />
       </div>}
-              <RecordTable title="Ulazne fakture" headings={headings} className="invoice-table" loading={result.initialLoading}
+              <RecordTable title="Ulazne fakture" headings={listHeadings} className="invoice-table" loading={result.initialLoading}
                 empty={invoices.length ? undefined : result.error ? <ErrorNotice error={result.error} onSessionExpired={onSessionExpired} />
                   : 'Nema dokumenata za odabrane kriterije.'}>
                 {invoices.map((invoice) => {
@@ -106,6 +107,7 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
                       <td>{display(invoice.acIssuer)}</td>
                       <td>{display(invoice.acDoc1)}</td>
                       <td><span className="status">{data?.types[invoice.acDocType.trim()]}</span></td>
+                      <td>{invoice.origin ?? 'Pantheon'}</td>
                       <td><span className={invoice.acVerifyStatus?.trim() === 'P' ? 'status success' : 'status'}>
                         {invoiceStatusLabel(invoice.acVerifyStatus)}
                       </span></td>
@@ -121,6 +123,37 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
   );
 }
 
+const detailColumns = [
+  ['anNo', 'R.br.', 'quantity'], ['acIdent', 'Šifra', 'text'], ['acName', 'Naziv artikla', 'text'], ['acNote', 'Opis stavke', 'text'],
+  ['anQty', 'Količina', 'quantity'], ['acUM', 'JM', 'text'], ['anQtyConverted', 'Preračunata količina', 'quantity'],
+  ['acUMConverted', 'Preračunata JM', 'text'], ['anPrice', 'Jed. cijena', 'money'], ['anRebate', 'Rabat %', 'percent'],
+  ['anPVOCDiscount', 'Iznos rabata', 'money'], ['anPVOCValue', 'Iznos prije rabata', 'money'],
+  ['anVATIn', 'PDV %', 'percent'], ['acVATCodeTR', 'PDV šifra', 'text'], ['anPVOCVATBase', 'Iznos bez PDV-a', 'money'],
+  ['anPVOCIncVAT', 'Iznos PDV-a', 'money'], ['anPVOCForPay', 'Iznos s PDV-om', 'money'],
+] as const;
+
+function lineValue(line: InvoiceDocumentLine, [field, , kind]: (typeof detailColumns)[number]) {
+  const value = field === 'anVATIn' ? line.anVATIn ?? line.anVAT
+    : field === 'acVATCodeTR' ? line.acVATCodeTR?.trim() || line.acVATCode : line[field];
+  return kind === 'text' ? String(value ?? '').trim() || null : parseInvoiceAmount(value);
+}
+
+function formatLineValue(value: number | string | null, kind: (typeof detailColumns)[number][2], currency: string) {
+  if (value === null) return '—';
+  if (typeof value === 'string') return value;
+  if (kind === 'money') return [formatNumber(value, 2, 6), currency].filter(Boolean).join(' ');
+  if (kind === 'percent') return `${formatNumber(value, 0, 4)}%`;
+  return formatNumber(value, 0, 6);
+}
+
+function pantheonLineAmounts(line: InvoiceDocumentLine) {
+  return {
+    quantity: parseInvoiceAmount(line.anQty), unitPrice: parseInvoiceAmount(line.anPrice),
+    discountPct: parseInvoiceAmount(line.anRebate), vatPct: parseInvoiceAmount(line.anVATIn ?? line.anVAT),
+    lineNet: parseInvoiceAmount(line.anPVOCVATBase), lineGross: parseInvoiceAmount(line.anPVOCForPay),
+  };
+}
+
 export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => void }) {
   const { key } = useParams();
   const { state } = useLocation();
@@ -128,17 +161,21 @@ export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => 
   const document = result?.data?.document;
   const invoice = document?.invoice;
   const [search, setSearch] = useState('');
-  const lines = document?.lines.filter((line) => [line.acIdent, line.acName, line.acVATCode, line.anNo]
-    .some((value) => String(value ?? '').toLocaleLowerCase().includes(search.toLocaleLowerCase()))) ?? [];
-  const headings = ['R.br.', 'Šifra', 'Naziv', 'Količina', 'JM', 'Jed. cijena', 'Rabat %', 'PDV %', 'PDV šifra'];
-  const currency = invoice ? display(invoice.acCurrency) : '';
-  const verification = invoice && document && checkPayable(invoice.anForPay, document.lines.map((line) => line.anPVOCForPay));
+  const lines = document?.lines.filter((line) => detailColumns.some((column) =>
+    String(lineValue(line, column) ?? '').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))) ?? [];
+  const headings = detailColumns.map(([, label]): string => label).concat(['Provjera bez PDV-a', 'Provjera s PDV-om', 'Veza s narudžbom']);
+  const currency = invoice?.acCurrency?.trim() ?? '';
+  const verification = invoice && document && checkInvoice(document.lines.map(pantheonLineAmounts),
+    parseInvoiceAmount(invoice.anCurrValue), parseInvoiceAmount(invoice.anVATIn), parseInvoiceAmount(invoice.anForPay));
+  const orderLinks = (line: InvoiceDocumentLine) => (document?.links[line.anQId] ?? []).map((link) =>
+    `${link.acLnkKey.trim()} / ${link.anLnkNo} · ${formatNumber(link.anQty, 0, 6)}`);
   const summary = [
     ['Dobavljač', invoice && display(invoice.acIssuer)],
     ['Referenca', invoice && display(invoice.acDoc1)],
     ['Datum dokumenta', invoice && formatDate(invoice.adDate)],
-    ['Ulazni PDV', invoice && `${formatNumber(invoice.anVATIn)} ${currency}`],
-    ['Za plaćanje', invoice && `${formatNumber(invoice.anForPay)} ${currency}`],
+    ['Osnovica', invoice && formatLineValue(parseInvoiceAmount(invoice.anCurrValue), 'money', currency)],
+    ['Ulazni PDV', invoice && formatLineValue(parseInvoiceAmount(invoice.anVATIn), 'money', currency)],
+    ['Za plaćanje', invoice && formatLineValue(parseInvoiceAmount(invoice.anForPay), 'money', currency)],
   ];
   return (
     <section className="workspace-page">
@@ -147,10 +184,16 @@ export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => 
         <Link className="button secondary" to={'/fakture' + (state?.listSearch ?? '')}>
           <ReceiptText size={17} aria-hidden="true" />Ulazne fakture
         </Link>
+        {document?.scanId != null && <Link className="button secondary" to={`/obrada?scan=${document.scanId}`} target="_blank" rel="noopener">
+          <FileScan size={17} aria-hidden="true" />Orderflow sken
+        </Link>}
         <ExportButton disabled={!lines.length} title="Stavke dokumenta" filename={`alkus-${key}-stavke`}
           getData={() => ({ columns: headings,
-            rows: lines.map((line) => [Number(line.anNo), line.acIdent, line.acName, Number(line.anQty), line.acUM,
-              Number(line.anPrice), Number(line.anRebate), Number(line.anVAT), line.acVATCode]),
+            rows: lines.map((line) => {
+              const amounts = pantheonLineAmounts(line);
+              return [...detailColumns.map((column) => lineValue(line, column)), invoiceCheckLabel(checkLine(amounts).state),
+                invoiceCheckLabel(checkGross(amounts).state), orderLinks(line).join('\n') || null];
+            }),
           })} />
       </ScreenHeader>
         {(!result || invoice) && (
@@ -160,31 +203,24 @@ export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => 
               </div>)}
             </dl>
         )}
-        {(!result || verification) && <section className="panel invoice-detail-verification" aria-label="Provjera iznosa" aria-busy={!result}>
-          {verification ? <InvoiceCheck heading="Provjera" check={verification} recordedLabel="Za plaćanje" calculation="Zbir stavki" />
-            : <>
-              <h3>Provjera</h3>
-              <div className="invoice-detail-check-skeleton" aria-hidden="true">
-                <span className="skeleton-cell" /><span className="skeleton-cell" />
-              </div>
-            </>}
-        </section>}
-              <RecordTable title="Stavke dokumenta" headings={['R.br.', 'Artikal', 'Količina', 'Jed. cijena', 'Rabat', 'PDV', 'Veza s narudžbom']} className="invoice-table" loading={!result}
+        <InvoiceTotalChecks totals={verification} loading={!result} recordedLabel="Pantheon" />
+              <RecordTable title="Stavke dokumenta" headings={headings} className="invoice-table" loading={!result}
                 empty={result?.error ? <ErrorNotice error={result.error} onSessionExpired={onSessionExpired} />
                   : !lines.length ? search ? 'Nema stavki koje odgovaraju pretrazi.' : 'Dokument nema stavki.' : undefined}>
                 {lines.map((line) => {
-                  const orderLinks = document?.links[line.anQId];
+                  const links = orderLinks(line);
+                  const amounts = pantheonLineAmounts(line);
                   return (
                     <tr key={line.anQId}>
-                      <td>{line.anNo}</td>
-                      <th scope="row">{display(line.acIdent)}<small>{display(line.acName)}</small></th>
-                      <td className="number">{line.anQty == null ? '—' : formatNumber(line.anQty, 0, 6)} {line.acUM?.trim()}</td>
-                      <td className="number">{line.anPrice == null ? '—' : formatNumber(line.anPrice, 2, 4)} {currency}</td>
-                      <td className="number">{line.anRebate == null ? '—' : formatNumber(line.anRebate, 0, 2)}%</td>
-                      <td className="number">{line.anVAT == null ? '—' : formatNumber(line.anVAT, 0, 2)}% <small>{display(line.acVATCode)}</small></td>
-                      <td>{orderLinks?.length ? orderLinks.map((link, index) => (
-                        <div key={index}>{link.acLnkKey.trim()} / {link.anLnkNo} · {formatNumber(link.anQty, 0, 6)}</div>
-                      )) : '—'}</td>
+                      {detailColumns.map((column) => {
+                        const [field, , kind] = column;
+                        const value = formatLineValue(lineValue(line, column), kind, currency);
+                        return field === 'acIdent' ? <th key={field} scope="row">{value}</th>
+                          : <td key={field} className={field === 'acNote' ? 'invoice-line-note' : kind === 'text' ? undefined : 'number'}>{value}</td>;
+                      })}
+                      <td><InvoiceCheck check={checkLine(amounts)} calculation="Proračun" recordedLabel="Pantheon" /></td>
+                      <td><InvoiceCheck check={checkGross(amounts)} calculation="Proračun" recordedLabel="Pantheon" /></td>
+                      <td>{links.length ? links.map((link, index) => <div key={index}>{link}</div>) : '—'}</td>
                     </tr>
                   );
                 })}

@@ -296,6 +296,6 @@ class InvoiceScanController extends Controller
     {
         $user = Auth::guard('alkus')->user();
 
-        return AlkusInvoiceScan::query()->when(!$user->canManageAlkusUsers(), fn (Builder $query) => $query->where('user_id', $user->id));
+        return AlkusInvoiceScan::query()->visibleTo($user);
     }
 }

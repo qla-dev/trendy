@@ -12,15 +12,8 @@ export function compareInvoiceAmounts(scanned: Amount, calculated: Amount) {
   return { scanned, calculated, difference, state: difference === null ? 'missing' : Math.abs(difference) <= 1 ? 'match' : 'mismatch' } as const;
 }
 
-export function checkPayable(total: string | number | null | undefined, rows: (string | number | null | undefined)[]) {
-  const toAmount = (value: string | number | null | undefined) =>
-    value == null || (typeof value === 'string' && value.trim() === '') || !Number.isFinite(Number(value))
-      ? null : Number(value);
-  const amounts = rows.map(toAmount);
-  const sum = amounts.length && amounts.every((value) => value !== null)
-    ? amounts.reduce((total, value) => total + value, 0) : null;
-  return compareInvoiceAmounts(toAmount(total), sum);
-}
+export const parseInvoiceAmount = (value: string | number | null | undefined) =>
+  value == null || (typeof value === 'string' && value.trim() === '') || !Number.isFinite(Number(value)) ? null : Number(value);
 
 export function checkLine(line: AmountLine) {
   const { quantity, unitPrice, discountPct, lineNet } = line;
@@ -72,5 +65,23 @@ export function InvoiceCheck({ check, calculation, derived = false, recordedLabe
     {heading ? <div className={`invoice-check-amounts${splitAmounts ? ' split-amounts' : ''}`}>
       <small>{recorded}</small><small>{calculated}</small>
     </div> : <small>{recorded} · {calculated}</small>}
+  </div>;
+}
+
+export function InvoiceTotalChecks({ totals, loading = false, recordedLabel }: {
+  totals?: ReturnType<typeof checkInvoice>; loading?: boolean; recordedLabel?: string;
+}) {
+  if (!loading && !totals) return null;
+
+  return <div className="invoice-check-totals" aria-label="Provjera iznosa" aria-busy={loading || undefined}>
+    {loading ? ['Zbir stavki i osnovica', 'Ukupno za plaćanje'].map((title) =>
+      <section className="panel invoice-check-placeholder" key={title}>
+        <h3>{title}</h3><span className="skeleton-cell" aria-hidden="true" /><span className="skeleton-cell" aria-hidden="true" />
+      </section>) : totals && <>
+      <section className="panel"><InvoiceCheck heading="Zbir stavki i osnovica" check={totals.net} calculation="Zbir stavki"
+        recordedLabel={recordedLabel} splitAmounts /></section>
+      <section className="panel"><InvoiceCheck heading="Ukupno za plaćanje" check={totals.total} calculation="Osnovica + PDV"
+        recordedLabel={recordedLabel} splitAmounts /></section>
+    </>}
   </div>;
 }

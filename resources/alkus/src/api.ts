@@ -3,19 +3,27 @@ type Amount = string | number;
 export type Invoice = {
   acKey: string; acKeyView?: string | null; acDocType: string; acDoc1: string | null; acIssuer: string | null;
   adDate: string | null; acCurrency: string | null; anForPay: Amount; anVATIn: Amount; acVerifyStatus?: string | null;
+  origin?: 'Orderflow.ai' | 'Pantheon';
 };
 export const invoiceNumber = (invoice: Invoice) => invoice.acKeyView?.trim() || invoice.acKey.trim();
-type Line = {
+export type InvoiceDocumentLine = {
   anQId: Amount; anNo: Amount | null; acIdent: string | null; acName: string | null;
   anQty: Amount | null; acUM: string | null; anPrice: Amount | null; anRebate: Amount | null;
   acVATCode: string | null; anVAT: Amount | null; anVATIn?: Amount | null;
-  anPVOCVATBase?: Amount | null; anPVOCForPay?: Amount | null;
+  anPVOCVATBase?: Amount | null; anPVOCForPay?: Amount | null; acNote?: string | null;
+  anQtyConverted?: Amount | null; acUMConverted?: string | null; acVATCodeTR?: string | null;
+  anPVOCValue?: Amount | null; anPVOCDiscount?: Amount | null; anPVOCIncVAT?: Amount | null;
 };
 type OrderLink = { acLnkKey: string; anLnkNo: Amount; anQty: Amount };
 export type InvoicePage = { types: Record<string, string>; options: { currencies: string[]; statuses: string[] }; invoices: Invoice[]; page: number; hasMore: boolean };
 export type InvoiceDetail = {
   types: Record<string, string>;
-  document: { invoice: Invoice; lines: Line[]; links: Record<string, OrderLink[]> };
+  document: {
+    invoice: Invoice & { anCurrValue?: Amount | null };
+    lines: InvoiceDocumentLine[];
+    links: Record<string, OrderLink[]>;
+    scanId?: number | null;
+  };
 };
 
 export class ApiError extends Error {

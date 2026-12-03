@@ -12,6 +12,7 @@ use RuntimeException;
 
 class PantheonExpenseTransfer
 {
+    public const SCAN_NOTE_PREFIX = 'ALKUS-SCAN:';
     private const DATABASE = 'BA_ALKUSKRESEVO_TEST_CLONE';
     private const TYPE = '1200';
     private const ITEM = 'TRO00001';
@@ -77,7 +78,7 @@ class PantheonExpenseTransfer
                 $this->invalid('Unesite tačan naziv aktivnog Pantheon dobavljača.');
             }
 
-            $reference = $draft['reference'];
+            $reference = trim($draft['reference']);
             if ($db->table('dbo.tHE_Move')->whereIn('acDocType', array_keys(PantheonInvoices::TYPES))
                 ->where('acIssuer', $supplier)->where('acDoc1', $reference)->exists()) {
                 $this->invalid('Faktura s ovim brojem već postoji za tog dobavljača u Pantheonu.');
@@ -102,7 +103,7 @@ class PantheonExpenseTransfer
 
             $key = $this->createHeader($db, $supplier, $receiver, $reference, $draft['date'], $actor);
             $header = $db->table('dbo.tHE_Move')->where('acKey', $key);
-            $move = $header->first(['anQId', 'acCurrency', 'anFXRate', 'acVerifyStatus']);
+            $move = (clone $header)->first(['anQId', 'acCurrency', 'anFXRate', 'acVerifyStatus']);
             if (!$move || trim($move->acCurrency) !== 'KM' || (float) $move->anFXRate !== 1.0
                 || trim($move->acVerifyStatus) !== 'N') {
                 throw new RuntimeException('Pantheon nije kreirao nepotvrđeni dokument u KM.');
@@ -116,10 +117,14 @@ class PantheonExpenseTransfer
 
             $header->update([
                 'acInternalNote' => $this->marker($requestId),
+                'acDoc1' => $reference,
                 'anValue' => $totals['net'], 'anCurrValue' => $totals['net'],
                 'anDiscount' => $discount, 'anRebate' => $discount,
                 'anVATIn' => $totals['vat'], 'anForPay' => $totals['gross'],
             ]);
+            if (trim((string) $header->value('acDoc1')) !== $reference) {
+                throw new RuntimeException('Pantheon nije sačuvao broj fakture u referenci.');
+            }
 
             return $this->findTransfer($db, $requestId) ?? throw new RuntimeException('Pantheon nije potvrdio prijenos.');
         });
@@ -145,7 +150,7 @@ class PantheonExpenseTransfer
 
     private function marker(string $requestId): string
     {
-        return 'ALKUS-SCAN:'.$requestId;
+        return self::SCAN_NOTE_PREFIX.$requestId;
     }
 
     private function prepareLines(array $draft): array

@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError, postApi, uploadApi } from './api';
 import type { ChatMessage } from './Chat';
 import { enterContent, exitContent, prefersReducedMotion } from './contentTransition';
-import { canCalculateAmounts, checkGross, checkInvoice, checkLine, invoiceCheckLabel, InvoiceCheck } from './InvoiceChecks';
+import { canCalculateAmounts, checkGross, checkInvoice, checkLine, invoiceCheckLabel, InvoiceCheck, InvoiceTotalChecks } from './InvoiceChecks';
 import { InvoiceOriginalPanel } from './InvoiceOriginalPanel';
 import { InvoiceArticlePicker } from './InvoiceArticlePicker';
 import { ScanChatSidebar } from './ScanChatSidebar';
@@ -557,16 +557,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             )}
       </section>}
       {(review || loadingReview) && <>
-        {loadingReview && <div className="invoice-check-totals" aria-hidden="true">
-          {['Zbir stavki i osnovica', 'Ukupno za plaćanje'].map((title) =>
-            <section className="panel invoice-check-placeholder" key={title}>
-              <h3>{title}</h3><span className="skeleton-cell" /><span className="skeleton-cell" />
-            </section>)}
-        </div>}
-        {totals && <div className="invoice-check-totals">
-          <section className="panel"><InvoiceCheck heading="Zbir stavki i osnovica" check={totals.net} calculation="Zbir stavki" splitAmounts /></section>
-          <section className="panel"><InvoiceCheck heading="Ukupno za plaćanje" check={totals.total} calculation="Osnovica + PDV" splitAmounts /></section>
-        </div>}
+        <InvoiceTotalChecks totals={totals} loading={loadingReview} />
         {calculationError && <p className="notice" role="alert">{calculationError}</p>}
         <RecordTable title="Stavke AI nacrta" headings={headings} className="extract-table" loading={loadingReview}
           empty={!lines.length ? search ? 'Nema stavki koje odgovaraju pretrazi.' : 'Nacrt nema stavki.' : undefined}>

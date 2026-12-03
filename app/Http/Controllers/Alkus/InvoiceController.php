@@ -3,16 +3,20 @@
 namespace App\Http\Controllers\Alkus;
 
 use App\Http\Controllers\Controller;
+use App\Models\AlkusInvoiceScan;
 use App\Services\Alkus\CsvExport;
 use App\Services\Alkus\InvoicePromptCatalog;
+use App\Services\Alkus\PantheonExpenseTransfer;
 use App\Services\Alkus\PantheonInvoices;
 use App\Services\Alkus\SupplierOptimizationRequests;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Dotenv\Exception\ExceptionInterface as DotenvException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\LazyCollection;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class InvoiceController extends Controller
@@ -21,6 +25,7 @@ class InvoiceController extends Controller
     {
         $filters = $this->filters($request);
         [$invoices, $options] = $this->read(fn () => [$pantheon->page($filters), $pantheon->options()]);
+        $this->setInvoiceOrigins($invoices->items());
 
         return response()->json([
             'types' => PantheonInvoices::TYPES,
@@ -36,9 +41,10 @@ class InvoiceController extends Controller
         $filters = $this->filters($request);
         $rows = $this->read(fn () => $pantheon->export($filters));
         abort_if($rows->count() > 10000, 422, 'Izvoz je ograničen na 10.000 faktura. Suzi filtere pa pokušaj ponovo.');
+        $this->setInvoiceOrigins($rows);
         $columns = [
             'acKey' => 'Pantheon ključ', 'adDate' => 'Datum dokumenta', 'acIssuer' => 'Dobavljač', 'acDoc1' => 'Referenca',
-            'acDocType' => 'Tip dokumenta', 'acCurrency' => 'Valuta', 'anVATIn' => 'Ulazni PDV', 'anForPay' => 'Za plaćanje',
+            'acDocType' => 'Tip dokumenta', 'origin' => 'Porijeklo', 'acCurrency' => 'Valuta', 'anVATIn' => 'Ulazni PDV', 'anForPay' => 'Za plaćanje',
             'acVerifyStatus' => 'Status provjere', 'acReceiver' => 'Primalac / skladište', 'adDateDoc1' => 'Datum fakture',
             'adDateInv' => 'Datum knjiženja', 'adDateVAT' => 'Datum PDV-a', 'adDateDue' => 'Datum dospijeća',
         ];
@@ -160,11 +166,53 @@ class InvoiceController extends Controller
     {
         $document = $this->read(fn () => $pantheon->document($key));
         abort_if($document === null, 404);
+        $requestId = $this->scanRequestId($document['invoice']);
+        $user = Auth::guard('alkus')->user();
+        if ($user && $requestId !== null) {
+            $document['scanId'] = $this->linkedScans()->visibleTo($user)->where('request_id', $requestId)->value('id');
+        }
 
         return response()->json([
             'types' => PantheonInvoices::TYPES,
             'document' => $document,
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function setInvoiceOrigins(iterable $rows): void
+    {
+        $requestIds = [];
+        foreach ($rows as $invoice) {
+            $invoice->origin = 'Pantheon';
+            $id = $this->scanRequestId($invoice);
+            if ($id !== null) {
+                $requestIds[$id][] = $invoice;
+            }
+        }
+
+        if ($requestIds === []) {
+            return;
+        }
+
+        foreach ($this->linkedScans()->whereIn('request_id', array_keys($requestIds))->pluck('request_id') as $id) {
+            foreach ($requestIds[strtolower($id)] ?? [] as $invoice) {
+                $invoice->origin = 'Orderflow.ai';
+            }
+        }
+    }
+
+    private function linkedScans(): Builder
+    {
+        return AlkusInvoiceScan::query()->where('status', 'completed')->whereNull('calculation_source_id')->whereNotNull('draft');
+    }
+
+    private function scanRequestId(object $invoice): ?string
+    {
+        $note = trim((string) ($invoice->scanMarker ?? ''));
+        unset($invoice->scanMarker);
+        $prefix = PantheonExpenseTransfer::SCAN_NOTE_PREFIX;
+        $id = str_starts_with($note, $prefix) ? substr($note, strlen($prefix)) : '';
+
+        return Str::isUuid($id) ? strtolower($id) : null;
     }
 
     private function read(callable $query): mixed
