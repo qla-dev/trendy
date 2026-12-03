@@ -7,6 +7,7 @@ use App\Models\AlkusInvoiceScan;
 use App\Services\Alkus\CsvExport;
 use App\Services\Alkus\InvoiceAmountCalculation;
 use App\Services\Alkus\InvoiceScanHistory;
+use App\Services\Alkus\UsageCharges;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -17,7 +18,6 @@ use Illuminate\Support\Str;
 
 class InvoiceScanController extends Controller
 {
-    private const SCAN_DATE = "CASE WHEN status = 'completed' THEN updated_at ELSE created_at END";
     private const COLUMNS = [
         'id', 'source_name', 'source_mime', 'source_path', 'status', 'created_at', 'updated_at', 'page_count',
         'estimated_tokens', 'billed_tokens', 'token_price_cents', 'error', 'calculation_source_id',
@@ -50,6 +50,20 @@ class InvoiceScanController extends Controller
         ])->header('Cache-Control', 'private, no-store');
     }
 
+    public function costs(UsageCharges $charges)
+    {
+        $current = Carbon::now('Europe/Sarajevo')->startOfMonth();
+        $rows = $charges->grouped(Auth::guard('alkus')->user(), $current->copy()->addMonth());
+
+        return response()->json([
+            'currentMonth' => $current->format('Y-m'),
+            'rows' => $rows->map(fn ($row) => [
+                'month' => $row->month, 'category' => $row->category,
+                'tokens' => (int) $row->tokens, 'costCents' => (int) $row->cost_cents,
+            ]),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
     public function recent()
     {
         $scans = $this->invoiceEntries()->whereNull('calculation_source_id')->latest('id')->limit(8)->get(self::COLUMNS);
@@ -64,8 +78,8 @@ class InvoiceScanController extends Controller
         $scans = $query->latest('id')->limit(10001)->get(self::COLUMNS);
         abort_if($scans->count() > 10000, 422, 'Izvoz je ograničen na 10.000 zapisa. Suzi pretragu.');
 
-        return $csv->download('alkus-ai-usage.csv',
-            ['Aktivnost / datoteka', 'Datum', 'Status', 'Stranice', 'Tokeni', 'Trošak (KM)'],
+        return $csv->respond($request, 'alkus-ai-usage.csv',
+            ['Aktivnost / datoteka', 'Datum', 'Status', 'Stranice', 'Tokeni'],
             $scans->map(function (AlkusInvoiceScan $scan) {
                 $summary = $scan->summary();
                 $isCalculation = $summary['calculationSourceId'] !== null;
@@ -79,7 +93,6 @@ class InvoiceScanController extends Controller
                     $scan->source_name, $scan->historyAt()->format('d.m.Y H:i'),
                     $label, $isCalculation || $summary['isChatReply'] ? null : $summary['pageCount'],
                     $summary['billedTokens'],
-                    number_format($summary['costCents'] / 100, 2, ',', ''),
                 ];
             }));
     }
@@ -169,7 +182,7 @@ class InvoiceScanController extends Controller
 
     private function inMonth(Builder $query, Carbon $month): Builder
     {
-        return $query->whereRaw('('.self::SCAN_DATE.') >= ? AND ('.self::SCAN_DATE.') < ?', [
+        return $query->whereRaw('('.UsageCharges::DATE.') >= ? AND ('.UsageCharges::DATE.') < ?', [
             $month->toDateTimeString(), $month->copy()->addMonth()->toDateTimeString(),
         ]);
     }

@@ -8,8 +8,13 @@
   $hasMultiplePrintPages = count($printItemPages) > 1;
   $hasLongPrintTable = count($items) > 10;
   $hasExpandedPrintNotes = strlen($notes) > 260 || $noteLineCount > 4;
-  $qlaLogoUrl = 'https://deklarant.ai/build/images/logo-qla.png';
-  $formatMoney = static function ($amount) use ($currency): string {
+  $qlaLogoUrl = $qlaLogoUrl ?? 'https://deklarant.ai/build/images/logo-qla.png';
+  $localizedMoney = $localizedMoney ?? false;
+  $currencyLabel = $localizedMoney ? 'KM' : $currency;
+  $formatMoney = static function ($amount) use ($currency, $localizedMoney): string {
+      if ($localizedMoney) {
+          return number_format((float) $amount, 2, ',', '.') . ' KM';
+      }
       return $currency . ' ' . number_format((float) $amount, 2, '.', ',');
   };
   $formatQuantity = static function ($amount): string {
@@ -991,8 +996,8 @@
                     <th class="item-date-time">Datum i vrijeme</th>
                     <th class="item-description-heading">Stavke</th>
                     <th class="item-center">Koli&#269;ina</th>
-                    <th class="item-right">Jed. cijena ({{ $currency }})</th>
-                    <th class="item-total">Total ({{ $currency }})</th>
+                    <th class="item-right">Jed. cijena ({{ $currencyLabel }})</th>
+                    <th class="item-total">Total ({{ $currencyLabel }})</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1032,8 +1037,8 @@
                         <th class="item-date-time">Datum i vrijeme</th>
                         <th class="item-description-heading">Stavke</th>
                         <th class="item-center">Koli&#269;ina</th>
-                        <th class="item-right">Jed. cijena ({{ $currency }})</th>
-                        <th class="item-total">Total ({{ $currency }})</th>
+                        <th class="item-right">Jed. cijena ({{ $currencyLabel }})</th>
+                        <th class="item-total">Total ({{ $currencyLabel }})</th>
                       </tr>
                     </thead>
                     <tbody>

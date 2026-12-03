@@ -3,5 +3,11 @@
 .summary > div { padding: .85rem; border-radius: .65rem; background: var(--canvas); overflow-wrap: anywhere; }
 .summary dt { color: var(--muted); font-size: .85rem; }
 .summary dd { margin: .3rem 0 0; font-weight: 700; }
-.invoice-table .number { text-align: right; font-variant-numeric: tabular-nums; }
+.invoice-table .number { font-variant-numeric: tabular-nums; }
 .invoice-table a { font-weight: 650; }
+.invoice-link-row { position: relative; }
+.invoice-row-link::after { content: ''; position: absolute; inset: 0; }
+.invoice-detail-verification { display: grid; gap: .35rem; padding: .65rem .85rem; }
+.invoice-detail-verification > div { min-height: 2.55rem; }
+.invoice-detail-check-skeleton { display: grid; justify-items: start; align-content: space-around; }
+.invoice-detail-check-skeleton .skeleton-cell:last-child { width: 11rem; }

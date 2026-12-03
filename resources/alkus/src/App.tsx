@@ -1,22 +1,36 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError, postApi, type Session } from './api';
 import OrderDashboard, { InvoiceDocument } from './OrderDashboard';
-import Chat, { type ChatMessage } from './Chat';
+import Chat, { type ChatMessage, type Conversation, type ConversationSummary } from './Chat';
 import Extraction, { draftContext, type Review } from './Extraction';
 import Optimizations from './Optimizations';
 import ScanHistory from './ScanHistory';
 import Users from './Users';
+import Suppliers from './Suppliers';
 import { Workspace } from './Workspace';
-import { ThemeToggle } from './ThemeToggle';
-import alkusLogo from './alkus-logo.png';
 
-function Login({ onLogin }: { onLogin: (login: string, password: string) => Promise<void> }) {
+function Login({ onLogin, onDismiss, session, sessionError, onRetry }: {
+  onLogin: (login: string, password: string) => Promise<void>;
+  onDismiss: () => void;
+  session: Session | null;
+  sessionError: string;
+  onRetry: () => void;
+}) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const username = useRef<HTMLInputElement>(null);
+  const ready = session !== null;
+
+  useLayoutEffect(() => {
+    if (dialog.current && !dialog.current.open) dialog.current.showModal();
+    username.current?.focus();
+  }, [ready]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending || !session) return;
     const data = new FormData(event.currentTarget);
     setPending(true);
     setError('');
@@ -31,58 +45,100 @@ function Login({ onLogin }: { onLogin: (login: string, password: string) => Prom
   }
 
   return (
-    <section className="login-panel">
-      <div className="login-brand">
-        <img src={alkusLogo} width="48" height="48" alt="" />
-        <span>Alkus</span>
-      </div>
-      <h1>Prijava</h1>
-      <form onSubmit={submit}>
+    <dialog className="login-panel" ref={dialog} aria-labelledby="login-title" onCancel={(event) => {
+      event.preventDefault();
+      if (!pending) onDismiss();
+    }}>
+      <header className="login-header">
+        <h1 id="login-title">Prijava u Orderflow<span>.ai</span></h1>
+        <p>Prijavite se za pristup LaraAI i fakturama.</p>
+      </header>
+      {session ? <form onSubmit={submit}>
         <label htmlFor="login">Korisničko ime ili e-mail</label>
-        <input id="login" name="login" autoComplete="username" required maxLength={255} />
+        <input ref={username} id="login" name="login" autoComplete="username" required maxLength={255} />
         <label htmlFor="password">Lozinka</label>
         <input id="password" name="password" type="password" autoComplete="current-password" required maxLength={255} />
         {error && <p className="notice" role="alert">{error}</p>}
         <button className="button primary" type="submit" disabled={pending}>{pending ? 'Prijava…' : 'Prijavi se'}</button>
-      </form>
-    </section>
+      </form> : sessionError ? <div className="login-retry">
+        <p className="notice" role="alert">{sessionError}</p>
+        <button className="button secondary" type="button" onClick={onRetry}>Pokušaj ponovo</button>
+      </div> : <div className="session-loader" role="status"><span className="session-spinner" aria-hidden="true" />Učitavanje…</div>}
+    </dialog>
   );
 }
 
-function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession }: {
+function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession, guestQuestion, clearGuestQuestion }: {
   session: Session & { user: NonNullable<Session['user']> };
   busy: boolean; error: string; signOut: () => void; expireSession: () => void;
+  guestQuestion: string; clearGuestQuestion: () => void;
 }) {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [scanUsageRevision, setScanUsageRevision] = useState(0);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [conversationId, setConversationId] = useState(0);
-  const [conversations, setConversations] = useState<{ id: number; messages: ChatMessage[] }[]>([]);
-  const nextConversationId = useRef(1);
+  const [conversationId, setConversationId] = useState<string>(() => crypto.randomUUID());
+  const [conversations, setConversations] = useState<(ConversationSummary & { messages?: ChatMessage[] })[]>([]);
+  const [conversationsLoading, setConversationsLoading] = useState(true);
+  const [conversationsError, setConversationsError] = useState('');
+  const [conversationError, setConversationError] = useState<{ id: string; message: string }>();
+  const [conversationRevision, setConversationRevision] = useState(0);
   const navigate = useNavigate();
-  const messages = conversations.find(({ id }) => id === conversationId)?.messages ?? [];
   const refreshUsage = () => setScanUsageRevision((revision) => revision + 1);
+  const selectedConversation = conversations.find(({ id }) => id === conversationId);
+  const needMessages = Boolean(selectedConversation && !selectedConversation.messages);
 
-  function openConversation(id: number) {
+  useEffect(() => {
+    const controller = new AbortController();
+    api<{ conversations: ConversationSummary[] }>('ai/conversations', { signal: controller.signal })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setConversations((current) => [...current, ...(data.conversations ?? []).filter(({ id }) => !current.some((item) => item.id === id))]);
+        setConversationsLoading(false);
+      }).catch((error) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && error.status === 401) expireSession();
+        else setConversationsError('Historija razgovora trenutno nije dostupna.');
+        setConversationsLoading(false);
+      });
+    return () => controller.abort();
+  }, [expireSession]);
+
+  useEffect(() => {
+    if (!needMessages) return;
+    const controller = new AbortController();
+    api<Conversation>(`ai/conversations/${conversationId}`, { signal: controller.signal }).then((saved) => {
+      if (!controller.signal.aborted) setConversations((current) => current.map((item) => item.id === conversationId ? saved : item));
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 401) expireSession();
+      else setConversationError({ id: conversationId, message: 'Razgovor trenutno nije dostupan.' });
+    });
+    return () => controller.abort();
+  }, [conversationId, conversationRevision, expireSession, needMessages]);
+
+  function openConversation(id: string) {
+    setConversationError(undefined);
+    setConversationRevision((revision) => revision + 1);
     setConversationId(id);
-    navigate('/chat');
+    navigate('/');
   }
 
-  function startConversation() {
-    openConversation(nextConversationId.current++);
+  function startConversation(includeDrafts = false) {
+    setConversationId(crypto.randomUUID());
+    navigate('/', { state: { includeDrafts, focusComposer: true } });
   }
 
-  function storeMessages(next: ChatMessage[]) {
+  function storeMessages(id: string, next: ChatMessage[]) {
     if (!next.length) {
       startConversation();
       return;
     }
-    setConversations((current) => [{ id: conversationId, messages: next }, ...current.filter(({ id }) => id !== conversationId)]);
+    setConversations((current) => [{
+      id, title: current.find((conversation) => conversation.id === id)?.title ?? next[0].content.replace(/\s+/g, ' ').slice(0, 140),
+      updatedAt: new Date().toISOString(), messages: next,
+    }, ...current.filter((conversation) => conversation.id !== id)]);
   }
 
-  const recentConversations = conversations.map(({ id, messages }) => ({
-    id, title: messages[0].content.replace(/\s+/g, ' '),
-  }));
   const storeReview = useCallback((review: Review) => {
     setReviews((current) => current.some(({ id }) => id === review.id)
       ? current.map((currentReview) => currentReview.id === review.id ? review : currentReview)
@@ -91,27 +147,42 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession }
 
   return (
     <Workspace user={session.user} busy={busy} onLogout={signOut} onSessionExpired={expireSession}
-      conversations={recentConversations} conversationId={conversationId}
+      conversations={conversations} conversationId={conversationId} conversationsLoading={conversationsLoading} conversationsError={conversationsError}
       scanUsageRevision={scanUsageRevision}
       onOpenConversation={openConversation} onNewConversation={startConversation}>
-      {(location, actionSlot) => (
+      {(location, actionSlot, displayedConversationId) => {
+        const displayedConversation = conversations.find(({ id }) => id === displayedConversationId);
+        const loadingConversation = displayedConversation && !displayedConversation.messages;
+        return (
         <>
           {error && <p className="notice" role="alert">{error}</p>}
           <Routes location={location}>
-            <Route path="/" element={<OrderDashboard onSessionExpired={expireSession} />} />
+            <Route path="/fakture" element={<OrderDashboard onSessionExpired={expireSession} />} />
             <Route path="/fakture/:key" element={<InvoiceDocument onSessionExpired={expireSession} />} />
             <Route path="/obrada" element={<Extraction token={session.csrfToken} reviews={reviews} activeId={activeId} actionSlot={actionSlot}
               onSelect={setActiveId} onChange={storeReview} onSessionExpired={expireSession}
-              onScanCompleted={refreshUsage} />} />
+              onScanCompleted={refreshUsage} onAskAboutDrafts={() => startConversation(true)} />} />
             <Route path="/optimizacije" element={<Optimizations />} />
-            <Route path="/historija-skeniranja" element={<ScanHistory onSessionExpired={expireSession} />} />
-            <Route path="/chat" element={<Chat key={conversationId} token={session.csrfToken} messages={messages} onMessages={storeMessages}
+            <Route path="/historija-skeniranja" element={<ScanHistory onSessionExpired={expireSession}
+              canGenerateInvoice={session.user.canManageUsers} />} />
+            <Route path="/" element={loadingConversation
+              ? conversationError?.id === displayedConversationId
+                ? <p className="notice" role="alert">{conversationError.message} <button type="button" className="button secondary"
+                  onClick={() => openConversation(displayedConversationId)}>Pokušaj ponovo</button></p>
+                : <div className="session-loader" role="status"><span className="session-spinner" aria-hidden="true" />Učitavanje razgovora…</div>
+              : <Chat key={displayedConversationId} token={session.csrfToken} conversationId={displayedConversationId}
+              messages={displayedConversation?.messages ?? []}
+              onMessages={(next) => storeMessages(displayedConversationId, next)}
+              prefillQuestion={guestQuestion} onPrefill={clearGuestQuestion}
               drafts={reviews.length ? draftContext(reviews, activeId) : null} onSessionExpired={expireSession} onReplyCompleted={refreshUsage} />} />
+            <Route path="/chat" element={<Navigate to="/" state={location.state} replace />} />
+            <Route path="/dobavljaci" element={<Suppliers token={session.csrfToken} onSessionExpired={expireSession} />} />
             <Route path="/korisnici" element={session.user.canManageUsers ? <Users onSessionExpired={expireSession} /> : <Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </>
-      )}
+        );
+      }}
     </Workspace>
   );
 }
@@ -120,19 +191,25 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [sessionError, setSessionError] = useState('');
   const [signingOut, setSigningOut] = useState(false);
+  const [sessionRevision, setSessionRevision] = useState(0);
+  const [dismissedLogin, setDismissedLogin] = useState<string | null>(null);
+  const [guestQuestion, setGuestQuestion] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
+  const clearGuestQuestion = useCallback(() => setGuestQuestion(''), []);
   const expireSession = useCallback(() => {
+    setDismissedLogin(null);
     setSession((current) => current ? { ...current, user: null } : current);
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
+    setSessionError('');
     api<Session>('session', { signal: controller.signal }).then(setSession).catch(() => {
       if (!controller.signal.aborted) setSessionError('Prijava trenutno nije dostupna.');
     });
     return () => controller.abort();
-  }, []);
+  }, [sessionRevision]);
 
   async function sessionAction(path: 'login' | 'logout', body?: object) {
     try {
@@ -151,7 +228,8 @@ export default function App() {
     setSessionError('');
     try {
       setSession(await sessionAction('logout'));
-      navigate('/login', { replace: true });
+      setDismissedLogin(null);
+      navigate('/', { replace: true });
     } catch (error) {
       setSessionError(error instanceof ApiError ? error.message : 'Odjava trenutno nije dostupna.');
     } finally {
@@ -162,30 +240,27 @@ export default function App() {
   if (session?.user) {
     if (location.pathname === '/login') return <Navigate to={location.state?.returnTo ?? '/'} replace />;
     return <AuthenticatedWorkspace session={{ ...session, user: session.user }} busy={signingOut}
-      error={sessionError} signOut={signOut} expireSession={expireSession} />;
+      error={sessionError} signOut={signOut} expireSession={expireSession}
+      guestQuestion={guestQuestion} clearGuestQuestion={clearGuestQuestion} />;
   }
+
+  const openLogin = () => setDismissedLogin(null);
 
   return (
     <>
-      <header className="app-header">
-        <div className="shell header-content">
-          <Link to="/" className="wordmark">Orderflow<span>.ai</span></Link>
-          <ThemeToggle />
-        </div>
-      </header>
-      <main className="shell">
-        {sessionError && <p className="notice" role="alert">{sessionError}</p>}
-        {!session ? (!sessionError && <p role="status">Učitavanje…</p>) : (
-          <Routes>
-            <Route path="/login" element={
-              <Login onLogin={async (login, password) => setSession(await sessionAction('login', { login, password }))} />
-            } />
-            <Route path="*" element={
-              <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search }} />
-            } />
-          </Routes>
-        )}
-      </main>
+      <Workspace user={null} busy={false} onLogout={signOut} onSessionExpired={expireSession}
+        conversations={[]} conversationId="" scanUsageRevision={0} onOpenConversation={openLogin}
+        onNewConversation={openLogin} onLogin={openLogin}>
+        {() => <Chat token="" messages={[]} onMessages={openLogin} drafts={null} onSessionExpired={expireSession}
+          onReplyCompleted={openLogin} onRequireLogin={(question) => {
+            setGuestQuestion(question);
+            openLogin();
+          }} />}
+      </Workspace>
+      {(session || sessionError || sessionRevision > 0) && dismissedLogin !== location.key && <Login
+        session={session} sessionError={sessionError} onRetry={() => setSessionRevision((revision) => revision + 1)}
+        onDismiss={() => setDismissedLogin(location.key)}
+        onLogin={async (login, password) => setSession(await sessionAction('login', { login, password }))} />}
     </>
   );
 }

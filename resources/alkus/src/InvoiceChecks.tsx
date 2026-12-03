@@ -12,6 +12,16 @@ function compare(scanned: Amount, calculated: Amount) {
   return { scanned, calculated, difference, state: difference === null ? 'missing' : Math.abs(difference) <= 1 ? 'match' : 'mismatch' } as const;
 }
 
+export function checkPayable(total: string | number | null | undefined, rows: (string | number | null | undefined)[]) {
+  const toAmount = (value: string | number | null | undefined) =>
+    value == null || (typeof value === 'string' && value.trim() === '') || !Number.isFinite(Number(value))
+      ? null : Number(value);
+  const amounts = rows.map(toAmount);
+  const sum = amounts.length && amounts.every((value) => value !== null)
+    ? amounts.reduce((total, value) => total + value, 0) : null;
+  return compare(toAmount(total), sum);
+}
+
 export function checkLine(line: AmountLine) {
   const { quantity, unitPrice, discountPct, lineNet } = line;
   const calculated = available(quantity) && available(unitPrice) && available(discountPct)
@@ -48,11 +58,13 @@ const status = {
 };
 export const invoiceCheckLabel = (state: keyof typeof status) => status[state].label;
 
-export function InvoiceCheck({ check, calculation, derived = false }: { check: ReturnType<typeof compare>; calculation: string; derived?: boolean }) {
+export function InvoiceCheck({ check, calculation, derived = false, recordedLabel = 'Očitano' }: {
+  check: ReturnType<typeof compare>; calculation: string; derived?: boolean; recordedLabel?: string;
+}) {
   const { icon: Icon, label } = status[check.state];
   const difference = check.difference !== null && check.state === 'mismatch' ? ` · Razlika ${amount(Math.abs(check.difference) / 100)}` : '';
   return <div className={`invoice-check is-${check.state}`}>
     <span><Icon size={16} aria-hidden="true" />{label}</span>
-    <small>{derived ? 'Dopunjeno' : 'Očitano'} {amount(check.scanned)} · {calculation} {amount(check.calculated)}{difference}</small>
+    <small>{derived ? 'Dopunjeno' : recordedLabel} {amount(check.scanned)} · {calculation} {amount(check.calculated)}{difference}</small>
   </div>;
 }

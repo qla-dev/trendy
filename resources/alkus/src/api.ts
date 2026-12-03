@@ -6,9 +6,10 @@ export type Invoice = {
 };
 export const invoiceNumber = (invoice: Invoice) => invoice.acKeyView?.trim() || invoice.acKey.trim();
 type Line = {
-  anQId: Amount; anNo: Amount; acIdent: string | null; acName: string | null;
-  anQty: Amount; acUM: string | null; anPrice: Amount; anRebate: Amount;
-  acVATCode: string | null; anVAT: Amount;
+  anQId: Amount; anNo: Amount | null; acIdent: string | null; acName: string | null;
+  anQty: Amount | null; acUM: string | null; anPrice: Amount | null; anRebate: Amount | null;
+  acVATCode: string | null; anVAT: Amount | null; anVATIn?: Amount | null;
+  anPVOCVATBase?: Amount | null; anPVOCForPay?: Amount | null;
 };
 type OrderLink = { acLnkKey: string; anLnkNo: Amount; anQty: Amount };
 export type InvoicePage = { types: Record<string, string>; options: { currencies: string[]; statuses: string[] }; invoices: Invoice[]; page: number; hasMore: boolean };

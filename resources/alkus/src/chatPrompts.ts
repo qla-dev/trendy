@@ -1,51 +1,59 @@
-import { BarChart3, CalendarDays, ClipboardList, ReceiptText, ShoppingBag, Tags } from 'lucide-react';
+import { BarChart3, CalendarDays, ChartLine, Truck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 type Prompt = { title: string; text: string; icon: LucideIcon };
-const prompt = (icon: LucideIcon, title: string, text: string): Prompt => ({ title, text, icon });
+type PromptEntry = [title: string, text: string];
 
-export const chatPrompts = [
-  prompt(ReceiptText, 'Posljednje ulazne fakture', 'Prikaži posljednjih 8 ulaznih faktura u tabeli s datumom, dobavljačem, referencom, valutom, iznosom i ključem.'),
-  prompt(ShoppingBag, 'Zadnje nabavke materijala', 'Prikaži posljednjih 6 dokumenata nabavke robe i materijala tipa 1000 s dobavljačem, datumom, iznosom i ključem.'),
-  prompt(ReceiptText, 'Zadnji računi troškova', 'Prikaži posljednjih 6 računa troškova tipa 1200 s dobavljačem, brojem računa, iznosom i ključem.'),
-  prompt(BarChart3, 'Najveće nedavne fakture', 'Među 12 najnovijih ulaznih faktura izdvoji do tri najveća iznosa za plaćanje po valuti. Navedi iznose, dobavljače i ključeve.'),
-  prompt(ReceiptText, 'Negativni iznosi', 'Među 12 najnovijih ulaznih faktura pronađi dokumente s negativnim iznosom za plaćanje. Navedi referencu, dobavljača, iznos i ključ.'),
-  prompt(ReceiptText, 'Fakture bez ulaznog PDV-a', 'U 12 najnovijih ulaznih faktura izdvoji one s nultim ulaznim PDV-om. Ne ubrajaj nedostajuće vrijednosti kao nulu.'),
-  prompt(ClipboardList, 'Prazne reference faktura', 'Provjeri ima li među 12 najnovijih ulaznih faktura praznih brojeva dobavljačevog računa. Za svaki takav dokument navedi ključ i dobavljača.'),
-  prompt(ClipboardList, 'Ponovljene reference', 'U 12 najnovijih ulaznih faktura provjeri ponavlja li se ista neprazna referenca kod istog dobavljača. Za svako ponavljanje navedi ključeve.'),
-  prompt(BarChart3, 'Najčešći dobavljači', 'Grupiši 12 najnovijih ulaznih faktura po dobavljaču i prikaži broj dokumenata za svakog dobavljača. Naznači da je riječ o uzorku.'),
-  prompt(BarChart3, 'Nabavke po dobavljaču', 'Među 12 najnovijih nabavki tipa 1000 saberi iznos za plaćanje po dobavljaču i valuti. Prikaži do tri najveća zbira po valuti.'),
-  prompt(ReceiptText, 'Dokumenti u stranim valutama', 'Među 12 najnovijih ulaznih faktura izdvoji dokumente s valutom različitom od KM ili BAM. Prikaži valutu, iznos, dobavljača i ključ.'),
-  prompt(CalendarDays, 'Datumi posljednjih faktura', 'Grupiši 12 najnovijih ulaznih faktura po datumu dokumenta i prikaži broj faktura i ključeve za svaki datum.'),
-  prompt(CalendarDays, 'Pregled ovog mjeseca', 'Za tekući kalendarski mjesec prikaži broj ulaznih dokumenata, ulazni PDV i iznos za plaćanje po tipu i valuti.'),
-  prompt(CalendarDays, 'Pregled prošlog mjeseca', 'Za prethodni puni kalendarski mjesec napravi tabelu broja faktura, ulaznog PDV-a i iznosa za plaćanje po tipu i valuti.'),
-  prompt(CalendarDays, 'Posljednjih sedam dana', 'Za posljednjih sedam kalendarskih dana, uključujući danas, prikaži broj dokumenata i iznose za plaćanje po tipu i valuti.'),
-  prompt(CalendarDays, 'Posljednjih 30 dana', 'Izračunaj broj dokumenata, ulazni PDV i iznos za plaćanje u posljednjih 30 kalendarskih dana po tipu i valuti. Navedi tačne datume.'),
-  prompt(BarChart3, 'Poređenje dva mjeseca', 'Uporedi posljednja dva završena kalendarska mjeseca po tipu dokumenta i valuti. Prikaži broj dokumenata, iznos za plaćanje i razliku.'),
-  prompt(ShoppingBag, 'Mjesečni pregled nabavki', 'Prikaži broj dokumenata nabavke tipa 1000 i zbir za plaćanje po valutama za prethodni puni mjesec.'),
-  prompt(ReceiptText, 'Mjesečni pregled troškova', 'Za prethodni puni mjesec izdvoji samo račune troškova tipa 1200. Prikaži broj, ulazni PDV i iznos za plaćanje po valuti.'),
-  prompt(BarChart3, 'PDV u ovom kvartalu', 'Za tekući kalendarski kvartal do danas prikaži ulazni PDV po tipu dokumenta i valuti. Navedi period.'),
-  prompt(BarChart3, 'Nabavke naspram troškova', 'Uporedi nabavke i račune troškova prošlog kalendarskog mjeseca po zajedničkoj valuti. Prikaži broj dokumenata i odnos iznosa za plaćanje tamo gdje se može izračunati.'),
-  prompt(BarChart3, 'Prosječan iznos fakture', 'Izračunaj prosječan iznos za plaćanje po dokumentu za prethodni puni mjesec. Prikaži zasebno po valuti i tipu, uz broj dokumenata.'),
-  prompt(ShoppingBag, 'Količine nabavljenih artikala', 'Saberi količine po šifri i jedinici mjere iz tri najnovije nabavke tipa 1000. Navedi Pantheon ključeve.'),
-  prompt(ShoppingBag, 'Pet najvećih količina', 'U tri najnovije nabavke tipa 1000 pronađi do pet artikala s najvećom zbirnom količinom po jedinici mjere. Navedi šifre i ključeve dokumenata.'),
-  prompt(Tags, 'Stavke posljednje nabavke', 'Otvori posljednju nabavku tipa 1000 i prikaži svaku dostupnu stavku sa šifrom, nazivom, količinom, jedinicom mjere, cijenom, rabatom i PDV-om. Navedi ključ.'),
-  prompt(Tags, 'Stavke posljednjeg troška', 'Otvori posljednji račun troškova tipa 1200 i izvuci njegove dostupne stavke, količine, jedinične cijene i stope PDV-a. Navedi ključ.'),
-  prompt(Tags, 'Stavke s rabatom', 'U dvije najnovije nabavke tipa 1000 pronađi stavke s rabatom većim od nule. Navedi šifru, naziv, rabat i ključ dokumenta.'),
-  prompt(Tags, 'Stavke s najvećim rabatom', 'Izdvoji do tri stavke s najvećim pozitivnim rabatom u tri najnovije nabavke tipa 1000. Prikaži postotak, naziv, količinu i ključ dokumenta.'),
-  prompt(Tags, 'Stope PDV-a na stavkama', 'U dvije najnovije nabavke tipa 1000 prikaži korištene PDV stope, broj dostupnih stavki po stopi i ključeve dokumenata.'),
-  prompt(Tags, 'Razlike jediničnih cijena', 'Uporedi jedinične cijene artikala koji se javljaju u obje najnovije nabavke. Poredi samo istu šifru, valutu i jedinicu mjere. Navedi oba ključa.'),
-  prompt(ShoppingBag, 'Artikli na više faktura', 'U tri najnovije nabavke pronađi šifre artikala koje se pojavljuju na najmanje dva dokumenta. Prikaži količinu po dokumentu i Pantheon ključeve.'),
-  prompt(ClipboardList, 'Stavke bez šifre', 'Provjeri dvije najnovije nabavke tipa 1000. Za dostupne stavke bez šifre navedi naziv, količinu, redni broj i ključ dokumenta.'),
-  prompt(ShoppingBag, 'Jedinice mjere u nabavci', 'Iz tri najnovije nabavke izvuci jedinice mjere, broj dostupnih stavki po jedinici i primjer artikla za svaku jedinicu.'),
-  prompt(ClipboardList, 'Kratak pregled za računovodstvo', 'Pripremi tabelu za kontrolu posljednjih 5 ulaznih faktura. Prikaži datum, dobavljača, broj računa, tip, ulazni PDV, iznos, valutu i Pantheon ključ.'),
+function group(icon: LucideIcon, entries: PromptEntry[]): Prompt[] {
+  return entries.map(([title, text]) => ({ title, text, icon }));
+}
+
+const groups = [
+  group(CalendarDays, [
+    ['Posljednja dva mjeseca', 'Uporedi posljednja dva završena mjeseca po tipu i valuti. Koliko su se promijenili zbir, broj faktura i prosječan iznos? Prikaži razliku i postotak.'],
+    ['Kvartal prema prethodnom', 'Uporedi posljednja dva završena kvartala. Za svaki tip dokumenta i valutu pokaži koji je više doprinio promjeni iznosa za plaćanje.'],
+    ['Isti kvartal lani', 'Uporedi posljednji završeni kvartal s istim kvartalom prethodne godine. Istakni najveće promjene u broju faktura, iznosu za plaćanje i ulaznom PDV-u po tipu i valuti.'],
+    ['Ovaj mjesec istim tempom?', 'Uporedi ovaj mjesec do danas s istim brojem proteklih dana prethodnog mjeseca. Pokaži iznos za plaćanje i dnevni prosjek po tipu i valuti.'],
+    ['Kvartal do danas', 'Uporedi tekući kvartal do danas s istim brojem proteklih dana istog kvartala prošle godine. Je li promjena veća u broju faktura ili prosječnom iznosu po valuti i tipu?'],
+    ['Godina do danas', 'Uporedi iznose za plaćanje od početka ove godine do danas s istim periodom lani. Odvojeno po tipu i valuti prikaži razliku i mjesece koji najviše doprinose ukupnoj promjeni.'],
+    ['Dvije pune godine', 'Uporedi posljednje dvije završene kalendarske godine po tipu dokumenta i valuti. Prikaži promjene iznosa, broja faktura i prosječnog iznosa, uz kratak zaključak.'],
+    ['Prvo i drugo polugodište', 'Uporedi dva polugodišta prošle kalendarske godine po tipu i valuti. Pokaži je li promjena iznosa za plaćanje praćena istim smjerom promjene broja faktura.'],
+  ]),
+  group(ChartLine, [
+    ['Trend nabavke', 'Prikaži mjesečni trend iznosa za plaćanje za nabavke u posljednjih šest završenih mjeseci, odvojeno po valuti. Označi najviši mjesec i najveću promjenu između susjednih mjeseci.'],
+    ['Ubrzavaju li troškovi?', 'Uporedi prosječni mjesečni iznos računa troškova u posljednja tri završena mjeseca s prethodna tri. Po valuti pokaži koliko se promijenio mjesečni tempo.'],
+    ['Kretanje ulaznog PDV-a', 'Prikaži mjesečni ulazni PDV po tipu i valuti u posljednjih 12 završenih mjeseci. Označi vrhunce i provjeri jesu li ih pratili veći iznosi za plaćanje.'],
+    ['Odstupanja od prosjeka', 'Za posljednjih 12 završenih mjeseci pronađi mjesece s iznosom za plaćanje najmanje 30% iznad prosjeka grupe. Prikaži iznos i odstupanje po tipu i valuti.'],
+    ['Mjesečni broj faktura', 'Grafički uporedi mjesečni broj nabavki i računa troškova u posljednjih 12 završenih mjeseci. Istakni neprekidne nizove rasta ili pada, ako postoje.'],
+    ['Sezona nabavke', 'Uporedi iste mjesece posljednje dvije završene godine za nabavke po valuti. Provjeri jesu li se vrhunci ponovili u oba perioda i navedi koliko su bili iznad mjesečnog prosjeka.'],
+    ['Trend prosječne fakture', 'Za posljednjih šest završenih mjeseci prikaži prosječan iznos pojedine fakture po tipu i valuti. Istakni je li rast prosjeka praćen manjim ili većim brojem faktura.'],
+    ['Trend različitih dobavljača', 'Za posljednjih šest završenih mjeseci prati broj različitih dobavljača nabavke po valuti. Uporedi kretanje tog broja s iznosom nabavke po mjesecu.'],
+  ]),
+  group(BarChart3, [
+    ['Broj ili veći iznosi?', 'Za posljednja dva završena mjeseca analiziraj promjenu iznosa za plaćanje po tipu i valuti. Koliki dio promjene dolazi od broja faktura s poznatim iznosom, a koliki od njihove prosječne vrijednosti? Navedi način računanja.'],
+    ['Udio računa troškova', 'Za posljednja dva završena kvartala izračunaj udio računa troškova u ukupnom iznosu za plaćanje po valuti. Prikaži razlike u postotnim poenima.'],
+    ['Veličina najveće fakture', 'Za prošli završeni kvartal izračunaj koliki udio pozitivnog iznosa za plaćanje čini najveća faktura po valuti i tipu. Usporedi ga s udjelom iz prethodnog kvartala.'],
+    ['Utjecaj negativnih iznosa', 'Uporedi posljednja dva završena kvartala po valuti i tipu. Koliko je negativnih dokumenata bilo i za koliko su umanjili zbir pozitivnih iznosa za plaćanje?'],
+    ['Valutna struktura faktura', 'Uporedi posljednja dva završena kvartala po učešću pojedinih valuta u broju faktura. Prikaži promjenu u postotnim poenima, odvojeno za nabavke i troškove.'],
+    ['PDV prema iznosu plaćanja', 'Za posljednjih šest završenih mjeseci izračunaj omjer ulaznog PDV-a i ukupnog iznosa za plaćanje po tipu i valuti. Istakni odstupanja u omjeru i pokaži zbir oba iznosa.'],
+    ['Raspon iznosa faktura', 'Uporedi najmanji, najveći i prosječan evidentirani iznos fakture u posljednja dva završena kvartala po tipu i valuti. Istakni gdje se raspon najviše povećao.'],
+    ['Mjesečni udio u kvartalu', 'Za posljednja dva puna kvartala izračunaj učešće svakog od tri mjeseca u pozitivnom iznosu za plaćanje po tipu i valuti. U kojem je kvartalu iznos bio koncentrisaniji u jednom mjesecu?'],
+  ]),
+  group(Truck, [
+    ['Koncentracija nabavke', 'Za posljednji puni kvartal izračunaj koliki udio pozitivnih iznosa nabavke po valuti otpada na najvećeg dobavljača, prva tri i sve ostale. Prikaži udjele grafički gdje ima dovoljno podataka.'],
+    ['Promjene među dobavljačima', 'Uporedi vodeće dobavljače nabavke u posljednja dva puna kvartala, po valuti. Ko je ušao u prvih pet ili izašao, prema iznosu pozitivnih faktura?'],
+    ['Udio najvećeg dobavljača', 'Uporedi udio najvećeg dobavljača nabavke u posljednja dva završena mjeseca po valuti. Prikaži promjenu u postotnim poenima i reci je li isti dobavljač bio na prvom mjestu.'],
+    ['Manje ili više dobavljača', 'Uporedi broj različitih dobavljača i pozitivan iznos nabavke po dobavljaču između posljednja dva puna kvartala, zasebno po valuti. Prikaži apsolutne i relativne promjene.'],
+    ['Koncentracija nabavke i troškova', 'Za posljednji završeni kvartal uporedi udio tri vodeća dobavljača u pozitivnim iznosima nabavki i računa troškova unutar iste valute. Gdje je koncentracija veća i za koliko?'],
+    ['Vodeći dobavljači lani', 'Uporedi posljednju završenu godinu s godinom prije nje. Za dobavljače nabavke prisutne u prvih pet u obje godine pokaži promjenu udjela po valuti.'],
+    ['Iznos po fakturi dobavljača', 'Za pet vodećih dobavljača nabavke u prošlom punom kvartalu uporedi ukupni iznos za plaćanje po evidentiranoj fakturi unutar iste valute. Navedi broj faktura uz prosjek i istakni najveće razlike.'],
+    ['Utjecaj vodećih na zbir', 'Uporedi posljednja dva puna kvartala po valuti. Odvoji promjenu pozitivnog zbira nabavke od promjene pozitivnih iznosa kod dobavljača koji su među prvih pet u oba kvartala. Navedi koji dio promjene preostaje.'],
+  ]),
 ];
 
 export function pickChatPrompts(previous: Prompt[] = []): Prompt[] {
-  const pool = chatPrompts.filter((candidate) => !previous.includes(candidate));
-  for (let index = 0; index < 4; index++) {
-    const pick = index + Math.floor(Math.random() * (pool.length - index));
-    [pool[index], pool[pick]] = [pool[pick], pool[index]];
-  }
-  return pool.slice(0, 4);
+  return groups.map((prompts) => {
+    const choices = prompts.filter((prompt) => !previous.includes(prompt));
+    return choices[Math.floor(Math.random() * choices.length)];
+  });
 }

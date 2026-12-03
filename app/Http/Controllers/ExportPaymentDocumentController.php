@@ -3,11 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\OrderAiScan;
+use App\Services\Alkus\UsageCharges;
 use App\Services\OrderAi\Support\OrderAiDocumentMetrics;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 
 class ExportPaymentDocumentController extends Controller
 {
@@ -26,6 +28,14 @@ class ExportPaymentDocumentController extends Controller
         'zip_code' => '72290',
         'city' => 'Novi Travnik, BiH',
         'ibk' => '236318900009',
+        'pib' => '',
+    ];
+    private const ALKUS_BUYER_INFO = [
+        'name' => 'ALKUS d.o.o.',
+        'address' => 'Volujak bb',
+        'zip_code' => '71260',
+        'city' => 'Kreševo, BiH',
+        'ibk' => '4236048410004',
         'pib' => '',
     ];
     private const MONTH_OPTIONS = [
@@ -55,7 +65,42 @@ class ExportPaymentDocumentController extends Controller
 
         $period = $this->resolveBillingPeriod($request);
         $rows = $this->buildLineItems($period['start'], $period['end'], $documentMetrics);
-        $invoice = $this->buildInvoiceMakerPayload($documentType, $period, $rows);
+
+        return $this->renderInvoice($this->buildInvoiceMakerPayload($documentType, $period, $rows), $period);
+    }
+
+    public function alkusInvoice(string $month, UsageCharges $charges)
+    {
+        $user = Auth::guard('alkus')->user();
+        abort_unless($user?->canManageAlkusUsers(), 403);
+
+        $today = Carbon::today('Europe/Sarajevo');
+        $start = Carbon::createFromFormat('!Y-m', $month, $today->timezone);
+        abort_if($start->gt($today), 404);
+        abort_if($start->isSameMonth($today), 409, 'Faktura će biti dostupna na kraju mjeseca.');
+
+        $end = $start->copy()->endOfMonth();
+        $period = $this->billingPeriod($start, $end);
+        $labels = ['chat' => 'LaraAI poruke', 'scan' => 'Skeniranje faktura', 'calculation' => 'Proračun iznosa'];
+        $rows = $charges->grouped($user, $start->copy()->addMonth(), $start)->map(fn ($charge) => [
+            'date_time' => $start->format('m.Y'),
+            'name' => $labels[$charge->category],
+            'quantity' => (int) $charge->tokens,
+            'unit_price' => (int) $charge->token_price_cents / 100,
+        ])->all();
+        abort_if($rows === [], 404, 'Za odabrani mjesec nema evidentirane potrošnje.');
+
+        $invoice = $this->buildInvoiceMakerPayload('a4-faktura', $period, $rows, self::ALKUS_BUYER_INFO, $today, 'AI-ALKUS-');
+        $invoice['conditions'] = 'Plaćanje po potrošnji prikazanoj u Orderflow.ai evidenciji AI Usage.';
+
+        return response($this->renderInvoice($invoice, $period, [
+            'qlaLogoUrl' => '/images/ai-payment/qla-logo.png',
+            'localizedMoney' => true,
+        ]))->header('Cache-Control', 'private, no-store');
+    }
+
+    private function renderInvoice(array $invoice, array $period, array $options = []): View
+    {
         $totals = $this->calculateInvoiceMakerTotals(
             $invoice['items'],
             (float) $invoice['discountPercent'],
@@ -70,7 +115,7 @@ class ExportPaymentDocumentController extends Controller
             'period' => $period,
             'printItemPages' => [$invoice['items']],
             'totals' => $totals,
-        ]);
+        ] + $options);
     }
 
     private function authorizeModuleAccess(Request $request): void
@@ -118,6 +163,11 @@ class ExportPaymentDocumentController extends Controller
         $periodStart = Carbon::create($year, $month, 1)->startOfMonth();
         $periodEnd = $periodStart->copy()->endOfMonth();
 
+        return $this->billingPeriod($periodStart, $periodEnd);
+    }
+
+    private function billingPeriod(Carbon $periodStart, Carbon $periodEnd): array
+    {
         return [
             'start' => $periodStart,
             'end' => $periodEnd,
@@ -162,17 +212,24 @@ class ExportPaymentDocumentController extends Controller
             ->all();
     }
 
-    private function buildInvoiceMakerPayload(string $documentType, array $period, array $rows): array
+    private function buildInvoiceMakerPayload(
+        string $documentType,
+        array $period,
+        array $rows,
+        array $buyer = self::BUYER_INFO,
+        ?Carbon $today = null,
+        string $numberPrefix = 'AI-'
+    ): array
     {
         $periodStart = $period['start'] instanceof Carbon ? $period['start'] : Carbon::parse($period['start']);
         $periodEnd = $period['end'] instanceof Carbon ? $period['end'] : Carbon::parse($period['end']);
-        $today = Carbon::today();
+        $today ??= Carbon::today();
         $invoiceType = $documentType === 'predracun' ? 'predracun' : 'faktura';
         $documentTitle = $documentType === 'predracun'
             ? $this->decode('Predra&#269;un')
             : 'A4 faktura';
         $periodLabel = (string) ($period['label'] ?? $periodStart->format('m.Y'));
-        $fiscalNumber = 'AI-' . $periodStart->format('Y-m');
+        $fiscalNumber = $numberPrefix . $periodStart->format('Y-m');
 
         return [
             'id' => 'ai-payment-' . $periodStart->format('Y-m') . '-' . $invoiceType,
@@ -202,12 +259,12 @@ class ExportPaymentDocumentController extends Controller
                 'phone' => self::SELLER_INFO['phone'],
             ],
             'buyer' => [
-                'name' => self::BUYER_INFO['name'],
-                'address' => self::BUYER_INFO['address'],
-                'zipCode' => self::BUYER_INFO['zip_code'],
-                'city' => self::BUYER_INFO['city'],
-                'ibk' => self::BUYER_INFO['ibk'],
-                'pib' => self::BUYER_INFO['pib'],
+                'name' => $buyer['name'],
+                'address' => $buyer['address'],
+                'zipCode' => $buyer['zip_code'],
+                'city' => $buyer['city'],
+                'ibk' => $buyer['ibk'],
+                'pib' => $buyer['pib'],
             ],
             'items' => array_values(array_map(function (array $row, int $index): array {
                 return $this->mapInvoiceMakerItem($row, $index);

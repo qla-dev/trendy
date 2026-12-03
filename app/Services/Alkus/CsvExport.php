@@ -2,8 +2,22 @@
 
 namespace App\Services\Alkus;
 
+use Illuminate\Http\Request;
+
 class CsvExport
 {
+    public function respond(Request $request, string $filename, array $headings, iterable $rows)
+    {
+        if ($request->query('format') === 'json') {
+            return response()->json([
+                'columns' => $headings,
+                'rows' => collect($rows)->values(),
+            ])->header('Cache-Control', 'private, no-store');
+        }
+
+        return $this->download($filename, $headings, $rows);
+    }
+
     public function download(string $filename, array $headings, iterable $rows)
     {
         return response()->streamDownload(function () use ($headings, $rows) {

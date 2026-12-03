@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowUp, ArrowUpDown, FileScan, ReceiptText, SlidersHorizontal } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ReceiptText, SlidersHorizontal } from 'lucide-react';
 import { api, ApiError, invoiceNumber, type InvoiceDetail, type InvoicePage } from './api';
-import { formatDate, formatNumber } from './format';
+import { formatDate, formatNumber, invoiceStatusLabel } from './format';
 import './order-dashboard.css';
 
 import InvoiceFilters from './InvoiceFilters';
-import { ExportButton, HeaderSearch, RecordTable, ScreenHeader, downloadCsv, exportRows } from './records';
+import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records';
+import { fetchExport } from './tableExport';
+import { collectRows, InfiniteTail, useInfinitePages } from './InfiniteList';
+import { useDisplayedContent } from './contentTransition';
+import { checkPayable, InvoiceCheck } from './InvoiceChecks';
 
 function useInvoiceData<T>(path: string) {
   const [result, setResult] = useState<{ path: string; data?: T; error?: Error }>();
@@ -42,13 +46,17 @@ const display = (value: string | null) => value?.trim() || '—';
 export default function OrderDashboard({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [params, setParams] = useSearchParams();
   const [showFilters, setShowFilters] = useState(true);
+  const filterPanel = useRef<HTMLDivElement>(null);
+  const displayedFilters = useDisplayedContent(showFilters ? true : null, filterPanel);
   const location = useLocation();
-  const result = useInvoiceData<InvoicePage>(`invoices?${params}`);
   const q = params.get('q') ?? '';
-  const activeSort = params.get('sort') ?? 'date';
+  const activeSort = params.get('sort') ?? 'key';
   const activeDir = params.get('dir') ?? 'desc';
   const exportParams = new URLSearchParams(params);
   exportParams.delete('page');
+  const result = useInfinitePages<InvoicePage>(`invoices?${exportParams}`, onSessionExpired);
+  const data = result.pages[0];
+  const invoices = collectRows(result.pages, (page) => page.invoices, (invoice) => invoice.acKey.trim());
 
   function apply(patch: Record<string, string>) {
     const next = new URLSearchParams(params);
@@ -58,13 +66,6 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
       else next.delete(key);
     }
     setParams(next);
-  }
-
-  function pageUrl(page: number) {
-    const next = new URLSearchParams(params);
-    if (page > 1) next.set('page', String(page));
-    else next.delete('page');
-    return `/?${next}`;
   }
 
   const headings = Object.entries({
@@ -86,23 +87,28 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
         <HeaderSearch label="Pretraži fakture…" value={q} onSearch={(value) => apply({ q: value })} />
         <button className="button secondary" type="button" aria-expanded={showFilters} aria-controls={showFilters ? 'invoice-filters' : undefined}
           onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal size={17} />Filteri</button>
-        <ExportButton onExport={() => downloadCsv(`invoices/export?${exportParams}`, 'alkus-ulazne-fakture.csv')} />
-        <Link className="button primary" to="/obrada"><FileScan size={17} />Obradi fakturu</Link>
+        <ExportButton title="Ulazne fakture" filename="alkus-ulazne-fakture"
+          getData={(signal) => fetchExport(`invoices/export?${exportParams}`, signal)} />
       </ScreenHeader>
-      {showFilters && <InvoiceFilters params={params} data={result?.data} apply={apply} reset={() => setParams(new URLSearchParams())} />}
-              <RecordTable title="Ulazne fakture" headings={headings} className="invoice-table" loading={!result}
-                empty={result?.error ? <ErrorNotice error={result.error} onSessionExpired={onSessionExpired} />
-                  : !result?.data?.invoices.length ? 'Nema dokumenata za odabrane kriterije.' : undefined}>
-                {result?.data?.invoices.map((invoice) => {
+      {displayedFilters && <div ref={filterPanel} inert={!showFilters}>
+        <InvoiceFilters params={params} data={data} loading={result.initialLoading}
+          apply={apply} reset={() => setParams(new URLSearchParams())} onSessionExpired={onSessionExpired} />
+      </div>}
+              <RecordTable title="Ulazne fakture" headings={headings} className="invoice-table" loading={result.initialLoading}
+                empty={invoices.length ? undefined : result.error ? <ErrorNotice error={result.error} onSessionExpired={onSessionExpired} />
+                  : 'Nema dokumenata za odabrane kriterije.'}>
+                {invoices.map((invoice) => {
                   const key = invoice.acKey.trim();
                   return (
-                    <tr key={key}>
-                      <th scope="row"><Link to={`/fakture/${key}`} state={{ listSearch: location.search }}>{invoiceNumber(invoice)}</Link></th>
+                    <tr key={key} className="invoice-link-row">
+                      <th scope="row"><Link className="invoice-row-link" to={`/fakture/${key}`} state={{ listSearch: location.search }}>{invoiceNumber(invoice)}</Link></th>
                       <td>{formatDate(invoice.adDate)}</td>
                       <td>{display(invoice.acIssuer)}</td>
                       <td>{display(invoice.acDoc1)}</td>
-                      <td><span className="status">{result.data?.types[invoice.acDocType.trim()]}</span></td>
-                      <td>{display(invoice.acVerifyStatus ?? null)}</td>
+                      <td><span className="status">{data?.types[invoice.acDocType.trim()]}</span></td>
+                      <td><span className={invoice.acVerifyStatus?.trim() === 'P' ? 'status success' : 'status'}>
+                        {invoiceStatusLabel(invoice.acVerifyStatus)}
+                      </span></td>
                       <td>{display(invoice.acCurrency)}</td>
                       <td className="number">{formatNumber(invoice.anVATIn)}</td>
                       <td className="number">{formatNumber(invoice.anForPay)}</td>
@@ -110,13 +116,7 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
                   );
                 })}
               </RecordTable>
-            {result?.data && (result.data.page > 1 || result.data.hasMore) && (
-              <nav className="pagination" aria-label="Stranice faktura">
-                {result.data.page > 1 && <Link className="button secondary" to={pageUrl(result.data.page - 1)}>Prethodna</Link>}
-                <span>Stranica {result.data.page}</span>
-                {result.data.hasMore && <Link className="button secondary" to={pageUrl(result.data.page + 1)}>Sljedeća</Link>}
-              </nav>
-            )}
+              <InfiniteTail {...result} />
     </section>
   );
 }
@@ -132,25 +132,41 @@ export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => 
     .some((value) => String(value ?? '').toLocaleLowerCase().includes(search.toLocaleLowerCase()))) ?? [];
   const headings = ['R.br.', 'Šifra', 'Naziv', 'Količina', 'JM', 'Jed. cijena', 'Rabat %', 'PDV %', 'PDV šifra'];
   const currency = invoice ? display(invoice.acCurrency) : '';
+  const verification = invoice && document && checkPayable(invoice.anForPay, document.lines.map((line) => line.anPVOCForPay));
+  const summary = [
+    ['Dobavljač', invoice && display(invoice.acIssuer)],
+    ['Referenca', invoice && display(invoice.acDoc1)],
+    ['Datum dokumenta', invoice && formatDate(invoice.adDate)],
+    ['Ulazni PDV', invoice && `${formatNumber(invoice.anVATIn)} ${currency}`],
+    ['Za plaćanje', invoice && `${formatNumber(invoice.anForPay)} ${currency}`],
+  ];
   return (
     <section className="workspace-page">
       <ScreenHeader icon={ReceiptText} title={invoice ? invoiceNumber(invoice) : key ?? 'Faktura'} description={invoice ? result?.data?.types[invoice.acDocType.trim()] : undefined}>
         <HeaderSearch label="Pretraži stavke…" value={search} onSearch={setSearch} />
-        <ExportButton disabled={!lines.length} onExport={() => exportRows(`alkus-${key}-stavke.csv`, headings,
-          lines.map((line) => [Number(line.anNo), line.acIdent, line.acName, Number(line.anQty), line.acUM,
-            Number(line.anPrice), Number(line.anRebate), Number(line.anVAT), line.acVATCode]))} />
-        <Link className="button secondary" to={'/' + (state?.listSearch ?? '')}>Ulazne fakture</Link>
+        <Link className="button secondary" to={'/fakture' + (state?.listSearch ?? '')}>
+          <ReceiptText size={17} aria-hidden="true" />Ulazne fakture
+        </Link>
+        <ExportButton disabled={!lines.length} title="Stavke dokumenta" filename={`alkus-${key}-stavke`}
+          getData={() => ({ columns: headings,
+            rows: lines.map((line) => [Number(line.anNo), line.acIdent, line.acName, Number(line.anQty), line.acUM,
+              Number(line.anPrice), Number(line.anRebate), Number(line.anVAT), line.acVATCode]),
+          })} />
       </ScreenHeader>
-        {document && invoice && (
-            <dl className="summary panel invoice-panel">
-              <div><dt>Dobavljač</dt><dd>{display(invoice.acIssuer)}</dd></div>
-              <div><dt>Referenca</dt><dd>{display(invoice.acDoc1)}</dd></div>
-              <div><dt>Datum dokumenta</dt><dd>{formatDate(invoice.adDate)}</dd></div>
-              <div><dt>Ulazni PDV</dt><dd>{formatNumber(invoice.anVATIn)} {currency}</dd></div>
-              <div><dt>Za plaćanje</dt><dd>{formatNumber(invoice.anForPay)} {currency}</dd></div>
+        {(!result || invoice) && (
+            <dl className="summary panel invoice-panel" aria-busy={!result}>
+              {summary.map(([label, value]) => <div key={label}><dt>{label}</dt>
+                <dd>{value ?? <span className="skeleton-cell" aria-hidden="true" />}</dd>
+              </div>)}
             </dl>
         )}
-            <h2>Stavke{document && ` (${lines.length})`}</h2>
+        {(!result || verification) && <section className="panel invoice-detail-verification" aria-label="Provjera iznosa" aria-busy={!result}>
+          <h3>Provjera</h3>
+          {verification ? <InvoiceCheck check={verification} recordedLabel="Za plaćanje" calculation="Zbir stavki" />
+            : <div className="invoice-detail-check-skeleton" aria-hidden="true">
+              <span className="skeleton-cell" /><span className="skeleton-cell" />
+            </div>}
+        </section>}
               <RecordTable title="Stavke dokumenta" headings={['R.br.', 'Artikal', 'Količina', 'Jed. cijena', 'Rabat', 'PDV', 'Veza s narudžbom']} className="invoice-table" loading={!result}
                 empty={result?.error ? <ErrorNotice error={result.error} onSessionExpired={onSessionExpired} />
                   : !lines.length ? search ? 'Nema stavki koje odgovaraju pretrazi.' : 'Dokument nema stavki.' : undefined}>

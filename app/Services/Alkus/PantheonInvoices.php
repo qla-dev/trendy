@@ -41,15 +41,38 @@ class PantheonInvoices
         ];
     }
 
+    public function supplierQuery(?string $search)
+    {
+        $query = $this->db()->table('dbo.tHE_SetSubj')->where('acSupplier', 'T')->where('acActive', 'T')
+            ->whereRaw("NULLIF(LTRIM(RTRIM(acSubject)), '') IS NOT NULL");
+        if ($search !== null && $search !== '') {
+            $pattern = $this->contains($search);
+            $query->where(fn ($fields) => $fields->where('acSubject', 'like', $pattern)
+                ->orWhere('acCode', 'like', $pattern)->orWhere('acJIBCode', 'like', $pattern)
+                ->orWhere('acName2', 'like', $pattern));
+        }
+
+        return $query->orderBy('acSubject')->orderBy('anQId')->select([
+            'anQId', 'acSubject', 'acCode', 'acAddress', 'acPost', 'acCountry', 'acJIBCode',
+        ]);
+    }
+
     private function filteredList(array $filters)
     {
         $query = $this->matchingHeaders($filters['type'] ?? null, $filters['q'] ?? '')
             ->addSelect('acReceiver', 'acVerifyStatus', 'adDateDoc1', 'adDateInv', 'adDateVAT', 'adDateDue');
         if (isset($filters['key'])) {
-            $pattern = $this->contains($filters['key']);
-            $query->where(fn ($field) => $field->where('acKey', 'like', $pattern)->orWhere('acKeyView', 'like', $pattern));
+            $key = $filters['key'];
+            $displayPattern = $this->contains($key);
+            $rawPattern = $this->contains(preg_match('/^\d[\d-]*$/D', $key) ? str_replace('-', '', $key) : $key);
+            $query->where(fn ($field) => $field->where('acKey', 'like', $rawPattern)->orWhere('acKeyView', 'like', $displayPattern));
         }
-        foreach (['supplier' => 'acIssuer', 'reference' => 'acDoc1', 'warehouse' => 'acReceiver'] as $key => $column) {
+        if (isset($filters['supplierId'])) {
+            $query->where('anIssuerQId', $filters['supplierId']);
+        } elseif (isset($filters['supplier'])) {
+            $query->where('acIssuer', 'like', $this->contains($filters['supplier']));
+        }
+        foreach (['reference' => 'acDoc1', 'warehouse' => 'acReceiver'] as $key => $column) {
             if (isset($filters[$key])) {
                 $query->where($column, 'like', $this->contains($filters[$key]));
             }
@@ -98,7 +121,7 @@ class PantheonInvoices
                 ->whereColumn('item.anMoveQId', 'tHE_Move.anQId'), 'and', $filters['linked'] === 'none');
         }
 
-        $sort = self::SORT[$filters['sort'] ?? 'date'];
+        $sort = self::SORT[$filters['sort'] ?? 'key'];
         $query->orderBy($sort, $filters['dir'] ?? 'desc');
 
         return $sort === 'acKey' ? $query : $query->orderByDesc('acKey');
@@ -109,13 +132,45 @@ class PantheonInvoices
         return $this->matchingHeaders($type, $search)->orderByDesc('adDate')->orderByDesc('acKey')->limit(12)->get();
     }
 
-    public function totals(string $from, string $until, ?string $type, string $search)
+    public function totals(string $from, string $until, ?string $type, string $search, bool $monthly = false)
     {
-        return $this->matchingHeaders($type, $search)
-            ->where('adDate', '>=', str_replace('-', '', $from))->where('adDate', '<', str_replace('-', '', $until))
+        $query = $this->periodHeaders($from, $until, $type, $search)
             ->select(['acDocType', 'acCurrency'])
             ->selectRaw('COUNT(*) AS document_count, SUM(anVATIn) AS input_vat, SUM(anForPay) AS payable')
-            ->groupBy('acDocType', 'acCurrency')->orderBy('acDocType')->orderBy('acCurrency')->get();
+            ->selectRaw('COUNT(anForPay) AS payable_count, MIN(anForPay) AS min_payable, MAX(anForPay) AS max_payable')
+            ->selectRaw("COUNT(DISTINCT NULLIF(LTRIM(RTRIM(acIssuer)), '')) AS supplier_count")
+            ->selectRaw('SUM(CASE WHEN anForPay > 0 THEN anForPay ELSE 0 END) AS positive_payable')
+            ->selectRaw('COUNT(CASE WHEN anForPay < 0 THEN 1 END) AS negative_count, SUM(CASE WHEN anForPay < 0 THEN anForPay ELSE 0 END) AS negative_payable')
+            ->groupBy('acDocType', 'acCurrency');
+
+        if ($monthly) {
+            $month = 'CONVERT(char(7), adDate, 120)';
+            $query->selectRaw("$month AS month")->groupByRaw($month)->orderBy('month');
+        }
+
+        return $query->orderBy('acDocType')->orderBy('acCurrency')->get();
+    }
+
+    public function rankedSuppliers(string $from, string $until, ?string $type)
+    {
+        $supplier = "NULLIF(LTRIM(RTRIM(acIssuer)), '')";
+        $positive = 'SUM(CASE WHEN anForPay > 0 THEN anForPay ELSE 0 END)';
+        $ranked = $this->periodHeaders($from, $until, $type, '')
+            ->select(['acDocType', 'acCurrency'])
+            ->selectRaw("$supplier AS supplier, COUNT(*) AS document_count, COUNT(anForPay) AS payable_count, SUM(anForPay) AS payable, $positive AS positive_payable")
+            ->selectRaw("SUM($positive) OVER (PARTITION BY acDocType, acCurrency) AS group_positive_payable")
+            ->selectRaw("ROW_NUMBER() OVER (PARTITION BY acDocType, acCurrency ORDER BY $positive DESC, $supplier) AS supplier_rank")
+            ->groupBy('acDocType', 'acCurrency')->groupByRaw($supplier)
+            ->havingRaw("$positive > 0");
+
+        return $this->db()->query()->fromSub($ranked, 'ranked_suppliers')->where('supplier_rank', '<=', 5)
+            ->orderBy('acDocType')->orderBy('acCurrency')->orderBy('supplier_rank')->get();
+    }
+
+    private function periodHeaders(string $from, string $until, ?string $type, string $search)
+    {
+        return $this->matchingHeaders($type, $search)
+            ->where('adDate', '>=', str_replace('-', '', $from))->where('adDate', '<', str_replace('-', '', $until));
     }
 
     public function quantities(array $keys)
@@ -161,9 +216,13 @@ class PantheonInvoices
             return null;
         }
 
+        $columns = ['anQId', 'anNo', 'acIdent', 'acName', 'anQty', 'acUM', 'anPrice', 'anRebate', 'acVATCode', 'anVAT'];
+        if ($lineLimit === null) {
+            array_push($columns, 'anPVOCVATBase', 'anPVOCForPay', 'anVATIn');
+        }
         $lines = $this->db()->table('dbo.tHE_MoveItem')->where('anMoveQId', $invoice->anQId)
             ->orderBy('anNo')->when($lineLimit, fn ($query) => $query->limit($lineLimit + 1))
-            ->get(['anQId', 'anNo', 'acIdent', 'acName', 'anQty', 'acUM', 'anPrice', 'anRebate', 'acVATCode', 'anVAT']);
+            ->get($columns);
         if ($lineLimit !== null) {
             return [
                 'invoice' => $invoice,

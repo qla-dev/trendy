@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, Calculator, Check, FileScan, FileText, LoaderCircle, UploadCloud, X } from 'lucide-react';
+import { Bot, Calculator, Check, ChevronDown, FileScan, FileText, LoaderCircle, Rocket, UploadCloud, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError, postApi, uploadApi } from './api';
 import { enterContent, exitContent, prefersReducedMotion } from './contentTransition';
@@ -8,10 +8,11 @@ import { canCalculateAmounts, checkGross, checkInvoice, checkLine, invoiceCheckL
 import { InvoiceOriginalPanel } from './InvoiceOriginalPanel';
 import { DateField, DecimalField } from './LocalizedFields';
 import { formatNumber } from './format';
-import { optimizationProfiles } from './Optimizations';
+import { useOptimizationProfiles } from './optimizationProfiles';
 import type { ScanSummary } from './ScanHistory';
-import { ExportButton, HeaderSearch, RecordTable, ScreenHeader, exportRows } from './records';
+import { DropdownSkeleton, ExportButton, FilterPopover, HeaderSearch, RecordTable, ScreenHeader } from './records';
 import { TokenIcon } from './TokenIcon';
+import { invoiceLineFields as lineFields, invoiceLineHeadings } from './invoiceLines';
 import './extraction.css';
 
 type DraftLine = {
@@ -30,12 +31,6 @@ export type Review = { id: string; scan: ScanSummary; original: Draft; draft: Dr
 const headerFields = {
   supplier: 'Dobavljač', reference: 'Broj fakture', date: 'Datum fakture', currency: 'Valuta',
   net: 'Osnovica', vat: 'PDV', total: 'Za plaćanje',
-} as const;
-const lineFields = {
-  code: 'Šifra', name: 'Naziv artikla', quantity: 'Količina', unit: 'JM',
-  unitPrice: 'Jed. cijena', discountPct: 'Rabat %', vatPct: 'PDV %',
-  lineNet: 'Iznos bez PDV-a',
-  lineGross: 'Iznos s PDV-om',
 } as const;
 const numeric = new Set(['net', 'vat', 'total', 'quantity', 'unitPrice', 'discountPct', 'vatPct', 'lineNet', 'lineGross']);
 const maxUploadSize = 10 * 1024 * 1024;
@@ -104,10 +99,11 @@ export function draftContext(reviews: Review[], activeId: string | null) {
   });
 }
 
-export default function Extraction({ token, reviews, activeId, actionSlot, onSelect, onChange, onSessionExpired, onScanCompleted }: {
+export default function Extraction({ token, reviews, activeId, actionSlot, onSelect, onChange, onSessionExpired, onScanCompleted, onAskAboutDrafts }: {
   token: string; reviews: Review[]; activeId: string | null;
   onSelect: (id: string) => void; onChange: (review: Review) => void; onSessionExpired: () => void;
   onScanCompleted: () => void;
+  onAskAboutDrafts: () => void;
   actionSlot: HTMLDivElement | null;
 }) {
   const [pending, setPending] = useState(false);
@@ -118,11 +114,14 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const [calculating, setCalculating] = useState(false);
   const [calculationError, setCalculationError] = useState('');
   const [file, setFile] = useState<File>();
+  const [optimizationAnchor, setOptimizationAnchor] = useState<HTMLButtonElement>();
   const [dragging, setDragging] = useState(false);
   const [search, setSearch] = useState('');
   const [params, setParams] = useSearchParams();
   const requested = params.get('optimizacija') ?? '';
-  const optimization = Object.hasOwn(optimizationProfiles, requested) ? requested : '';
+  const catalog = useOptimizationProfiles();
+  const optimization = catalog.profiles && Object.hasOwn(catalog.profiles, requested) ? requested : '';
+  const waitingForOptimization = Boolean(requested) && catalog.loading;
   const requestedScan = params.get('scan') ?? '';
   const cachedScan = reviews.some(({ id }) => id === requestedScan);
   const [historyError, setHistoryError] = useState<{ id: string; message: string }>();
@@ -135,7 +134,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const documentOpen = review?.scan.id === documentScanId;
   const lines = review?.draft.lines.map((line, index) => ({ line, index })).filter(({ line, index }) =>
     [line.code, line.name, line.unit, line.page, index + 1].some((value) => String(value ?? '').toLocaleLowerCase().includes(search.toLocaleLowerCase()))) ?? [];
-  const headings = ['R.br.', ...Object.values(lineFields), 'Str.', 'Provjera bez PDV-a', 'Provjera s PDV-om'];
+  const headings = invoiceLineHeadings;
   const reviewedDraft = review?.draft;
   const totals = reviewedDraft && checkInvoice(reviewedDraft.lines, reviewedDraft.net, reviewedDraft.vat, reviewedDraft.total);
   const canConfirm = Boolean(reviewedDraft?.reference?.trim() && reviewedDraft.supplier?.trim() && reviewedDraft.currency?.trim()
@@ -152,6 +151,19 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const progressMessage = pending
     ? { uploading: 'Šaljem izvornu fakturu…', reading: 'AI očitava fakturu…', checking: 'Pripremam provjeru iznosa…' }[scanPhase]
     : restoring ? 'Učitavam sačuvani nacrt…' : '';
+
+  function selectOptimization(id: string) {
+    const next = new URLSearchParams(params);
+    if (id) next.set('optimizacija', id);
+    else next.delete('optimizacija');
+    setParams(next, { replace: true });
+    optimizationAnchor?.focus({ preventScroll: true });
+    setOptimizationAnchor(undefined);
+  }
+
+  useEffect(() => {
+    if (!showIntake) setOptimizationAnchor(undefined);
+  }, [showIntake]);
 
   const openIntake = useCallback(() => {
     if (content.current) content.current.scrollTop = 0;
@@ -220,7 +232,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
 
   async function extract(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!file || uploadLocked) return;
+    if (!file || uploadLocked || waitingForOptimization) return;
     const request = new AbortController();
     setActiveRequest(request);
     setPending(true);
@@ -308,9 +320,11 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
       <ScreenHeader icon={FileScan} title="AI obrada faktura"
         description={review ? <ScanMetrics scan={review.scan} /> : 'Pregled i provjera AI nacrta'}>
         <HeaderSearch label="Pretraži stavke nacrta…" value={search} onSearch={setSearch} />
-        <ExportButton disabled={!lines.length} onExport={() => exportRows('alkus-stavke-nacrta.csv', headings,
-          lines.map(({ line, index }) => [index + 1, ...Object.keys(lineFields).map((key) => line[key as keyof typeof lineFields] ?? null), line.page,
-            invoiceCheckLabel(checkLine(line).state), invoiceCheckLabel(checkGross(line).state)]))} />
+        <ExportButton disabled={!lines.length} title="Stavke AI nacrta" filename="alkus-stavke-nacrta"
+          getData={() => ({ columns: headings,
+            rows: lines.map(({ line, index }) => [index + 1, ...Object.keys(lineFields).map((key) => line[key as keyof typeof lineFields] ?? null), line.page,
+              invoiceCheckLabel(checkLine(line).state), invoiceCheckLabel(checkGross(line).state)]),
+          })} />
         <button ref={documentButton} type="button" className="button secondary" disabled={!review?.scan.hasSource}
           aria-expanded={documentOpen} aria-controls={documentOpen ? 'invoice-original-panel' : undefined}
           onClick={() => { if (documentOpen) closeDocument(); else if (review) setDocumentScanId(review.scan.id); }}>
@@ -338,8 +352,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
         <form className="upload-panel" onSubmit={extract} aria-busy={pending}>
           <input ref={picker} id="invoice-upload" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
             hidden disabled={uploadLocked} onChange={(event) => pickFile(event.target.files)} />
-          <button className={`invoice-dropzone${dragging ? ' is-dragging' : ''}`} type="button" disabled={uploadLocked}
-            aria-describedby="invoice-upload-formats" onClick={() => picker.current?.click()}
+          <div className="invoice-dropzone-frame"
             onDragOver={(event) => {
               event.preventDefault();
               if (!uploadLocked) {
@@ -353,22 +366,36 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
               setDragging(false);
               pickFile(event.dataTransfer.files);
             }}>
-            <span className="invoice-drop-icon"><UploadCloud size={25} aria-hidden="true" /></span>
-            <span className="invoice-drop-title">{dragging ? 'Pusti fakturu ovdje' : file ? 'Zamijeni fakturu' : 'Prevuci fakturu ovdje'}</span>
-            <span className="invoice-picker-label">Odaberi datoteku</span>
-            <span id="invoice-upload-formats" className="muted">PDF, JPG ili PNG · do 10 MB</span>
-          </button>
-          <div className="invoice-optimization-select">
-            <label htmlFor="invoice-optimization">Optimizacija prompta</label>
-            <select id="invoice-optimization" value={optimization} disabled={pending} onChange={(event) => {
-              const next = new URLSearchParams(params);
-              if (event.target.value) next.set('optimizacija', event.target.value);
-              else next.delete('optimizacija');
-              setParams(next, { replace: true });
-            }}>
-              <option value="">Automatski prepoznaj dobavljača</option>
-              {Object.entries(optimizationProfiles).map(([id, profile]) => <option key={id} value={id}>{profile.supplier}</option>)}
-            </select>
+            <button className={`invoice-dropzone${dragging ? ' is-dragging' : ''}`} type="button" disabled={uploadLocked}
+              aria-describedby="invoice-upload-formats" onClick={() => picker.current?.click()}>
+              <span className="invoice-drop-icon"><UploadCloud size={25} aria-hidden="true" /></span>
+              <span className="invoice-drop-title">{dragging ? 'Pusti fakturu ovdje' : file ? 'Zamijeni fakturu' : 'Prevuci fakturu ovdje'}</span>
+              <span className="invoice-picker-label">Odaberi datoteku</span>
+              <span id="invoice-upload-formats" className="muted">PDF, JPG ili PNG · do 10 MB</span>
+            </button>
+            <button type="button" className={`filter-pill invoice-optimization-trigger${optimization ? ' chosen' : ''}`}
+              aria-haspopup="dialog" aria-expanded={!!optimizationAnchor}
+              aria-controls={optimizationAnchor ? 'invoice-optimization-options' : undefined}
+              onClick={(event) => setOptimizationAnchor(optimizationAnchor ? undefined : event.currentTarget)}>
+              <Rocket size={16} aria-hidden="true" />
+              <span>{catalog.profiles?.[optimization]?.supplier ?? 'Optimizacija prompta'}</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            {optimizationAnchor && <FilterPopover anchor={optimizationAnchor} id="invoice-optimization-options"
+              title="Optimizacija prompta" icon={Rocket} loading={catalog.loading}
+              onClose={() => setOptimizationAnchor(undefined)}>
+              {catalog.loading ? <DropdownSkeleton label="Učitavanje optimizacija…" /> : <div className="filter-options">
+                {[['', 'Automatski prepoznaj dobavljača'], ...Object.entries(catalog.profiles ?? {}).map(([id, profile]) => [id, profile.supplier])]
+                  .map(([id, title]) => {
+                    const selected = optimization === id;
+                    return <button type="button" key={id} aria-pressed={selected} data-filter-focus={selected ? '' : undefined}
+                      onClick={() => selectOptimization(id)}>
+                      <Rocket size={16} aria-hidden="true" /><span>{title}</span>{selected && <Check size={16} aria-hidden="true" />}
+                    </button>;
+                  })}
+                {catalog.failed && <p className="muted" role="status">Optimizacije trenutno nisu dostupne.</p>}
+              </div>}
+            </FilterPopover>}
           </div>
           {file && <div className="invoice-file-row">
             <FileText size={21} aria-hidden="true" />
@@ -376,14 +403,12 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             {!pending && <button className="icon-button" type="button" title="Ukloni datoteku" aria-label="Ukloni datoteku"
               onClick={() => { setFile(undefined); setError(''); }}><X size={17} /></button>}
           </div>}
-          <div className="invoice-intake-actions">
-            <p className="muted" role="status">{pending ? 'Čitam dokument i izdvajam stavke…'
-              : file ? 'Datoteka je spremna za obradu.' : ''}</p>
-            <button className="button primary" type="submit" disabled={!file || uploadLocked}>
-              {pending ? <LoaderCircle className="invoice-processing-icon" size={17} aria-hidden="true" /> : <FileScan size={17} aria-hidden="true" />}
-              {pending ? 'Pripremam nacrt…' : 'Pripremi nacrt'}
+          {file && <div className="invoice-intake-actions">
+            <p className="muted" role="status">Datoteka je spremna za obradu.</p>
+            <button className="button primary" type="submit" disabled={uploadLocked || waitingForOptimization}>
+              <FileScan size={17} aria-hidden="true" />Pripremi nacrt
             </button>
-          </div>
+          </div>}
           {error && <p className="notice" role="alert">{error}</p>}
         </form>
       </section>}
@@ -419,7 +444,12 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             )}
       </section>}
       {(review || loadingReview) && <>
-        <h2>Stavke{!loadingReview && ` (${lines.length})`}</h2>
+        {loadingReview && <div className="invoice-check-totals" aria-hidden="true">
+          {['Zbir stavki i osnovica', 'Ukupno za plaćanje'].map((title) =>
+            <section className="panel invoice-check-placeholder" key={title}>
+              <h3>{title}</h3><span className="skeleton-cell" /><span className="skeleton-cell" />
+            </section>)}
+        </div>}
         {totals && <div className="invoice-check-totals">
           <section className="panel"><h3>Zbir stavki i osnovica</h3>
             <div className="invoice-check-actions">
@@ -477,7 +507,9 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
         </ol>
         <span className="visually-hidden" role="status">{progressMessage}</span>
         {review && (review.optimization || review.requestedOptimization || !canConfirm) && <div className="invoice-review-actions">
-          {review.optimization && <p className="muted">Optimizacija prompta: {optimizationProfiles[review.optimization]?.supplier}</p>}
+          {review.optimization && <p className="muted">Optimizacija prompta: {catalog.loading
+            ? <span className="skeleton-cell" aria-hidden="true" />
+            : catalog.profiles?.[review.optimization]?.supplier ?? review.optimization}</p>}
           {review.requestedOptimization && !review.optimization && <p className="notice">
             Očitani dobavljač se ne podudara s odabranom optimizacijom. Pregledaj dobavljača i stavke uz original.
           </p>}
@@ -486,7 +518,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
         <Link className="muted invoice-history-link" to="/historija-skeniranja">AI Usage</Link>
         </div>
         {review && <footer className="invoice-review-buttons">
-          <Link to="/chat" state={{ includeDrafts: true }} className="button secondary"><Bot size={17} aria-hidden="true" />Pitaj LaraAI o nacrtima</Link>
+          <button type="button" className="button secondary" onClick={onAskAboutDrafts}><Bot size={17} aria-hidden="true" />Pitaj LaraAI o nacrtima</button>
           <button className="button primary" type="button" disabled={review.checked || !canConfirm || calculating}
             onClick={() => onChange({ ...review, checked: true })}><Check size={17} aria-hidden="true" />Označi provjerenim</button>
         </footer>}

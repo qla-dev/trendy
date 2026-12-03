@@ -1,0 +1,65 @@
+.usage-costs-toggle.is-active {
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
+}
+
+.usage-overview { padding: clamp(.9rem, 3vw, 1.5rem); }
+.usage-overview-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 1rem;
+}
+.usage-overview-heading p { margin-top: .25rem; }
+.usage-comparison { display: flex; flex-wrap: wrap; gap: .65rem 1.5rem; }
+.usage-comparison dt { color: var(--muted); font-size: .8rem; }
+.usage-comparison dd { margin: .22rem 0 0; font-size: 1.22rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.usage-chart, .usage-legend { list-style: none; padding: 0; margin: 1.2rem 0 0; }
+.usage-chart { display: grid; gap: .75rem; }
+.usage-chart li {
+  display: grid;
+  grid-template-columns: 3.1rem minmax(0, 1fr) minmax(4.5rem, auto);
+  gap: .6rem;
+  align-items: center;
+  font-size: .83rem;
+}
+.usage-chart-month { color: var(--muted); }
+.usage-chart li strong { text-align: end; font-variant-numeric: tabular-nums; }
+.usage-month-placeholder { width: 1.5rem; }
+.usage-amount-placeholder { width: 3.25rem; }
+.usage-chart-track.skeleton-cell { width: 100%; }
+.usage-chart-track { display: flex; height: .6rem; overflow: hidden; background: var(--canvas); border-radius: 1rem; }
+.usage-bar-chat { background: var(--accent); }
+.usage-bar-scan { background: #578687; }
+.usage-bar-calculation { background: #8570a4; }
+.usage-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; color: var(--muted); font-size: .8rem; }
+.usage-legend li { display: inline-flex; gap: .36rem; align-items: center; }
+.usage-legend li span { width: .6rem; height: .6rem; border-radius: 50%; }
+
+.usage-invoice-preview {
+  width: min(60rem, calc(100% - 2rem));
+  height: min(66rem, calc(100dvh - 2rem));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--popover-shadow);
+}
+.usage-invoice-preview[open] { display: flex; flex-direction: column; }
+.usage-invoice-preview::backdrop { background: #10152180; }
+.usage-invoice-preview-header {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+  padding: .55rem .8rem .55rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.usage-invoice-preview iframe { width: 100%; min-height: 0; flex: 1; border: 0; background: var(--canvas); }

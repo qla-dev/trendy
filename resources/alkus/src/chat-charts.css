@@ -1,0 +1,50 @@
+.chat-charts {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  margin-block: .85rem;
+}
+
+.chat-chart {
+  min-width: 0;
+  margin: 0;
+  padding: clamp(.75rem, 2vw, 1.25rem);
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+  background: var(--surface);
+}
+
+.chat-chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  margin-bottom: .75rem;
+}
+
+.chat-chart figcaption span,
+.chat-chart summary {
+  color: var(--muted);
+  font-size: .88rem;
+}
+
+.chat-chart-plot {
+  position: relative;
+  height: clamp(13rem, 37vh, 21rem);
+}
+
+.chat-chart summary {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: .65rem;
+  cursor: pointer;
+}
+
+.chat-chart details[open] summary {
+  margin-bottom: .5rem;
+}
+
+.chat-message:has(> .chat-markdown table) .chat-chart > details {
+  display: none;
+}

@@ -29,8 +29,13 @@ class InvoicePromptCatalog
 
     public static function matchedProfile(?string $supplier, ?string $selection): ?string
     {
-        $issuer = self::normalize($supplier ?? '');
-        foreach (self::eligible($selection) as $id => $profile) {
+        return self::findProfile($supplier ?? '', self::eligible($selection));
+    }
+
+    public static function findProfile(string $supplier, array $profiles): ?string
+    {
+        $issuer = self::normalize($supplier);
+        foreach ($profiles as $id => $profile) {
             foreach ($profile['aliases'] as $alias) {
                 $normalized = self::normalize($alias);
                 if ($issuer === $normalized || str_starts_with($issuer, $normalized.' ')) {

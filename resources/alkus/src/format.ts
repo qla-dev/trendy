@@ -3,6 +3,26 @@ export function formatDate(value: string | null | undefined, fallback = '—') {
   return date ? `${date[3]}.${date[2]}.${date[1]}` : fallback;
 }
 
+export const shortMonthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Avg', 'Sep', 'Okt', 'Nov', 'Dec'] as const;
+
+export function formatPantheonKeyInput(value: string) {
+  const digits = value.replace(/\D/g, '').slice(0, 13).replace(/^(\d{5})00(\d{6})$/, '$1$2');
+  return [digits.slice(0, 2), digits.slice(2, 5), digits.slice(5)].filter(Boolean).join('-');
+}
+
+export function invoiceStatusLabel(value: string | null | undefined) {
+  const code = value?.trim();
+  if (code === 'P') return 'Potvrđen';
+  if (code === 'N') return 'Nepotvrđen';
+  return code || '—';
+}
+
+export function formatMonth(value: string, includeYear = true) {
+  const [year, month] = value.split('-');
+  const name = shortMonthNames[Number(month) - 1];
+  return name ? (includeYear ? `${name} ${year}` : name) : value;
+}
+
 const sarajevoTime = new Intl.DateTimeFormat('en-GB', {
   day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
   timeZone: 'Europe/Sarajevo', hourCycle: 'h23',

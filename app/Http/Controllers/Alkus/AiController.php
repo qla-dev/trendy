@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Alkus;
 
 use App\Http\Controllers\Controller;
+use App\Services\Alkus\ChatConversations;
 use App\Services\Alkus\InvoiceChat;
 use App\Services\Alkus\InvoicePromptCatalog;
 use App\Services\Alkus\InvoiceScanHistory;
@@ -17,7 +18,21 @@ use RuntimeException;
 
 class AiController extends Controller
 {
-    public function chat(Request $request, InvoiceChat $chat, InvoiceScanHistory $history)
+    public function conversations(ChatConversations $conversations)
+    {
+        return response()->json(['conversations' => $conversations->summaries((int) Auth::guard('alkus')->id())])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function conversation(string $conversationId, ChatConversations $conversations)
+    {
+        $conversation = $conversations->find((int) Auth::guard('alkus')->id(), $conversationId);
+        abort_if($conversation === null, 404);
+
+        return response()->json($conversation)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function chat(Request $request, InvoiceChat $chat, InvoiceScanHistory $history, ChatConversations $conversations)
     {
         $data = $request->validate([
             'messages' => ['required', 'array', 'min:1', 'max:12'],
@@ -25,19 +40,32 @@ class AiController extends Controller
             'messages.*.role' => ['required', 'in:user,assistant'],
             'messages.*.content' => ['required', 'string', 'max:5000'],
             'draft' => ['nullable', 'string', 'max:16000'],
+            'conversationId' => ['sometimes', 'required', 'uuid'],
+            'revision' => ['required_with:conversationId', 'integer', 'min:0'],
         ]);
         abort_unless(array_is_list($data['messages']) && end($data['messages'])['role'] === 'user', 422, 'Unesite pitanje.');
-        $this->limit('chat', 10);
+        $question = end($data['messages'])['content'];
+        $user = Auth::guard('alkus')->user();
 
-        try {
-            $answer = $chat->answer($data['messages'], $data['draft'] ?? null);
-        } catch (DotenvException | RuntimeException $exception) {
-            throw_if($exception instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface, $exception);
-            abort(503, 'Pantheon trenutno nije dostupan. Pokušajte ponovo.');
+        $reply = function () use ($chat, $data, $history, $user) {
+            $this->limit('chat', 10);
+            try {
+                $answer = $chat->answer($data['messages'], $data['draft'] ?? null);
+            } catch (DotenvException | RuntimeException $exception) {
+                throw_if($exception instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface, $exception);
+                abort(503, 'Pantheon trenutno nije dostupan. Pokušajte ponovo.');
+            }
+
+            $history->recordChatReply($user);
+
+            return $answer;
+        };
+        $answer = isset($data['conversationId'])
+            ? $conversations->answer((int) $user->id, $data['conversationId'], (int) $data['revision'], $question, $reply)
+            : $reply();
+        if (isset($answer['conflict'])) {
+            return response()->json(['code' => 'chat_revision_conflict', 'message' => 'Razgovor je ažuriran.'], 409);
         }
-
-        $history->recordChatReply(Auth::guard('alkus')->user());
-
         return response()->json($answer)->header('Cache-Control', 'private, no-store');
     }
 

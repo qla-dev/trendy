@@ -3,7 +3,7 @@ import { CalendarDays } from 'lucide-react';
 import flatpickr from 'flatpickr';
 import type { Instance } from 'flatpickr/dist/types/instance';
 import type { CustomLocale } from 'flatpickr/dist/types/locale';
-import { decimalPattern, displayDecimal } from './format';
+import { decimalPattern, displayDecimal, shortMonthNames } from './format';
 import 'flatpickr/dist/flatpickr.min.css';
 import './localized-fields.css';
 
@@ -13,7 +13,7 @@ const bosnian: CustomLocale = {
     longhand: ['Nedjelja', 'Ponedjeljak', 'Utorak', 'Srijeda', 'Četvrtak', 'Petak', 'Subota'],
   },
   months: {
-    shorthand: ['Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Avg', 'Sep', 'Okt', 'Nov', 'Dec'],
+    shorthand: [...shortMonthNames],
     longhand: ['Januar', 'Februar', 'Mart', 'April', 'Maj', 'Juni', 'Juli', 'Avgust', 'Septembar', 'Oktobar', 'Novembar', 'Decembar'],
   },
   firstDayOfWeek: 1,

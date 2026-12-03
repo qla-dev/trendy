@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { Download, FileText, History } from 'lucide-react';
+import { ChartNoAxesColumn, Download, FileText, History } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, ApiError } from './api';
-import { formatDateTime, formatNumber } from './format';
-import { ExportButton, HeaderSearch, RecordTable, ScreenHeader, downloadCsv } from './records';
+import { formatDateTime, formatMonth, formatNumber } from './format';
+import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records';
+import { fetchExport } from './tableExport';
+import { UsageCosts } from './UsageCosts';
+import { collectRows, InfiniteTail, useInfinitePages } from './InfiniteList';
 
 export type ScanSummary = {
   id: number; sourceName: string; sourceMime: string; hasSource: boolean; createdAt: string;
@@ -20,51 +21,23 @@ type HistoryPage = {
   totals: { documents: number; tokens: number; costCents: number };
 };
 
-export const scanMoney = (cents: number) => `${formatNumber(cents / 100)} KM`;
 export const scanSource = (id: number) => `/alkus/api/scans/${id}/source`;
 export const scanStatusLabels = { completed: 'Očitano', processing: 'U obradi', failed: 'Neuspjelo' };
+const hasProcessingScans = (page: HistoryPage) => page.scans.some(({ status }) => status === 'processing');
 
-export default function ScanHistory({ onSessionExpired }: { onSessionExpired: () => void }) {
+export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
+  onSessionExpired: () => void; canGenerateInvoice: boolean;
+}) {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
   const month = params.get('month');
-  const query = params.toString();
-  const exportParams = new URLSearchParams(params);
-  exportParams.delete('page');
-  const [result, setResult] = useState<{ query: string; data?: HistoryPage; error?: string }>();
-  const current = result?.query === query ? result : undefined;
-  const data = current?.data;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let refresh: number;
-    let waiting = false;
-    async function load() {
-      try {
-        const data = await api<HistoryPage>(`scans?${query}`, { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        setResult({ query, data });
-        waiting = data.scans.some(({ status }) => status === 'processing');
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        if (error instanceof ApiError && error.status === 401) {
-          onSessionExpired();
-          return;
-        }
-        if (!waiting) setResult({ query, error: 'Evidencija AI potrošnje trenutno nije dostupna.' });
-      }
-      if (waiting && !controller.signal.aborted) refresh = window.setTimeout(load, 4000);
-    }
-    void load();
-    return () => { controller.abort(); window.clearTimeout(refresh); };
-  }, [query, onSessionExpired]);
-
-  function turnPage(page: number) {
-    const next = new URLSearchParams(params);
-    if (page > 1) next.set('page', String(page));
-    else next.delete('page');
-    setParams(next);
-  }
+  const showingCosts = params.get('view') === 'costs';
+  const activityParams = new URLSearchParams(params);
+  activityParams.delete('view');
+  activityParams.delete('page');
+  const result = useInfinitePages<HistoryPage>(showingCosts ? null : `scans?${activityParams}`, onSessionExpired, 0, hasProcessingScans);
+  const data = result.pages[0];
+  const scans = collectRows(result.pages, (page) => page.scans, (scan) => scan.id);
 
   function setFilter(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -74,18 +47,33 @@ export default function ScanHistory({ onSessionExpired }: { onSessionExpired: ()
     setParams(next);
   }
 
+  const costsToggle = <button className={`button secondary usage-costs-toggle${showingCosts ? ' is-active' : ''}`} type="button" data-content-toggle
+    onClick={() => {
+      setParams((previous) => {
+        const next = new URLSearchParams(previous);
+        if (showingCosts) next.delete('view');
+        else next.set('view', 'costs');
+        return next;
+      });
+    }}>{showingCosts ? <History size={17} aria-hidden="true" /> : <ChartNoAxesColumn size={17} aria-hidden="true" />}
+    {showingCosts ? 'Pregled' : 'Trošak'}</button>;
+
+  if (showingCosts) return <UsageCosts toggle={costsToggle} onSessionExpired={onSessionExpired} canGenerateInvoice={canGenerateInvoice} />;
+
   return <section className="workspace-page">
     <ScreenHeader icon={History} title="AI Usage"
-      description={data && `${data.month ? data.month.split('-').reverse().join('.') + '. · ' : ''}${data.totals.documents} dokumenata · ${data.totals.tokens} tokena · ${scanMoney(data.totals.costCents)} ukupno · ${scanMoney(data.tokenPriceCents)} po tokenu`}>
+      description={data ? `${data.month ? formatMonth(data.month) + ' · ' : ''}${data.totals.documents} dokumenata · ${formatNumber(data.totals.tokens, 0)} tokena`
+        : result.initialLoading && <span className="skeleton-cell" aria-hidden="true" />}>
       {month && <button className="button secondary" type="button" onClick={() => setFilter('month', '')}>Svi mjeseci</button>}
       <HeaderSearch label="Pretraži aktivnosti…" value={q} onSearch={(value) => setFilter('q', value)} />
-      <ExportButton disabled={!data?.scans.length}
-        onExport={() => downloadCsv(`scans/export?${exportParams}`, 'alkus-ai-usage.csv')} />
+      {costsToggle}
+      <ExportButton disabled={!scans.length} title="AI Usage" filename="alkus-ai-usage"
+        getData={(signal) => fetchExport(`scans/export?${activityParams}`, signal)} />
     </ScreenHeader>
-    <RecordTable title="AI Usage" headings={['Aktivnost / datoteka', 'Datum', 'Status', 'Stranice', 'Tokeni', 'Trošak', 'Akcije']} fixedActions
-      loading={!current} empty={current?.error ? <span role="alert">{current.error}</span>
-        : data && !data.scans.length ? 'Nema aktivnosti za prikaz.' : undefined}>
-      {data?.scans.map((scan) => <tr key={scan.id}>
+    <RecordTable title="AI Usage" headings={['Aktivnost / datoteka', 'Datum', 'Status', 'Stranice', 'Tokeni', 'Akcije']} fixedActions
+      loading={result.initialLoading} empty={scans.length ? undefined : result.error
+        ? <span role="alert">Evidencija AI potrošnje trenutno nije dostupna.</span> : 'Nema aktivnosti za prikaz.'}>
+      {scans.map((scan) => <tr key={scan.id}>
         <th scope="row">{scan.sourceName}</th>
         <td>{formatDateTime(scan.historyAt ?? scan.createdAt)}</td>
         <td><span className={scan.status === 'completed' ? 'status success' : 'status'}>
@@ -93,7 +81,6 @@ export default function ScanHistory({ onSessionExpired }: { onSessionExpired: ()
           {scan.error && <small className="scan-history-error">{scan.error}</small>}</td>
         <td>{scan.isChatReply || scan.calculationSourceId != null ? '—' : scan.pageCount}</td>
         <td>{scan.status === 'processing' ? `~${scan.estimatedTokens}` : scan.billedTokens}</td>
-        <td>{scan.status === 'processing' ? `~${scanMoney(scan.estimatedTokens * scan.tokenPriceCents)}` : scanMoney(scan.costCents)}</td>
         <td><div className="record-row-actions">
           {!scan.isChatReply && scan.status === 'completed' && <Link className="icon-button" to={`/obrada?scan=${scan.calculationSourceId ?? scan.id}`}
             title="Otvori nacrt" aria-label="Otvori nacrt"><FileText size={16} aria-hidden="true" /></Link>}
@@ -102,10 +89,6 @@ export default function ScanHistory({ onSessionExpired }: { onSessionExpired: ()
         </div></td>
       </tr>)}
     </RecordTable>
-    {data && (data.page > 1 || data.hasMore) && <nav className="pagination" aria-label="Stranice AI Usage">
-      {data.page > 1 && <button type="button" className="button secondary" onClick={() => turnPage(data.page - 1)}>Prethodna</button>}
-      <span>Stranica {data.page}</span>
-      {data.hasMore && <button type="button" className="button secondary" onClick={() => turnPage(data.page + 1)}>Sljedeća</button>}
-    </nav>}
+    <InfiniteTail {...result} />
   </section>;
 }

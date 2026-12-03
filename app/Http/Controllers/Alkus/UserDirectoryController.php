@@ -36,7 +36,7 @@ class UserDirectoryController extends Controller
         $rows = $this->filteredMembers($request)->limit(10001)->get(['name', 'username', 'email', 'role']);
         abort_if($rows->count() > 10000, 422, 'Suzi filtere na najviše 10.000 korisnika.');
 
-        return $csv->download('alkus-korisnici.csv', ['Ime', 'Korisničko ime', 'E-mail', 'Uloga'],
+        return $csv->respond($request, 'alkus-korisnici.csv', ['Ime', 'Korisničko ime', 'E-mail', 'Uloga'],
             $rows->map(fn ($user) => [$user->name, $user->username, $user->email, $user->role]));
     }
 

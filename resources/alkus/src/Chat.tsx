@@ -4,15 +4,24 @@ import { Link, useLocation } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Root, RootContent } from 'mdast';
-import { ApiError, postApi } from './api';
+import { api, ApiError, postApi } from './api';
 import { displayDecimal, formatDate } from './format';
 import { pickChatPrompts } from './chatPrompts';
 import { TableFrame } from './records';
 import { TypewriterText } from './TypewriterText';
+import { ChatChartFigure, type ChatChart } from './ChatCharts';
 
 type InvoiceSource = { key: string; reference: string };
 type FollowUp = { label: string; prompt: string };
-export type ChatMessage = { role: 'user' | 'assistant'; content: string; sources?: InvoiceSource[]; suggestions?: FollowUp[] };
+export type ChatMessage = { role: 'user' | 'assistant'; content: string; sources?: InvoiceSource[]; suggestions?: FollowUp[]; charts?: ChatChart[] };
+export type ConversationSummary = { id: string; title: string; updatedAt: string };
+export type Conversation = ConversationSummary & { messages: ChatMessage[] };
+type ChatReply = { answer: string; sources: InvoiceSource[]; suggestions: FollowUp[]; charts?: ChatChart[] };
+
+function historyMessage({ role, content, charts }: ChatMessage) {
+  const chartContext = charts?.length ? `\n\nPodaci grafikona: ${JSON.stringify(charts)}`.slice(0, 3800) : '';
+  return { role, content: content.slice(0, 5000 - chartContext.length) + chartContext };
+}
 const thinkingPhrases = ['razmišlja…', 'obrađuje pitanje…', 'priprema odgovor…'];
 const greetings = [
   'Šta želiš provjeriti?',
@@ -61,7 +70,9 @@ function renderMessage(content: string) {
     components={{
       a: ({ children }) => <span>{children}</span>,
       img: () => null,
-      table: ({ children }) => <TableFrame title="Tabela u odgovoru"><table className="data-table">{children}</table></TableFrame>,
+      table: ({ children }) => <TableFrame title="Tabela u odgovoru">
+        <table className="data-table">{children}</table>
+      </TableFrame>,
     }}>{content}</Markdown></div>;
 }
 
@@ -80,10 +91,15 @@ function Thinking() {
   );
 }
 
-export default function Chat({ token, messages, onMessages, drafts, onSessionExpired, onReplyCompleted }: {
+export default function Chat({ token, conversationId, messages, onMessages, drafts, onSessionExpired, onReplyCompleted, onRequireLogin,
+  prefillQuestion, onPrefill }: {
   token: string; messages: ChatMessage[]; onMessages: (messages: ChatMessage[]) => void;
+  conversationId?: string;
   drafts: string | null; onSessionExpired: () => void;
   onReplyCompleted: () => void;
+  onRequireLogin?: (question: string) => void;
+  prefillQuestion?: string;
+  onPrefill?: () => void;
 }) {
   const location = useLocation();
   const [question, setQuestion] = useState('');
@@ -124,7 +140,16 @@ export default function Chat({ token, messages, onMessages, drafts, onSessionExp
   }, []);
   const finishTyping = useCallback(() => setTypingIndex(null), []);
 
+  useEffect(() => {
+    if (!prefillQuestion) return;
+    setQuestion(prefillQuestion);
+    onPrefill?.();
+  }, [onPrefill, prefillQuestion]);
+
   useEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => {
+    if (location.state?.focusComposer) textarea.current?.focus({ preventScroll: true });
+  }, [location.key, location.state]);
   useLayoutEffect(() => { fitTextarea(textarea.current); }, [question]);
   useEffect(() => {
     const field = textarea.current;
@@ -162,6 +187,10 @@ export default function Chat({ token, messages, onMessages, drafts, onSessionExp
     event.preventDefault();
     const content = question.trim();
     if (!content || pending) return;
+    if (onRequireLogin) {
+      onRequireLogin(content);
+      return;
+    }
     const controller = new AbortController();
     request.current = controller;
     const next: ChatMessage[] = [...messages, { role: 'user', content }];
@@ -170,18 +199,32 @@ export default function Chat({ token, messages, onMessages, drafts, onSessionExp
     setQuestion('');
     setPending(content);
     try {
-      const { answer, sources, suggestions } = await postApi<{ answer: string; sources: InvoiceSource[]; suggestions: FollowUp[] }>('ai/chat', token, {
-        messages: next.slice(-11).map(({ role, content }) => ({ role, content: content.slice(0, 5000) })),
+      const { answer, sources, suggestions, charts } = await postApi<ChatReply>('ai/chat', token, {
+        messages: next.slice(-11).map(historyMessage),
+        conversationId,
+        revision: messages.length,
         draft: location.state?.includeDrafts === true && withoutDrafts !== location.key ? drafts : null,
       }, controller.signal);
       if (controller.signal.aborted) return;
       onReplyCompleted();
       setTypingIndex(next.length);
-      onMessages([...next, { role: 'assistant', content: answer, sources, suggestions }]);
+      onMessages([...next, { role: 'assistant', content: answer, sources, suggestions, charts }]);
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof ApiError && error.status === 401) onSessionExpired();
-      else setError(error instanceof ApiError && error.status < 504 ? error.message : 'LaraAI trenutno nije dostupna.');
+      else if (error instanceof ApiError && error.code === 'chat_revision_conflict' && conversationId) {
+        try {
+          const saved = await api<Conversation>(`ai/conversations/${conversationId}`, { signal: controller.signal });
+          if (controller.signal.aborted) return;
+          onMessages(saved.messages);
+          onReplyCompleted();
+          if (saved.messages[messages.length]?.content === content) return;
+          setError('Učitan je ažurirani razgovor. Ponovite slanje pitanja.');
+        } catch {
+          if (controller.signal.aborted) return;
+          setError('Ažurirani razgovor trenutno nije dostupan.');
+        }
+      } else setError(error instanceof ApiError && error.status < 504 ? error.message : 'LaraAI trenutno nije dostupna.');
       setQuestion((current) => current || content);
     } finally {
       if (!controller.signal.aborted) setPending('');
@@ -215,7 +258,10 @@ export default function Chat({ token, messages, onMessages, drafts, onSessionExp
                 {message.role === 'assistant' ? <>
                   {index === typingIndex
                     ? <TypewriterText text={message.content} render={renderMessage} onUpdate={scrollToReply} onComplete={finishTyping} />
-                    : renderMessage(message.content)}
+                    : message.content && renderMessage(message.content)}
+                  {index !== typingIndex && !!message.charts?.length && <div className="chat-charts">
+                    {message.charts.map((chart, chartIndex) => <ChatChartFigure key={chartIndex} chart={chart} />)}
+                  </div>}
                   {index !== typingIndex && !!message.sources?.length && <nav aria-label="Izvorni Pantheon dokumenti" className="chat-sources">
                     {message.sources.map((source) => <Link key={source.key} to={`/fakture/${source.key}`} title={source.key}><FileText size={14} />{source.reference || source.key}</Link>)}
                   </nav>}

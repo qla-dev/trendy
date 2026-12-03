@@ -1,37 +1,52 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Bot, FileScan, History, LogOut, MessageCircle, PanelLeftClose, PanelLeftOpen, ReceiptText, Rocket, SquarePen, UsersRound } from 'lucide-react';
-import { Link, NavLink, matchPath, useLocation, useNavigate, type Location } from 'react-router-dom';
+import { ArrowUpRight, Bot, FileScan, History, LogIn, LogOut, MessageCircle, PanelLeftClose, PanelLeftOpen, ReceiptText, Rocket, SquarePen, Truck, UsersRound } from 'lucide-react';
+import { Link, NavLink, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { api, ApiError, invoiceNumber, type Invoice, type InvoicePage, type Session } from './api';
 import { enterContent, exitContent, prefersReducedMotion } from './contentTransition';
 import { MonthlyScanUsage } from './MonthlyScanUsage';
-import { optimizationProfiles } from './Optimizations';
+import { useOptimizationProfiles } from './optimizationProfiles';
+import { DropdownSkeleton } from './records';
+import { useSuppliers } from './SupplierPicker';
+import { InfiniteTail } from './InfiniteList';
+import type { ConversationSummary } from './Chat';
 import { formatDate, formatDateTime } from './format';
 import { scanStatusLabels, type ScanSummary } from './ScanHistory';
 import { ThemeToggle } from './ThemeToggle';
 import alkusLogo from './alkus-logo.png';
 
 const navigation = [
-  { label: 'Ulazne fakture', to: '/', icon: ReceiptText },
+  { label: 'Ulazne fakture', to: '/fakture', icon: ReceiptText },
   { label: 'AI Usage', to: '/historija-skeniranja', icon: History },
   { label: 'Optimizacije', to: '/optimizacije', icon: Rocket },
-  { label: 'LaraAI', to: '/chat', icon: Bot },
+  { label: 'LaraAI', to: '/', icon: Bot },
+  { label: 'Dobavljači', to: '/dobavljaci', icon: Truck },
   { label: 'Korisnici', to: '/korisnici', icon: UsersRound },
 ] as const;
 type WorkspacePath = (typeof navigation)[number]['to'];
 const dockingMedia = '(min-width: 56rem)';
+function contentKey({ pathname, search }: Location, conversationId: string) {
+  if (pathname === '/') return `/chat:${conversationId}`;
+  const params = new URLSearchParams(search);
+  if (pathname === '/historija-skeniranja' && params.get('view') === 'costs') return pathname + '?view=costs';
+  if (pathname === '/dobavljaci' && params.get('optimized') === '1') return pathname + '?optimized=1';
+  return pathname;
+}
 
 export function Workspace({ user, busy, onLogout, onSessionExpired, conversations, conversationId, scanUsageRevision,
-  onOpenConversation, onNewConversation, children }: {
-  user: NonNullable<Session['user']>;
+  conversationsLoading, conversationsError, onOpenConversation, onNewConversation, onLogin, children }: {
+  user: Session['user'];
   busy: boolean;
   onLogout: () => void;
   onSessionExpired: () => void;
-  conversations: { id: number; title: string }[];
-  conversationId: number;
+  conversations: ConversationSummary[];
+  conversationId: string;
+  conversationsLoading?: boolean;
+  conversationsError?: string;
   scanUsageRevision: number;
-  onOpenConversation: (id: number) => void;
+  onOpenConversation: (id: string) => void;
   onNewConversation: () => void;
-  children: (location: Location, actionSlot: HTMLDivElement | null) => ReactNode;
+  onLogin?: () => void;
+  children: (location: Location, actionSlot: HTMLDivElement | null, conversationId: string) => ReactNode;
 }) {
   const [dockPreference, setDockPreference] = useState(() => localStorage.getItem('orderflow.sidebar.docked') === 'true');
   const [canDock, setCanDock] = useState(() => window.matchMedia(dockingMedia).matches);
@@ -43,27 +58,58 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
   const [recentScans, setRecentScans] = useState<ScanSummary[]>();
   const [scanError, setScanError] = useState(false);
   const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const account = useRef<HTMLDivElement>(null);
+  const accountTrigger = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLDivElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const panelHeading = useRef<HTMLHeadingElement>(null);
+  const panelContent = useRef<HTMLDivElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
-  const [displayedLocation, setDisplayedLocation] = useState(location);
+  const [displayed, setDisplayed] = useState({ location, conversationId });
+  const displayedLocation = displayed.location;
+  const requested = useRef(displayed);
   const content = useRef<HTMLDivElement>(null);
-  const enteredPath = useRef(location.pathname);
-  const pageLocation = location.pathname === displayedLocation.pathname ? location : displayedLocation;
-  const isChat = Boolean(matchPath('/chat', pageLocation.pathname));
-  const isExtraction = pageLocation.pathname === '/obrada';
+  const currentContent = contentKey(location, conversationId);
+  const displayedContent = contentKey(displayedLocation, displayed.conversationId);
+  const enteredContent = useRef(displayedContent);
+  const focusViewToggle = useRef(false);
+  const pageLocation = currentContent === displayedContent ? location : displayedLocation;
+  const pageConversationId = currentContent === displayedContent ? conversationId : displayed.conversationId;
+  const isChat = !user || pageLocation.pathname === '/' || pageLocation.pathname === '/chat';
+  const isExtraction = Boolean(user) && pageLocation.pathname === '/obrada';
   const usesViewport = isChat || isExtraction;
-  const active = navigation.find(({ to }) => to === (isExtraction ? '/historija-skeniranja' : pageLocation.pathname)) ?? navigation[0];
-  const docked = dockPreference && canDock;
+  const activePath = isChat ? '/' : isExtraction ? '/historija-skeniranja' : pageLocation.pathname;
+  const active = navigation.find(({ to }) => to === activePath) ?? navigation[0];
+  const docked = Boolean(user) && dockPreference && canDock;
   const dockedSection = dockPreview?.locationKey === location.key ? dockPreview.section : active.to;
-  const panelSection = docked ? dockedSection : hovered ?? opened;
+  const panelSection = user ? (docked ? dockedSection : hovered ?? opened) : null;
   const panel = navigation.find(({ to }) => to === panelSection);
-  const showInvoices = panel?.to === '/';
+  const showInvoices = panel?.to === '/fakture';
   const showScans = panel?.to === '/historija-skeniranja';
   const showOptimizations = panel?.to === '/optimizacije';
-  const initials = user.name.trim().split(/\s+/).slice(0, 2).map((name) => name.charAt(0).toUpperCase()).join('');
+  const showSuppliers = panel?.to === '/dobavljaci';
+  const catalog = useOptimizationProfiles(showOptimizations);
+  const supplierDirectory = useSuppliers('', onSessionExpired, 160, showSuppliers);
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    const outside = (event: PointerEvent) => {
+      if (!account.current?.contains(event.target as Node)) setAccountOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setAccountOpen(false);
+      accountTrigger.current?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [accountOpen]);
 
   useEffect(() => {
     const media = window.matchMedia(dockingMedia);
@@ -98,7 +144,7 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
     const timer = window.setTimeout(() => {
       setInvoiceError(false);
       api<InvoicePage>('invoices?sort=date&dir=desc', { signal: controller.signal })
-        .then(({ invoices }) => setInvoices(invoices.slice(0, 8)))
+        .then(({ invoices }) => { if (!controller.signal.aborted) setInvoices(invoices.slice(0, 8)); })
         .catch((error) => {
           if (controller.signal.aborted) return;
           if (error instanceof ApiError && error.status === 401) onSessionExpired();
@@ -131,27 +177,41 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
   }, [showScans, scanUsageRevision, onSessionExpired]);
 
   useLayoutEffect(() => {
-    if (location.pathname === displayedLocation.pathname) {
-      if (location !== displayedLocation) setDisplayedLocation(location);
-      return;
+    const next = { location, conversationId };
+    requested.current = next;
+    if (currentContent === displayedContent && (location !== displayedLocation || conversationId !== displayed.conversationId)) {
+      setDisplayed(next);
     }
+  }, [currentContent, displayedContent, location, displayedLocation, conversationId, displayed.conversationId]);
+
+  useLayoutEffect(() => {
+    if (currentContent === displayedContent) return;
     const panel = content.current;
+    focusViewToggle.current = requested.current.location.pathname === displayedLocation.pathname
+      && Boolean(document.activeElement?.matches('[data-content-toggle]'));
     if (!panel || prefersReducedMotion()) {
-      setDisplayedLocation(location);
+      setDisplayed(requested.current);
       return;
     }
     const exit = exitContent(panel);
-    exit.onfinish = () => setDisplayedLocation(location);
+    exit.onfinish = () => setDisplayed(requested.current);
     return () => exit.cancel();
-  }, [location, displayedLocation]);
+  }, [currentContent, displayedContent, displayedLocation.pathname]);
 
   useLayoutEffect(() => {
-    if (enteredPath.current === displayedLocation.pathname) return;
-    enteredPath.current = displayedLocation.pathname;
+    if (enteredContent.current === displayedContent) return;
+    enteredContent.current = displayedContent;
+    window.scrollTo(0, 0);
+    if (focusViewToggle.current) {
+      const toggle = content.current?.querySelector<HTMLElement>('[data-content-toggle][aria-pressed="true"]')
+        ?? content.current?.querySelector<HTMLElement>('[data-content-toggle]');
+      toggle?.focus({ preventScroll: true });
+    }
+    focusViewToggle.current = false;
     if (!content.current || prefersReducedMotion()) return;
     const enter = enterContent(content.current);
     return () => enter.cancel();
-  }, [displayedLocation.pathname]);
+  }, [displayedContent]);
 
   function closePanel() {
     setHovered(null);
@@ -172,40 +232,63 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
       <aside className="workspace-sidebar" aria-label="Navigacija radnog prostora">
         <div className="sidebar-brand">
           <button ref={launcher} className="icon-button sidebar-toggle" type="button" aria-label="LaraAI" title="LaraAI"
-            aria-current={isChat ? 'page' : undefined} aria-expanded={panel?.to === '/chat'}
-            aria-controls={panel?.to === '/chat' ? 'workspace-panel' : undefined}
-            onPointerEnter={(event) => { if (!docked && event.pointerType === 'mouse') setHovered('/chat'); }}
+            aria-current={isChat ? 'page' : undefined} aria-expanded={panel?.to === '/'}
+            aria-controls={panel?.to === '/' ? 'workspace-panel' : undefined}
+            onPointerEnter={(event) => { if (user && !accountOpen && !docked && event.pointerType === 'mouse') setHovered('/'); }}
             onClick={() => {
-              if (location.pathname !== '/chat') {
+              if (!user) { onLogin?.(); return; }
+              if (location.pathname !== '/') {
                 closePanel();
-                navigate('/chat');
+                navigate('/');
                 return;
               }
               if (docked) {
-                setDockPreview({ locationKey: location.key, section: '/chat' });
+                setDockPreview({ locationKey: location.key, section: '/' });
                 panelHeading.current?.focus();
                 return;
               }
-              if (opened === '/chat') closePanel();
-              else { setHovered(null); setOpened('/chat'); }
+              if (opened === '/') closePanel();
+              else { setHovered(null); setOpened('/'); }
             }}>
             <Bot size={19} aria-hidden="true" />
           </button>
         </div>
         <nav aria-label="Glavni meni" className="sidebar-nav">
-          {navigation.filter(({ to }) => to !== '/chat' && (to !== '/korisnici' || user.canManageUsers)).map(({ icon: Icon, label, to }) => (
-            <NavLink key={to} to={to} end={to === '/'} aria-label={label} title={label}
-              onPointerEnter={(event) => { if (!docked && event.pointerType === 'mouse') setHovered(to); }}
+          {navigation.filter(({ to }) => to !== '/' && to !== '/korisnici').map(({ icon: Icon, label, to }) => (
+            <NavLink key={to} to={to} end={to === '/fakture'} aria-label={label} title={label}
+              onPointerEnter={(event) => { if (user && !accountOpen && !docked && event.pointerType === 'mouse') setHovered(to); }}
               onClick={closePanel}
-              className={`sidebar-item${(to === '/' && location.pathname.startsWith('/fakture/'))
+              className={`sidebar-item${(to === '/fakture' && location.pathname.startsWith('/fakture/'))
                 || (to === '/historija-skeniranja' && isExtraction) ? ' active' : ''}`}>
               <Icon size={19} aria-hidden="true" />
             </NavLink>
           ))}
         </nav>
-        <div className="sidebar-account">
-          <span className="avatar" title={user.name} aria-label={user.name}>{initials || 'A'}</span>
-          <button className="icon-button logout-button" type="button" onClick={onLogout} disabled={busy} aria-label="Odjava" title="Odjava"><LogOut size={18} /></button>
+        <div className="sidebar-account" ref={account} onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setAccountOpen(false);
+        }}>
+          <button ref={accountTrigger} className="icon-button account-trigger" type="button" aria-label={user ? 'Meni računa' : 'Otvori prijavu'}
+            aria-expanded={accountOpen} aria-controls={accountOpen ? 'workspace-account-menu' : undefined}
+            onClick={() => { closePanel(); if (user) setAccountOpen(!accountOpen); else onLogin?.(); }}>
+            <img src={alkusLogo} alt="" width="34" height="34" />
+          </button>
+          {user && accountOpen && <nav id="workspace-account-menu" className="account-popover" aria-label="Meni računa">
+            <div className="account-popover-identity">
+              <img src={alkusLogo} alt="" width="30" height="30" />
+              <div><strong>{user.name}</strong><small>Alkus</small></div>
+            </div>
+            <Link to="/historija-skeniranja" className="workspace-panel-row" onClick={() => {
+              setAccountOpen(false);
+              accountTrigger.current?.focus();
+            }}><History size={17} aria-hidden="true" />AI Usage</Link>
+            {user.canManageUsers && <Link to="/korisnici" className="workspace-panel-row" onClick={() => {
+              setAccountOpen(false);
+              accountTrigger.current?.focus();
+            }}><UsersRound size={17} aria-hidden="true" />Korisnici</Link>}
+            <button type="button" className="workspace-panel-row" onClick={onLogout} disabled={busy}>
+              <LogOut size={17} aria-hidden="true" />{busy ? 'Odjava…' : 'Odjava'}
+            </button>
+          </nav>}
         </div>
       </aside>
       {panel && (
@@ -217,8 +300,8 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
               {docked ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
             </button>}
           </div>
-          <div className="workspace-panel-content">
-            {panel.to === '/chat' ? <>
+          <div className="workspace-panel-content" ref={panelContent}>
+            {panel.to === '/' ? <>
               <button className="workspace-panel-action" type="button" onClick={() => { closePanel(); onNewConversation(); }}>
                 <SquarePen size={17} /> Novi razgovor
               </button>
@@ -230,17 +313,18 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
                     <MessageCircle size={16} aria-hidden="true" /><span>{title}</span>
                   </button>
                 </li>)}
-              </ul> : <p className="muted">Još nema razgovora.</p>}
+              </ul> : conversationsLoading ? <DropdownSkeleton label="Učitavanje razgovora…" />
+                : <p className="muted" role="status">{conversationsError || 'Još nema razgovora.'}</p>}
             </> : <>
               <Link className="workspace-panel-action" to={panel.to} onClick={closePanel}>
                 <panel.icon size={17} aria-hidden="true" /> {showInvoices ? 'Sve ulazne fakture'
-                  : showScans ? 'Sva skeniranja' : showOptimizations ? 'Sve optimizacije' : panel.label}
+                  : showScans ? 'Sva skeniranja' : showOptimizations ? 'Sve optimizacije' : showSuppliers ? 'Svi dobavljači' : panel.label}
                 <ArrowUpRight size={15} aria-hidden="true" />
               </Link>
               {showInvoices && <>
                 <h3>Najnovije fakture</h3>
                 {invoiceError ? <p className="muted" role="status">Fakture trenutno nisu dostupne.</p>
-                  : !invoices ? <p className="muted" role="status">Učitavanje faktura…</p>
+                  : !invoices ? <DropdownSkeleton label="Učitavanje faktura…" detailed />
                   : !invoices.length ? <p className="muted">Nema ulaznih faktura.</p>
                   : <ul className="workspace-panel-list">
                     {invoices.map((invoice) => <li key={invoice.acKey}>
@@ -260,7 +344,7 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
                 </Link>
                 <h3>Najnovija skeniranja</h3>
                 {scanError ? <p className="muted" role="status">Skeniranja trenutno nisu dostupna.</p>
-                  : !recentScans ? <p className="muted" role="status">Učitavanje skeniranja…</p>
+                  : !recentScans ? <DropdownSkeleton label="Učitavanje skeniranja…" detailed />
                   : !recentScans.length ? <p className="muted">Nema skeniranih faktura.</p>
                   : <ul className="workspace-panel-list">
                     {recentScans.map((scan) => <li key={scan.id}>
@@ -275,15 +359,33 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
               </>}
               {showOptimizations && <>
                 <h3>Dobavljači</h3>
-                <ul className="workspace-panel-list">
-                  {Object.entries(optimizationProfiles).map(([id, { supplier, focus }]) => <li key={id}>
+                {catalog.loading ? <DropdownSkeleton label="Učitavanje dobavljača…" detailed />
+                  : catalog.failed ? <p className="muted" role="status">Optimizacije trenutno nisu dostupne.</p>
+                  : <ul className="workspace-panel-list">
+                  {Object.entries(catalog.profiles ?? {}).map(([id, { supplier, focus }]) => <li key={id}>
                     <Link className="workspace-panel-row" to={`/optimizacije?prompt=${encodeURIComponent(id)}#optimization-prompt`} onClick={closePanel}
                       aria-current={new URLSearchParams(location.search).get('prompt') === id ? 'true' : undefined}>
                       <Rocket size={16} aria-hidden="true" />
                       <span><strong>{supplier}</strong><small>{focus}</small></span>
                     </Link>
                   </li>)}
-                </ul>
+                </ul>}
+              </>}
+              {showSuppliers && <>
+                <h3>Pantheon šifrarnik</h3>
+                {supplierDirectory.initialLoading ? <DropdownSkeleton label="Učitavanje dobavljača…" detailed />
+                  : !supplierDirectory.suppliers.length ? <p className="muted" role="status">
+                    {supplierDirectory.error ? 'Dobavljači trenutno nisu dostupni.' : 'Nema dobavljača.'}
+                  </p>
+                    : <ul className="workspace-panel-list">
+                      {supplierDirectory.suppliers.map(({ id, name, post, country, code }) => <li key={id}>
+                        <Link className="workspace-panel-row" to={`/fakture?${new URLSearchParams({ supplierId: id, supplier: name })}`} onClick={closePanel}>
+                          <Truck size={16} aria-hidden="true" />
+                          <span><strong>{name}</strong><small>{[code, post, country].filter(Boolean).join(' · ')}</small></span>
+                        </Link>
+                      </li>)}
+                    </ul>}
+                <InfiniteTail {...supplierDirectory} root={panelContent} />
               </>}
             </>}
           </div>
@@ -292,20 +394,26 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
       </div>
       <div className="workspace-main">
         <header className="workspace-topbar">
-          <div className="workspace-identity"><img src={alkusLogo} width="29" height="29" alt="" /> <span className="workspace-name">Alkus</span><span className="crumb">{isExtraction ? 'AI obrada' : active.label}</span></div>
+          <div className="workspace-identity"><Link to="/" className="wordmark">Orderflow<span>.ai</span></Link>
+            {!docked && <span className="crumb">{isExtraction ? 'AI obrada' : active.label}</span>}</div>
           <div className="topbar-actions">
             <ThemeToggle />
+            {user ? <>
             <MonthlyScanUsage revision={scanUsageRevision} />
-            <Link to="/chat" className="button secondary topbar-action" aria-label="Pitaj LaraAI"><Bot size={17} /><span>Pitaj LaraAI</span></Link>
+            <button type="button" className="button secondary topbar-action" aria-label="Pitaj LaraAI"
+              onClick={() => { closePanel(); onNewConversation(); }}><Bot size={17} aria-hidden="true" /><span>Pitaj LaraAI</span></button>
             <div className="topbar-action-slot" ref={setActionSlot}>
               {!isExtraction && <Link to="/obrada" className="button primary topbar-action" aria-label="Nova faktura" title="Nova faktura">
                 <FileScan size={16} aria-hidden="true" /><span>Nova faktura</span>
               </Link>}
             </div>
+            </> : <button type="button" className="button primary" onClick={onLogin}>
+              <LogIn size={17} aria-hidden="true" />Prijavi se
+            </button>}
           </div>
         </header>
         <main className="workspace-content" id="main-content">
-          <div className="workspace-route" ref={content}>{children(pageLocation, actionSlot)}</div>
+          <div className="workspace-route" ref={content}>{children(pageLocation, actionSlot, pageConversationId)}</div>
         </main>
       </div>
     </div>

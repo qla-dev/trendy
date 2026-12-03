@@ -1,26 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, FileScan, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import catalog from '../invoice-optimizations.json';
-import { ExportButton, HeaderSearch, RecordTable, ScreenHeader, exportRows } from './records';
+import { useOptimizationProfiles } from './optimizationProfiles';
+import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records';
+import { useDisplayedContent } from './contentTransition';
 
-export const optimizationProfiles: Record<string, {
-  supplier: string; aliases: string[]; samples: string; focus: string; rules: string[];
-}> = catalog;
-
-const profiles = Object.entries(optimizationProfiles);
 const headings = ['Dobavljač', 'Prilagodba prompta', 'Pregledani dokumenti', 'Akcije'];
 
 export default function Optimizations() {
+  const catalog = useOptimizationProfiles();
+  const profiles = Object.entries(catalog.profiles ?? {});
   const [search, setSearch] = useState('');
   const [params, setParams] = useSearchParams();
   const { hash } = useLocation();
   const prompt = useRef<HTMLElement>(null);
   const opened = params.get('prompt');
+  const pendingPrompt = opened && catalog.profiles && Object.hasOwn(catalog.profiles, opened) ? opened : null;
+  const displayedPrompt = useDisplayedContent(pendingPrompt, prompt);
   const filter = search.toLocaleLowerCase('bs');
   const matches = profiles.filter(([, profile]) =>
     [profile.supplier, profile.focus, ...profile.aliases].some((value) => value.toLocaleLowerCase('bs').includes(filter)));
-  const selected = profiles.find(([id]) => id === opened)?.[1];
+  const selected = displayedPrompt ? catalog.profiles?.[displayedPrompt] : undefined;
 
   useEffect(() => {
     if (selected && hash === '#optimization-prompt') prompt.current?.scrollIntoView({ block: 'nearest' });
@@ -36,12 +36,14 @@ export default function Optimizations() {
   return <section className="workspace-page">
     <ScreenHeader icon={SlidersHorizontal} title="Optimizacije" description="Promptovi za očitanje faktura po dobavljaču">
       <HeaderSearch label="Pretraži optimizacije…" value={search} onSearch={setSearch} />
-      <ExportButton disabled={!matches.length} onExport={() => exportRows('alkus-optimizacije.csv',
-        [...headings.slice(0, -1), 'Upute prompta'],
-        matches.map(([, { supplier, focus, samples, rules }]) => [supplier, focus, samples, rules.join('\n')]))} />
+      <ExportButton disabled={!matches.length} title="Optimizacije prompta" filename="alkus-optimizacije"
+        getData={() => ({ columns: [...headings.slice(0, -1), 'Upute prompta'],
+          rows: matches.map(([, { supplier, focus, samples, rules }]) => [supplier, focus, samples, rules.join('\n')]),
+        })} />
     </ScreenHeader>
     <RecordTable title="Optimizacije prompta" headings={headings} className="optimization-table" fixedActions
-      empty={!matches.length ? 'Nema optimizacija za ovu pretragu.' : undefined}>
+      loading={catalog.loading} empty={catalog.failed ? <span role="alert">Optimizacije trenutno nisu dostupne.</span>
+        : !matches.length ? 'Nema optimizacija za ovu pretragu.' : undefined}>
       {matches.map(([id, { supplier, focus, samples }]) => <tr key={id}>
         <th scope="row">{supplier}</th>
         <td>{focus}</td>
@@ -55,7 +57,8 @@ export default function Optimizations() {
         </div></td>
       </tr>)}
     </RecordTable>
-    {selected && <section ref={prompt} className="panel optimization-prompt" id="optimization-prompt" aria-labelledby="optimization-prompt-title">
+    {selected && <section ref={prompt} className="panel optimization-prompt" id="optimization-prompt"
+      aria-labelledby="optimization-prompt-title" inert={displayedPrompt !== pendingPrompt}>
       <h2 id="optimization-prompt-title">{selected.supplier}</h2>
       <ul>{selected.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
     </section>}
