@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { Bot, Calculator, Check, ChevronDown, FileScan, FileText, LoaderCircle, Package, Rocket, Truck, UploadCloud, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError, postApi, uploadApi } from './api';
+import type { ChatMessage } from './Chat';
 import { enterContent, exitContent, prefersReducedMotion } from './contentTransition';
 import { canCalculateAmounts, checkGross, checkInvoice, checkLine, invoiceCheckLabel, InvoiceCheck } from './InvoiceChecks';
 import { InvoiceOriginalPanel } from './InvoiceOriginalPanel';
 import { InvoiceArticlePicker } from './InvoiceArticlePicker';
+import { ScanChatSidebar } from './ScanChatSidebar';
 import { DateField, DecimalField } from './LocalizedFields';
 import { displayDecimal, formatNumber } from './format';
 import { loadOptimizationProfiles, useOptimizationProfiles } from './optimizationProfiles';
@@ -73,9 +75,8 @@ function AmountHelpButton({ className, calculating, disabled, onClick }: {
   </button>;
 }
 
-export function draftContext(reviews: Review[], activeId: string | null) {
-  const active = reviews.find(({ id }) => id === activeId);
-  const changes = active && {
+function draftContext(active: Review) {
+  const changes = {
     header: Object.keys(headerFields).flatMap((field) => {
       const key = field as keyof typeof headerFields;
       return active.original[key] === active.draft[key] ? [] : [{ field: headerFields[key], before: brief(active.original[key]), after: brief(active.draft[key]) }];
@@ -90,25 +91,28 @@ export function draftContext(reviews: Review[], activeId: string | null) {
     }),
   };
   return JSON.stringify({
-    drafts: reviews.slice(-8).map(({ draft, checked, transfer }) => ({
-      reference: draft.reference?.slice(0, 120), supplier: draft.supplier?.slice(0, 120), date: draft.date,
-      currency: draft.currency, total: draft.total, status: transfer ? 'Prenesen u Pantheon' : checked ? 'Provjeren, čeka prijenos' : 'Čeka provjeru',
-      issueCount: draft.issues.length,
-    })),
-    selected: active && {
+    selected: {
+      scanId: active.scan.id, fileName: brief(active.scan.sourceName),
       reference: brief(active.draft.reference), supplier: brief(active.draft.supplier),
+      date: active.draft.date, currency: active.draft.currency,
+      net: active.draft.net, vat: active.draft.vat, total: active.draft.total,
+      status: active.transfer ? 'Prenesen u Pantheon' : active.checked ? 'Provjeren, čeka prijenos' : 'Čeka provjeru',
+      lineCount: active.draft.lines.length, missingArticleCount: active.missingArticleCount ?? null,
+      missingArticles: active.missingArticles?.slice(0, 8).map((index) => ({
+        line: index + 1, name: brief(active.draft.lines[index]?.name ?? null),
+      })),
       issues: active.draft.issues.slice(0, 12).map((issue) => ({ ...issue, message: issue.message.slice(0, 175) })),
-      changes: { header: changes?.header, lines: changes?.lines.slice(0, 10).map((line) => ({ ...line, fields: line.fields.slice(0, 4) })) },
-      truncated: active.draft.issues.length > 12 || (changes?.lines.length ?? 0) > 10 || changes?.lines.some((line) => line.fields.length > 4),
+      changes: { header: changes.header, lines: changes.lines.slice(0, 10).map((line) => ({ ...line, fields: line.fields.slice(0, 4) })) },
+      truncated: active.draft.issues.length > 12 || changes.lines.length > 10 || changes.lines.some((line) => line.fields.length > 4),
     },
   });
 }
 
-export default function Extraction({ token, reviews, activeId, actionSlot, onSelect, onChange, onSessionExpired, onScanCompleted, onAskAboutDrafts }: {
+export default function Extraction({ token, reviews, activeId, actionSlot, onSelect, onChange, onSessionExpired, onScanCompleted, onChatMessages }: {
   token: string; reviews: Review[]; activeId: string | null;
   onSelect: (id: string) => void; onChange: (review: Review) => void; onSessionExpired: () => void;
   onScanCompleted: () => void;
-  onAskAboutDrafts: () => void;
+  onChatMessages: (id: string, messages: ChatMessage[]) => void;
   actionSlot: HTMLDivElement | null;
 }) {
   const [pending, setPending] = useState(false);
@@ -116,6 +120,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const [uploadProgress, setUploadProgress] = useState(0);
   const [newInvoiceTransition, setNewInvoiceTransition] = useState<'exit' | 'enter'>();
   const [documentScanId, setDocumentScanId] = useState<number | null>(null);
+  const [scanChat, setScanChat] = useState<{ id: string; label: string; question: string }>();
   const [directoryPicker, setDirectoryPicker] = useState<{ reviewId: string; field: 'supplier' }
     | { reviewId: string; field: 'article'; index: number }>();
   const [error, setError] = useState('');
@@ -143,6 +148,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const loadingReview = restoring && !pending;
   const showIntake = pending || (!loadingReview && !active);
   const review = loadingReview || showIntake ? undefined : active;
+  const openScanChat = scanChat?.id === review?.id ? scanChat : undefined;
   const openDirectory = directoryPicker?.reviewId === review?.id ? directoryPicker : undefined;
   const documentOpen = review?.scan.id === documentScanId;
   const lines = review?.draft.lines.map((line, index) => ({ line, index })).filter(({ line, index }) =>
@@ -161,6 +167,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const picker = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const documentButton = useRef<HTMLButtonElement>(null);
+  const scanChatButton = useRef<HTMLButtonElement>(null);
   const requestId = useRef('');
   const uploadLocked = pending;
   const hasMissingArticles = Boolean(review?.missingArticles?.length);
@@ -345,6 +352,22 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   function closeDocument() {
     setDocumentScanId(null);
     documentButton.current?.focus({ preventScroll: true });
+  }
+
+  function closeScanChat() {
+    setScanChat(undefined);
+    scanChatButton.current?.focus({ preventScroll: true });
+  }
+
+  function askAboutScan(review: Review) {
+    if (openScanChat) {
+      closeScanChat();
+      return;
+    }
+    const reference = review.draft.reference?.trim();
+    const label = reference ? `Faktura ${reference}` : review.scan.sourceName;
+    const subject = reference ? `fakture ${reference}` : `dokumenta „${review.scan.sourceName}“`;
+    setScanChat({ id: review.id, label, question: `Možeš li mi ukratko objasniti rezultat skeniranja ${subject} i reći šta trebam provjeriti?` });
   }
 
   async function checkArticles(review: Review, advance: boolean) {
@@ -635,7 +658,9 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
         {review && <footer className="invoice-review-buttons">
           {articleError?.id === review.id && <p className="notice" role="alert">{articleError.message}</p>}
           {transferError?.id === review.id && <p role="alert">{transferError.message}</p>}
-          <button type="button" className="button secondary" onClick={onAskAboutDrafts}><Bot size={17} aria-hidden="true" />Pitaj LaraAI o nacrtima</button>
+          <button ref={scanChatButton} type="button" className="button secondary" aria-haspopup="dialog"
+            aria-expanded={Boolean(openScanChat)} aria-controls={openScanChat ? 'scan-chat-sidebar' : undefined}
+            onClick={() => askAboutScan(review)}><Bot size={17} aria-hidden="true" />Pitaj LaraAI</button>
           {currentStep === 3 && <button className="button primary" type="button" disabled={!review.draft.lines.length || draftLocked}
             onClick={() => void checkArticles(review, false)}>{checkingArticles ? 'Provjera artikala…' : 'Potvrdi provjeru'}</button>}
           {currentStep === 4 && <button className="button primary" type="button"
@@ -657,6 +682,9 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
         onSelect={(item) => selectArticle(review, openDirectory.index, item)}
         onSessionExpired={onSessionExpired} onClose={() => setDirectoryPicker(undefined)} />}
       {documentOpen && review && <InvoiceOriginalPanel key={review.scan.id} scan={review.scan} onClose={closeDocument} />}
+      {openScanChat && review && <ScanChatSidebar key={review.id} token={token} scanLabel={openScanChat.label} question={openScanChat.question}
+        context={draftContext(review)} onClose={closeScanChat} onMessages={onChatMessages}
+        onSessionExpired={onSessionExpired} onReplyCompleted={onScanCompleted} />}
     </div>
   );
 }

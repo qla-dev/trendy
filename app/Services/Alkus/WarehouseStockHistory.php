@@ -38,7 +38,8 @@ class WarehouseStockHistory
         $query = mb_strtolower($search);
         $manual = $source === 'invoice' ? [] : array_filter($this->store($db)->all(), static fn ($row) =>
             $row['warehouse'] === $warehouse && ($query === '' || str_contains(mb_strtolower($row['code']), $query)
-                || str_contains(mb_strtolower($row['name']), $query)));
+                || str_contains(mb_strtolower($row['name']), $query)
+                || str_contains(mb_strtolower($row['previousName'] ?? ''), $query)));
         $offset = ($page - 1) * self::PAGE_SIZE;
         // A manual entry can move a receipt down by at most one row.
         $skipReceipts = $source === 'manual' ? 0 : max(0, $offset - count($manual));
@@ -50,17 +51,32 @@ class WarehouseStockHistory
         $items = array_slice($entries, $offset, self::PAGE_SIZE);
         foreach ($items as &$item) {
             if ($item['source'] === 'manual' && !$item['confirmed']) {
-                // A process can stop between the SQL commit and confirmation of the journal entry.
-                $stock = $db->table('dbo.tHE_Stock')->where('anQId', $item['stockId'])
-                    ->first(['anStock', 'adTimeChg', 'anUserChg']);
-                $item['confirmed'] = $stock && $stock->adTimeChg === $item['stockChangedAt']
-                    && (int) $stock->anUserChg === $item['pantheonUserId']
-                    && bccomp((string) $stock->anStock, $item['quantity'], 6) === 0;
+                $item['confirmed'] = $this->isManualChangeRecorded($db, $item);
             }
-            unset($item['stockId'], $item['stockChangedAt'], $item['pantheonUserId']);
+            unset($item['stockId'], $item['stockChangedAt'], $item['articleChangedAt'], $item['pantheonUserId']);
         }
 
         return ['items' => $items, 'hasMore' => count($entries) > $offset + self::PAGE_SIZE];
+    }
+
+    private function isManualChangeRecorded(Connection $db, array $item): bool
+    {
+        // A process can stop between committing the Pantheon change and confirming the journal entry.
+        if (isset($item['stockChangedAt'])) {
+            $stock = $db->table('dbo.tHE_Stock')->where('anQId', $item['stockId'])->first(['anStock', 'adTimeChg', 'anUserChg']);
+            if (!$stock || $stock->adTimeChg !== $item['stockChangedAt'] || (int) $stock->anUserChg !== $item['pantheonUserId']
+                || bccomp((string) $stock->anStock, $item['quantity'], 6) !== 0) {
+                return false;
+            }
+        }
+        if (isset($item['articleChangedAt'])) {
+            $article = $db->table('dbo.tHE_SetItem')->where('acIdent', $item['code'])->first(['acName', 'adTimeChg', 'anUserChg']);
+
+            return $article && $article->adTimeChg === $item['articleChangedAt'] && (int) $article->anUserChg === $item['pantheonUserId']
+                && trim((string) $article->acName) === $item['name'];
+        }
+
+        return isset($item['stockChangedAt']);
     }
 
     private function receipts(Connection $db, string $warehouse, string $search, int $offset, int $limit): array

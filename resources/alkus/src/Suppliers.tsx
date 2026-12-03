@@ -61,7 +61,11 @@ export default function Suppliers({ token, onSessionExpired }: { token: string; 
 
   return <section className="workspace-page">
     <ScreenHeader icon={Truck} title="Dobavljači" description="Pantheon šifrarnik dobavljača">
-      <HeaderSearch label="Pretraži dobavljače…" value={query} onSearch={(q) => setParams(supplierSearch(q, optimized))} />
+      <HeaderSearch label="Pretraži dobavljače…" value={query} onSearch={(q) => {
+        const next = supplierSearch('', optimized);
+        if (q) next.set('q', q);
+        setParams(next, { replace: true });
+      }} />
       <div className="supplier-view-toggle" role="group" aria-label="Prikaz dobavljača">
         <button type="button" aria-pressed={!optimized} data-content-toggle onClick={() => {
           if (optimized) setParams(supplierSearch(query));

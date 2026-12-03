@@ -7,7 +7,7 @@
 .record-actions :is(.button, .record-search input) { height: 2.55rem; min-height: 2.55rem; }
 .record-search { display: flex; position: relative; width: 15rem; max-width: 100%; }
 .record-search input { padding-inline-end: 2.55rem; }
-.record-search button { position: absolute; inset-inline-end: .08rem; top: 50%; translate: 0 -50%; }
+.record-search > svg { position: absolute; inset-inline-end: .78rem; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
 .record-export-panel { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(100%, 28rem); height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0; border-inline-start: 1px solid var(--line); background: var(--surface); color: var(--ink); box-shadow: var(--popover-shadow); }
 .record-export-panel::backdrop { background: #10152165; }
 .record-export-layout { display: flex; flex-direction: column; height: 100%; }

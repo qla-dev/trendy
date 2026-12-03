@@ -8,7 +8,7 @@ export type WarehouseHistorySource = '' | 'manual' | 'invoice';
 
 type StockChange = {
   id: string | number; source: 'manual' | 'invoice'; confirmed: boolean; occurredAt: string;
-  warehouse: string; code: string; name: string; unit: string; actor: string;
+  warehouse: string; code: string; name: string; unit: string; actor: string; previousName?: string | null;
   previous: string | null; quantity: string | null; delta: string;
   documentKey?: string; documentNumber?: string; reference?: string;
 };
@@ -50,7 +50,8 @@ export function WarehouseHistory({ warehouse, query, source, page, onSourceChang
         ? <span role="alert">Evidencija je trenutno nedostupna.</span> : 'Nema promjena za prikaz.'}>
       {result?.data?.items.map((entry) => <tr key={`${entry.source}:${entry.id}`}>
         <td>{formatDateTime(entry.occurredAt)}</td>
-        <th scope="row">{entry.code}{entry.name && <small>{entry.name}</small>}</th>
+        <th scope="row">{entry.code}{entry.name && <small>{entry.name}</small>}
+          {entry.previousName != null && <small>Prethodni naziv: {entry.previousName || '—'}</small>}</th>
         <td><span className={`status${entry.source === 'invoice' ? ' success' : ''}`}>
           {entry.source === 'manual' ? 'Ručno' : 'Ulazna faktura'}</span>
           {!entry.confirmed && <small>Upis nije potvrđen</small>}</td>

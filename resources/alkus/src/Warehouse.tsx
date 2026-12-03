@@ -144,11 +144,14 @@ export default function Warehouse({ token, onSessionExpired }: { token: string; 
       onClose={() => setAdjustment(undefined)}
       onSessionExpired={onSessionExpired}
       onConflict={() => setStockRevision((revision) => revision + 1)}
-      onSaved={(quantity) => {
+      onSaved={({ name, quantity }) => {
         setResponse((previous) => previous?.stock?.warehouse === adjustment.warehouse
-          ? { ...previous, stock: { ...previous.stock, items: previous.stock.items.map((item) =>
-            item.id === adjustment.item.id ? { ...item, quantity } : item) } } : previous);
-        setNotice({ key, message: 'Zaliha je uspješno ažurirana.' });
+          ? { ...previous, stock: { ...previous.stock, items: previous.stock.items.map((item) => {
+            if (item.id === adjustment.item.id) return { ...item, name, quantity };
+            return item.code === adjustment.item.code ? { ...item, name } : item;
+          }) } } : previous);
+        setStockRevision((revision) => revision + 1);
+        setNotice({ key, message: 'Promjene artikla su sačuvane.' });
         setAdjustment(undefined);
       }} />}
     </>}

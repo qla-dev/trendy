@@ -98,7 +98,7 @@ class PantheonInvoices
     }
 
     public function adjustWarehouseStock(
-        int $id, string $warehouse, string $expected, string $target, string $adjustedBy, WarehouseStockHistory $history
+        int $id, string $warehouse, string $expected, string $target, string $adjustedBy, WarehouseStockHistory $history, ?array $rename = null
     ): array
     {
         abort_unless($this->canAdjustWarehouseStock(), 403, 'Korekcija je dostupna samo na testnoj bazi.');
@@ -109,7 +109,7 @@ class PantheonInvoices
             503, 'Pantheon korisnik za testiranje nije podešen.');
 
         $entryId = null;
-        $stock = $db->transaction(function () use ($db, $id, $warehouse, $expected, $target, $actor, $adjustedBy, $history, &$entryId) {
+        $stock = $db->transaction(function () use ($db, $id, $warehouse, $expected, $target, $actor, $adjustedBy, $history, $rename, &$entryId) {
             $row = $db->table('dbo.tHE_Stock')->where('anQId', $id)->where('acWarehouse', $warehouse);
             $item = $row->lockForUpdate()->first(['acIdent', 'anStock']);
             abort_unless($item, 404, 'Artikal nije pronađen u odabranom skladištu.');
@@ -118,26 +118,51 @@ class PantheonInvoices
             abort_if(bccomp($previous, $expected, 6) !== 0, 409,
                 'Zaliha je u međuvremenu promijenjena. Zatvori prozor i provjeri novo stanje.');
 
+            $catalog = $db->table('dbo.tHE_SetItem')->where('acIdent', $item->acIdent);
+            $article = ($rename ? (clone $catalog)->lockForUpdate() : clone $catalog)->first(['acName', 'acUM']);
+            $previousName = trim((string) ($article->acName ?? ''));
+            $name = $previousName;
+            $now = Carbon::now('Europe/Sarajevo');
+            $articleChangedAt = null;
+            if ($rename) {
+                abort_unless($article, 404, 'Artikal nije pronađen u Pantheon šifrarniku.');
+                abort_if($previousName !== trim((string) $rename['expected']), 409,
+                    'Naziv artikla je u međuvremenu promijenjen. Zatvori prozor i provjeri novi naziv.');
+                $name = trim($rename['name']);
+                if ($name !== $previousName) {
+                    $catalog->update(['acName' => $name, 'anUserChg' => $actor, 'adTimeChg' => $now]);
+                    $updatedArticle = $catalog->first(['acName', 'adTimeChg']);
+                    abort_unless(trim((string) ($updatedArticle->acName ?? '')) === $name, 422,
+                        'Pantheon nije mogao sačuvati uneseni naziv.');
+                    $articleChangedAt = $updatedArticle->adTimeChg;
+                }
+            }
+
             $quantity = bcadd($target, '0', 6);
+            $stockChangedAt = null;
             if (bccomp($quantity, $previous, 6) !== 0) {
-                $now = Carbon::now('Europe/Sarajevo');
                 $db->table('dbo.tHE_Stock')->where('anQId', $id)->where('acWarehouse', $warehouse)
                     ->update(['anStock' => $quantity, 'anUserChg' => $actor, 'adTimeChg' => $now]);
                 $updated = $row->first(['anStock', 'adTimeChg']);
                 $quantity = (string) $updated->anStock;
                 if (bccomp($quantity, $previous, 6) !== 0) {
-                    $article = $db->table('dbo.tHE_SetItem')->where('acIdent', $item->acIdent)->first(['acName', 'acUM']);
-                    $entryId = $history->recordManual($db, [
-                        'occurredAt' => $now->format('Y-m-d\TH:i:s.uP'), 'warehouse' => $warehouse,
-                        'code' => trim($item->acIdent), 'name' => trim((string) ($article->acName ?? '')),
-                        'unit' => trim((string) ($article->acUM ?? '')), 'actor' => $adjustedBy,
-                        'previous' => $previous, 'quantity' => $quantity, 'delta' => bcsub($quantity, $previous, 6),
-                        'stockId' => $id, 'stockChangedAt' => $updated->adTimeChg, 'pantheonUserId' => $actor,
-                    ]);
+                    $stockChangedAt = $updated->adTimeChg;
                 }
             }
 
-            return ['id' => $id, 'warehouse' => $warehouse, 'code' => trim($item->acIdent),
+            $code = trim($item->acIdent);
+            if ($stockChangedAt !== null || $articleChangedAt !== null) {
+                $entryId = $history->recordManual($db, [
+                    'occurredAt' => $now->format('Y-m-d\TH:i:s.uP'), 'warehouse' => $warehouse,
+                    'code' => $code, 'name' => $name, 'previousName' => $articleChangedAt !== null ? $previousName : null,
+                    'unit' => trim((string) ($article->acUM ?? '')), 'actor' => $adjustedBy,
+                    'previous' => $previous, 'quantity' => $quantity, 'delta' => bcsub($quantity, $previous, 6),
+                    'stockId' => $id, 'stockChangedAt' => $stockChangedAt, 'articleChangedAt' => $articleChangedAt,
+                    'pantheonUserId' => $actor,
+                ]);
+            }
+
+            return ['id' => $id, 'warehouse' => $warehouse, 'code' => $code, 'name' => $name,
                 'previous' => $previous, 'quantity' => $quantity];
         });
 

@@ -21,19 +21,24 @@ function stockMicrounits(quantity: string) {
 
 export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onConflict, onSessionExpired }: {
   item: WarehouseStockItem; warehouse: string; token: string;
-  onClose: () => void; onSaved: (quantity: string) => void;
+  onClose: () => void; onSaved: (stock: { name: string; quantity: string }) => void;
   onConflict: () => void; onSessionExpired: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const expected = String(item.quantity ?? 0);
+  const expectedName = item.name?.trim() ?? '';
   const [value, setValue] = useState(expected.replace('.', ','));
+  const [name, setName] = useState(expectedName);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [stale, setStale] = useState(false);
   const normalized = value.trim().replace(',', '.');
   const valid = stockQuantity.test(normalized);
   const delta = valid ? stockMicrounits(normalized) - stockMicrounits(expected) : null;
+  const nextName = name.trim();
+  const renamed = nextName !== expectedName;
+  const canSave = valid && (!renamed || Boolean(nextName)) && (renamed || delta !== 0n);
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -50,16 +55,16 @@ export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onCo
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || stale || !valid || delta === 0n) return;
+    if (pending || stale || !canSave) return;
     setPending(true);
     setError('');
     try {
-      const result = await api<{ quantity: string }>('warehouse/stock/' + encodeURIComponent(item.id), {
+      const result = await api<{ name: string; quantity: string }>('warehouse/stock/' + encodeURIComponent(item.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
-        body: JSON.stringify({ warehouse, expected, quantity: normalized }),
+        body: JSON.stringify({ warehouse, expected, quantity: normalized, ...(renamed ? { name: nextName, expectedName } : {}) }),
       });
-      onSaved(result.quantity);
+      onSaved(result);
     } catch (failure) {
       if (failure instanceof ApiError && [401, 419].includes(failure.status)) onSessionExpired();
       else {
@@ -85,12 +90,15 @@ export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onCo
       </header>
       <dl className="stock-adjustment-details">
         <div><dt>Šifra</dt><dd>{item.code.trim()}</dd></div>
-        <div><dt>Naziv</dt><dd>{item.name?.trim() || '—'}</dd></div>
         <div><dt>Skladište</dt><dd>{warehouse}</dd></div>
         <div><dt>JM</dt><dd>{item.unit?.trim() || '—'}</dd></div>
         <div><dt>Trenutna zaliha</dt><dd>{formatNumber(expected, 0, 6)}</dd></div>
         <div><dt>Promjena</dt><dd aria-live="polite">{delta === null ? '—' : (delta > 0n ? '+' : '') + formatNumber(Number(delta) / 1e6, 0, 6)}</dd></div>
       </dl>
+      <label htmlFor="stock-adjustment-name">Naziv artikla</label>
+      <input id="stock-adjustment-name" value={name} maxLength={80} aria-describedby="stock-adjustment-name-help"
+        aria-invalid={renamed && !nextName} disabled={pending || stale} onChange={(event) => setName(event.target.value)} />
+      <p id="stock-adjustment-name-help" className="muted">Naziv se mijenja u Pantheon šifrarniku i vrijedi za sva skladišta.</p>
       <label htmlFor="stock-adjustment-quantity">Nova zaliha</label>
       <input ref={input} id="stock-adjustment-quantity" inputMode="decimal" value={value} required maxLength={21}
         aria-describedby="stock-adjustment-help" aria-invalid={value !== '' && !valid} disabled={pending || stale}
@@ -99,8 +107,8 @@ export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onCo
       {error && <p className="notice" role="alert">{error}</p>}
       <footer className="stock-adjustment-actions">
         <button type="button" className="button secondary" disabled={pending} onClick={onClose}>Zatvori</button>
-        <button type="submit" className="button primary" disabled={!valid || delta === 0n || pending || stale}>
-          <Save size={16} aria-hidden="true" />{pending ? 'Sačuvavanje…' : 'Sačuvaj zalihu'}
+        <button type="submit" className="button primary" disabled={!canSave || pending || stale}>
+          <Save size={16} aria-hidden="true" />{pending ? 'Sačuvavanje…' : 'Sačuvaj promjene'}
         </button>
       </footer>
     </form>

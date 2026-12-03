@@ -24,10 +24,8 @@ class WarehouseController extends Controller
         $stock = $pantheon->warehouseStock(
             $filter['warehouse'] ?? null, $filter['q'] ?? '', (int) ($filter['page'] ?? 1)
         );
-        $canManage = Auth::guard('alkus')->user()?->canManageAlkusUsers();
-        $stock['canAdjustStock'] = $canManage && $pantheon->canAdjustWarehouseStock();
-        $stock['adjustmentUnavailable'] = !$canManage ? 'Korekciju može sačuvati administrator Alkus računa.'
-            : ($stock['canAdjustStock'] ? null : 'Korekcija je dostupna samo na testnoj bazi.');
+        $stock['canAdjustStock'] = $pantheon->canAdjustWarehouseStock();
+        $stock['adjustmentUnavailable'] = $stock['canAdjustStock'] ? null : 'Korekcija je dostupna samo na testnoj bazi.';
 
         return response()->json($stock)->header('Cache-Control', 'private, no-store');
     }
@@ -35,16 +33,20 @@ class WarehouseController extends Controller
     public function adjust(Request $request, int $id, PantheonInvoices $pantheon, WarehouseStockHistory $history)
     {
         $user = Auth::guard('alkus')->user();
-        abort_unless($user?->canManageAlkusUsers(), 403);
+        abort_unless($user?->canAccessApplication('alkus'), 403);
         $quantity = ['required', 'string', 'regex:/^-?(?:\d{1,13}(?:\.\d{1,6})?|\.\d{1,6})$/D'];
         $input = $request->validate([
             'warehouse' => 'required|string|max:100',
             'expected' => $quantity,
             'quantity' => $quantity,
+            'name' => 'sometimes|required|string|max:80',
+            'expectedName' => 'nullable|string|max:80',
         ]);
+        abort_if(isset($input['name']) && !array_key_exists('expectedName', $input), 422, 'Nedostaje prethodni naziv artikla.');
 
         $stock = $pantheon->adjustWarehouseStock($id, $input['warehouse'], $input['expected'], $input['quantity'],
-            trim((string) ($user->name ?: $user->username)) ?: (string) $user->id, $history);
+            trim((string) ($user->name ?: $user->username)) ?: (string) $user->id, $history,
+            isset($input['name']) ? ['name' => $input['name'], 'expected' => $input['expectedName']] : null);
         Log::info('Alkus test warehouse stock adjusted.', $stock + ['user_id' => $user->id]);
 
         return response()->json($stock)->header('Cache-Control', 'private, no-store');

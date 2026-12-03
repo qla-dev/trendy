@@ -58,14 +58,14 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
   const data = result.pages[0];
   const invoices = collectRows(result.pages, (page) => page.invoices, (invoice) => invoice.acKey.trim());
 
-  function apply(patch: Record<string, string>) {
+  function apply(patch: Record<string, string>, replace = false) {
     const next = new URLSearchParams(params);
     next.delete('page');
     for (const [key, value] of Object.entries(patch)) {
       if (value) next.set(key, value);
       else next.delete(key);
     }
-    setParams(next);
+    setParams(next, { replace });
   }
 
   const headings = Object.entries({
@@ -84,7 +84,7 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
   return (
     <section className="workspace-page">
       <ScreenHeader icon={ReceiptText} title="Ulazne fakture" description="Nabavke i računi troškova iz Pantheona">
-        <HeaderSearch label="Pretraži fakture…" value={q} onSearch={(value) => apply({ q: value })} />
+        <HeaderSearch label="Pretraži fakture…" value={q} onSearch={(value) => apply({ q: value }, true)} />
         <button className="button secondary" type="button" aria-expanded={showFilters} aria-controls={showFilters ? 'invoice-filters' : undefined}
           onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal size={17} />Filteri</button>
         <ExportButton title="Ulazne fakture" filename="alkus-ulazne-fakture"

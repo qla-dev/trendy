@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import { api, ApiError, postApi, type Session } from './api';
 import OrderDashboard, { InvoiceDocument } from './OrderDashboard';
 import Chat, { type ChatMessage, type Conversation, type ConversationSummary } from './Chat';
-import Extraction, { draftContext, type Review } from './Extraction';
+import Extraction, { type Review } from './Extraction';
 import Optimizations from './Optimizations';
 import ScanHistory from './ScanHistory';
 import Profile from './Profile';
@@ -125,9 +125,9 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession, 
     navigate('/');
   }
 
-  function startConversation(includeDrafts = false) {
+  function startConversation() {
     setConversationId(crypto.randomUUID());
-    navigate('/', { state: { includeDrafts, focusComposer: true } });
+    navigate('/', { state: { focusComposer: true } });
   }
 
   function storeMessages(id: string, next: ChatMessage[]) {
@@ -163,7 +163,7 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession, 
             <Route path="/fakture/:key" element={<InvoiceDocument onSessionExpired={expireSession} />} />
             <Route path="/obrada" element={<Extraction token={session.csrfToken} reviews={reviews} activeId={activeId} actionSlot={actionSlot}
               onSelect={setActiveId} onChange={storeReview} onSessionExpired={expireSession}
-              onScanCompleted={refreshUsage} onAskAboutDrafts={() => startConversation(true)} />} />
+              onScanCompleted={refreshUsage} onChatMessages={storeMessages} />} />
             <Route path="/optimizacije" element={<Optimizations />} />
             <Route path="/historija-skeniranja" element={<ScanHistory onSessionExpired={expireSession}
               canGenerateInvoice={session.user.canManageUsers} />} />
@@ -177,7 +177,7 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession, 
               messages={displayedConversation?.messages ?? []}
               onMessages={(next) => storeMessages(displayedConversationId, next)}
               prefillQuestion={guestQuestion} onPrefill={clearGuestQuestion}
-              drafts={reviews.length ? draftContext(reviews, activeId) : null} onSessionExpired={expireSession} onReplyCompleted={refreshUsage} />} />
+              drafts={null} onSessionExpired={expireSession} onReplyCompleted={refreshUsage} />} />
             <Route path="/chat" element={<Navigate to="/" state={location.state} replace />} />
             <Route path="/dobavljaci" element={<Suppliers token={session.csrfToken} onSessionExpired={expireSession} />} />
             <Route path="/skladiste" element={<Warehouse token={session.csrfToken} onSessionExpired={expireSession} />} />

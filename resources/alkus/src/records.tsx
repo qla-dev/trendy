@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, type LucideIcon } from 'lucide-react';
 import './records.css';
@@ -17,13 +17,10 @@ export function ScreenHeader({ icon: Icon, title, description, children }: {
 }
 
 export function HeaderSearch({ label, value, onSearch }: { label: string; value: string; onSearch: (value: string) => void }) {
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    onSearch(String(new FormData(event.currentTarget).get('q') ?? '').trim());
-  }
-  return <form className="record-search" role="search" onSubmit={submit} key={value}>
-    <input name="q" aria-label={label} placeholder={label} maxLength={80} defaultValue={value} />
-    <button type="submit" className="icon-button" aria-label="Pretraži"><Search size={18} /></button>
+  return <form className="record-search" role="search" onSubmit={(event) => event.preventDefault()}>
+    <input name="q" type="search" aria-label={label} placeholder={label} maxLength={80}
+      value={value} onChange={(event) => onSearch(event.currentTarget.value)} />
+    <Search size={18} aria-hidden="true" />
   </form>;
 }
 

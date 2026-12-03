@@ -74,7 +74,7 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
     next.delete('page');
     if (value) next.set(key, value);
     else next.delete(key);
-    setParams(next);
+    setParams(next, { replace: key === 'q' });
   }
 
   const costsToggle = <button className={`button secondary usage-costs-toggle${showingCosts ? ' is-active' : ''}`} type="button" data-content-toggle

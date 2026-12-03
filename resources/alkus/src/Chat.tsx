@@ -92,7 +92,7 @@ function Thinking() {
 }
 
 export default function Chat({ token, conversationId, messages, onMessages, drafts, onSessionExpired, onReplyCompleted, onRequireLogin,
-  prefillQuestion, onPrefill }: {
+  prefillQuestion, onPrefill, sidebar = false }: {
   token: string; messages: ChatMessage[]; onMessages: (messages: ChatMessage[]) => void;
   conversationId?: string;
   drafts: string | null; onSessionExpired: () => void;
@@ -100,13 +100,13 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
   onRequireLogin?: (question: string) => void;
   prefillQuestion?: string;
   onPrefill?: () => void;
+  sidebar?: boolean;
 }) {
   const location = useLocation();
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(prefillQuestion ?? '');
   const [pending, setPending] = useState('');
   const [typingIndex, setTypingIndex] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const [withoutDrafts, setWithoutDrafts] = useState<string>();
   const [starters, setStarters] = useState(() => pickChatPrompts());
   const [greeting, setGreeting] = useState(() => pickGreeting());
   const form = useRef<HTMLFormElement>(null);
@@ -174,14 +174,14 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
     return () => observer.disconnect();
   }, [scrollToReply]);
   useEffect(() => {
-    if (!empty) return;
+    if (!empty || sidebar) return;
     const timer = window.setInterval(() => {
       const area = suggestionArea.current;
       if (document.hidden || area?.matches(':hover') || area?.contains(document.activeElement)) return;
       setStarters(pickChatPrompts);
     }, 14000);
     return () => window.clearInterval(timer);
-  }, [empty]);
+  }, [empty, sidebar]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -203,7 +203,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
         messages: next.slice(-11).map(historyMessage),
         conversationId,
         revision: messages.length,
-        draft: location.state?.includeDrafts === true && withoutDrafts !== location.key ? drafts : null,
+        draft: drafts,
       }, controller.signal);
       if (controller.signal.aborted) return;
       onReplyCompleted();
@@ -272,7 +272,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
             <div ref={historyEnd} aria-hidden="true" />
           </div>
         </div>
-        {(empty || followUps.length > 0) && <div className="chat-suggestions" ref={suggestionArea} role="group"
+        {((empty && !sidebar) || followUps.length > 0) && <div className="chat-suggestions" ref={suggestionArea} role="group"
           aria-label={empty ? 'Početni prijedlozi' : 'Prijedlozi za nastavak razgovora'}>
           {empty && <div className="chat-welcome">
             <div className="workflow-icon"><Bot size={27} aria-hidden="true" /></div>
@@ -282,7 +282,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
           <div className="prompt-grid">
             {empty ? starters.map(({ title, icon: Icon, text }) => (
               <button type="button" key={title} title={text}
-                onClick={() => { setQuestion(text); setWithoutDrafts(location.key); textarea.current?.focus({ preventScroll: true }); }}>
+                onClick={() => { setQuestion(text); textarea.current?.focus({ preventScroll: true }); }}>
                 <Icon size={18} aria-hidden="true" /><span>{title}</span>
               </button>
             )) : followUps.map(({ label, prompt }) => (
