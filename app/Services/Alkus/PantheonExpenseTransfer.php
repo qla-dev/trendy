@@ -76,13 +76,7 @@ class PantheonExpenseTransfer
                 $this->invalid('Faktura s ovim brojem već postoji za tog dobavljača u Pantheonu.');
             }
 
-            $lines = $this->prepareLines($draft);
-            $totals = $this->calculator->totals($lines);
-            foreach (['net' => 'net', 'vat' => 'vat', 'total' => 'gross'] as $field => $amount) {
-                if (bccomp((string) $draft[$field], $totals[$amount], 2) !== 0) {
-                    $this->invalid('Osnovica, PDV i iznos za plaćanje moraju odgovarati izračunu stavki.');
-                }
-            }
+            [$lines, $totals] = $this->prepareAmounts($draft);
 
             $receiver = $db->table('dbo.tPA_SetDocType')->where('acDocType', self::TYPE)
                 ->where('acSetOf', 'F')->where('acType', 'P')->value('acReceiver');
@@ -155,6 +149,60 @@ class PantheonExpenseTransfer
     private function marker(string $requestId): string
     {
         return self::SCAN_NOTE_PREFIX.$requestId;
+    }
+
+    private function prepareAmounts(array $draft): array
+    {
+        $lines = $this->prepareLines($draft);
+        $totals = $this->calculator->totals($lines);
+        $invoiceVat = (string) $draft['vat'];
+
+        if (bccomp($invoiceVat, $totals['vat'], 2) !== 0) {
+            $lines = $this->reconcileInvoiceVat($lines, $totals['vat'], $invoiceVat);
+            $totals = $this->calculator->totals($lines);
+        }
+
+        foreach (['net' => 'net', 'vat' => 'vat', 'total' => 'gross'] as $field => $amount) {
+            if (bccomp((string) $draft[$field], $totals[$amount], 2) !== 0) {
+                $this->invalid('Osnovica, PDV i iznos za plaćanje moraju odgovarati izračunu stavki.');
+            }
+        }
+
+        return [$lines, $totals];
+    }
+
+    private function reconcileInvoiceVat(array $lines, string $lineVat, string $invoiceVat): array
+    {
+        $unroundedVat = '0';
+        $remainders = [];
+        foreach ($lines as $index => $line) {
+            $exactVat = bcdiv(bcmul($line['net'], $line['vatRate'], 8), '100', 10);
+            $unroundedVat = bcadd($unroundedVat, $exactVat, 10);
+            $remainders[$index] = bcsub($exactVat, $line['vat'], 10);
+        }
+
+        // The supported rates are 17% and 0%, so the sum before rounding is the VAT on the taxable subtotal.
+        if (bccomp($invoiceVat, bcadd($unroundedVat, '0.005', 2), 2) !== 0) {
+            return $lines;
+        }
+
+        $difference = bcsub(bcadd($invoiceVat, '0', 2), $lineVat, 2);
+        $direction = bccomp($difference, '0', 2);
+        $cent = $direction > 0 ? '0.01' : '-0.01';
+        uasort($remainders, fn (string $left, string $right) => $direction * bccomp($right, $left, 10));
+
+        // Apply each cent to the eligible line whose stored VAT is furthest from its unrounded value.
+        foreach ($remainders as $index => $remainder) {
+            if ($difference === '0.00' || bccomp($remainder, '0', 10) !== $direction) {
+                break;
+            }
+
+            $lines[$index]['vat'] = bcadd($lines[$index]['vat'], $cent, 2);
+            $lines[$index]['gross'] = bcadd($lines[$index]['net'], $lines[$index]['vat'], 2);
+            $difference = bcsub($difference, $cent, 2);
+        }
+
+        return $lines;
     }
 
     private function prepareLines(array $draft): array
