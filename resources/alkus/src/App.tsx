@@ -52,7 +52,7 @@ function Login({ onLogin, onDismiss, session, sessionError, onRetry }: {
     }}>
       <header className="login-header">
         <h1 id="login-title">Prijava u Orderflow<span>.ai</span></h1>
-        <p>Prijavite se za pristup LaraAI i fakturama.</p>
+        <p>Skenirajte i provjerite ulazne fakture uz pomoć umjetne inteligencije.</p>
       </header>
       {session ? <form onSubmit={submit}>
         <label htmlFor="login">Korisničko ime ili e-mail</label>
