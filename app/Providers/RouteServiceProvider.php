@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Http\Controllers\Alkus\FrontendController;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
 use Illuminate\Http\Request;
@@ -38,6 +39,14 @@ class RouteServiceProvider extends ServiceProvider
         $this->configureRateLimiting();
 
         $this->routes(function () {
+            Route::domain('alkus.qla.dev')
+                ->name('alkus.domain.')
+                ->group(function () {
+                    Route::get('auth/login', FrontendController::class)->name('previous-login');
+
+                    require base_path('routes/alkus-frontend.php');
+                });
+
             Route::prefix('api')
                 ->middleware('api')
                 ->namespace($this->namespace)

@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\Alkus\FrontendController;
 use App\Http\Controllers\Alkus\InvoiceController;
 use App\Http\Controllers\Alkus\InvoiceScanController;
 use App\Http\Controllers\Alkus\SessionController;
@@ -50,9 +49,4 @@ Route::middleware('alkus')->prefix('api')->name('api.')->group(function () {
     });
 });
 
-Route::get('/', FrontendController::class)->name('home');
-Route::get('login', FrontendController::class)->name('login');
-Route::get('{section}', FrontendController::class)
-    ->whereIn('section', ['fakture', 'obrada', 'optimizacije', 'historija-skeniranja', 'chat', 'dobavljaci', 'korisnici', 'skladiste'])->name('section');
-Route::get('fakture/{key}', FrontendController::class)
-    ->where('key', '[A-Za-z0-9]{1,20}')->name('invoice');
+require __DIR__ . '/alkus-frontend.php';
