@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { Database, Save, X } from 'lucide-react';
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Database, Save, X, type LucideIcon } from 'lucide-react';
 import { api, ApiError } from './api';
 import { formatNumber } from './format';
 
@@ -19,13 +19,45 @@ function stockMicrounits(quantity: string) {
   return quantity.startsWith('-') ? -units : units;
 }
 
+export function CenteredFormDialog({ title, icon: Icon, pending = false, onClose, onSubmit, children }: {
+  title: string; icon: LucideIcon; pending?: boolean; onClose: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void; children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    const trigger = document.activeElement;
+    element.showModal();
+    const input = element.querySelector<HTMLInputElement>('[data-dialog-select]');
+    input?.focus();
+    input?.select();
+    return () => {
+      element.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return <dialog className="stock-adjustment" ref={dialog} aria-labelledby={heading}
+    onCancel={(event) => { event.preventDefault(); if (!pending) onClose(); }}
+    onClick={(event) => { if (!pending && event.target === event.currentTarget) onClose(); }}>
+    <form onSubmit={onSubmit}>
+      <header className="stock-adjustment-header">
+        <span className="record-icon"><Icon size={19} aria-hidden="true" /></span>
+        <h2 id={heading}>{title}</h2>
+        <button type="button" className="icon-button" aria-label="Zatvori" disabled={pending} onClick={onClose}><X size={19} /></button>
+      </header>
+      {children}
+    </form>
+  </dialog>;
+}
+
 export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onConflict, onSessionExpired }: {
   item: WarehouseStockItem; warehouse: string; token: string;
   onClose: () => void; onSaved: (stock: { name: string; quantity: string }) => void;
   onConflict: () => void; onSessionExpired: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const input = useRef<HTMLInputElement>(null);
   const expected = String(item.quantity ?? 0);
   const expectedName = item.name?.trim() ?? '';
   const [value, setValue] = useState(expected.replace('.', ','));
@@ -39,19 +71,6 @@ export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onCo
   const nextName = name.trim();
   const renamed = nextName !== expectedName;
   const canSave = valid && (!renamed || Boolean(nextName)) && (renamed || delta !== 0n);
-
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    const trigger = document.activeElement;
-    element.showModal();
-    input.current?.focus();
-    input.current?.select();
-    return () => {
-      element.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
-    };
-  }, []);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -79,15 +98,7 @@ export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onCo
     }
   }
 
-  return <dialog className="stock-adjustment" ref={dialog} aria-labelledby="stock-adjustment-title"
-    onCancel={(event) => { event.preventDefault(); if (!pending) onClose(); }}
-    onClick={(event) => { if (!pending && event.target === event.currentTarget) onClose(); }}>
-    <form onSubmit={save}>
-      <header className="stock-adjustment-header">
-        <span className="record-icon"><Database size={19} aria-hidden="true" /></span>
-        <h2 id="stock-adjustment-title">Ručno prilagođavanje zalihe</h2>
-        <button type="button" className="icon-button" aria-label="Zatvori" disabled={pending} onClick={onClose}><X size={19} /></button>
-      </header>
+  return <CenteredFormDialog title="Ručno prilagođavanje zalihe" icon={Database} pending={pending} onClose={onClose} onSubmit={save}>
       <dl className="stock-adjustment-details">
         <div><dt>Šifra</dt><dd>{item.code.trim()}</dd></div>
         <div><dt>Skladište</dt><dd>{warehouse}</dd></div>
@@ -100,7 +111,7 @@ export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onCo
         aria-invalid={renamed && !nextName} disabled={pending || stale} onChange={(event) => setName(event.target.value)} />
       <p id="stock-adjustment-name-help" className="muted">Naziv se mijenja u Pantheon šifrarniku i vrijedi za sva skladišta.</p>
       <label htmlFor="stock-adjustment-quantity">Nova zaliha</label>
-      <input ref={input} id="stock-adjustment-quantity" inputMode="decimal" value={value} required maxLength={21}
+      <input data-dialog-select id="stock-adjustment-quantity" inputMode="decimal" value={value} required maxLength={21}
         aria-describedby="stock-adjustment-help" aria-invalid={value !== '' && !valid} disabled={pending || stale}
         onChange={(event) => setValue(event.target.value)} />
       <p id="stock-adjustment-help" className="muted">Unesi novo stanje za ovo skladište. Dozvoljene su negativne vrijednosti.</p>
@@ -111,6 +122,5 @@ export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onCo
           <Save size={16} aria-hidden="true" />{pending ? 'Sačuvavanje…' : 'Sačuvaj promjene'}
         </button>
       </footer>
-    </form>
-  </dialog>;
+  </CenteredFormDialog>;
 }

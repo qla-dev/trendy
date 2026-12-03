@@ -109,6 +109,7 @@ button svg, a svg { flex: none; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: .85rem; box-shadow: var(--shadow); min-width: 0; }
 .status { display: inline-block; padding: .23rem .49rem; border: 1px solid var(--line); border-radius: .42rem; background: var(--canvas); color: var(--muted); font-size: .78rem; font-weight: 650; white-space: nowrap; }
 .status.success { background: var(--success-bg); color: var(--success-ink); border-color: var(--success-line); }
+.status.warning, .button.secondary.duplicate-invoice-button { background: var(--warning-bg); color: var(--warning-ink); border-color: var(--warning-line); }
 .data-frame { width: 100%; overflow: auto; border: 1px solid var(--line); border-radius: .64rem; }
 .data-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .87rem; }
 .data-table th, .data-table td { padding: .72rem .82rem; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }

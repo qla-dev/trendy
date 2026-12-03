@@ -5,6 +5,7 @@ namespace App\Services\Alkus;
 use App\Services\Procurement\ProcurementCalculator;
 use Dotenv\Exception\ExceptionInterface as DotenvException;
 use Illuminate\Database\Connection;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use PDO;
@@ -13,12 +14,11 @@ use RuntimeException;
 class PantheonExpenseTransfer
 {
     public const SCAN_NOTE_PREFIX = 'ALKUS-SCAN:';
-    private const TYPE = '1200';
-    private const ITEM = 'TRO00001';
 
     public function __construct(
         private PantheonInvoices $invoices,
         private ProcurementCalculator $calculator,
+        private PantheonInvoiceArticles $articles,
     ) {
     }
 
@@ -32,25 +32,32 @@ class PantheonExpenseTransfer
         }
     }
 
-    public function reviewStatus(string $requestId): array
+    public function reviewStatus(string $requestId, ?string $supplier = null): array
     {
+        $status = ['expenseTransferEnabled' => false, 'transfer' => null, 'matchedSupplier' => null];
         try {
             if ($this->enabled()) {
-                return ['expenseTransferEnabled' => true, 'transfer' => $this->findTransfer($this->database(), $requestId)];
+                $status['transfer'] = $this->findTransfer($this->database(), $requestId);
+                $status['expenseTransferEnabled'] = true;
             }
-        } catch (RuntimeException $error) {
+        } catch (DotenvException | RuntimeException $error) {
             report($error);
         }
-
-        return ['expenseTransferEnabled' => false, 'transfer' => null];
+        try {
+            $status['matchedSupplier'] = $status['transfer']['supplier'] ?? $this->invoices->matchSupplier($supplier);
+        } catch (DotenvException | RuntimeException $error) {
+            report($error);
+        }
+        return $status;
     }
 
-    public function transfer(string $requestId, array $draft, string $username = ''): array
+    public function transfer(string $requestId, array $draft, string $username = '', ?callable $progress = null): array
     {
         abort_unless($this->enabled(), 403, 'Prijenos je dostupan samo u Alkus testnoj bazi.');
         $db = $this->database();
 
-        return $db->transaction(function () use ($db, $requestId, $draft, $username) {
+        $lineCount = count($draft['lines']);
+        $transfer = $db->transaction(function () use ($db, $requestId, $draft, $username, $progress, $lineCount) {
             $lock = $db->selectOne(
                 "DECLARE @result int; EXEC @result = sys.sp_getapplock
                 @Resource = 'alkus-expense-transfer', @LockMode = 'Exclusive',
@@ -64,41 +71,52 @@ class PantheonExpenseTransfer
                 return $existing;
             }
 
-            $supplier = $db->table('dbo.tHE_SetSubj')->where('acSubject', $draft['supplier'])
-                ->where('acSupplier', 'T')->where('acActive', 'T')->value('acSubject');
+            $supplier = $this->invoices->matchSupplier($draft['supplier']);
             if (!$supplier) {
-                $this->invalid('Unesite tačan naziv aktivnog Pantheon dobavljača.');
+                $this->invalid('Odaberite dobavljača s liste aktivnih Pantheon dobavljača.');
             }
 
             $reference = trim($draft['reference']);
-            if ($db->table('dbo.tHE_Move')->whereIn('acDocType', array_keys(PantheonInvoices::TYPES))
-                ->where('acIssuer', $supplier)->where('acDoc1', $reference)->exists()) {
-                $this->invalid('Faktura s ovim brojem već postoji za tog dobavljača u Pantheonu.');
+            $duplicate = $db->table('dbo.tHE_Move')->whereIn('acDocType', array_map('strval', array_keys(PantheonInvoices::TYPES)))
+                ->where('acIssuer', $supplier)->where('acDoc1', $reference)->orderByDesc('acKey')
+                ->first(['acKey', 'acKeyView', 'acDocType']);
+            if ($duplicate) {
+                return ['key' => trim($duplicate->acKey), 'number' => trim($duplicate->acKeyView),
+                    'supplier' => $supplier, 'reference' => $reference, 'type' => trim($duplicate->acDocType), 'duplicate' => true];
             }
 
+            $type = (string) $draft['documentType'];
+            $receiver = $this->documentTypes($db)->get($type);
+            if (!$receiver) {
+                $this->invalid('Odabrani Pantheon tip dokumenta nije konfigurisan.');
+            }
+            if ($this->nextNumber($db, $type, $draft['date'])['key'] !== $draft['expectedKey']) {
+                $this->invalid('Sljedeći Pantheon broj se promijenio. Ponovo otvori prikaz i potvrdi novi broj.');
+            }
+            $items = $type === '1200'
+                ? array_fill(0, $lineCount, $this->catalogItems($db, ['TRO00001'])[0])
+                : $this->transferItems($db, $draft['lines']);
             [$lines, $totals] = $this->prepareAmounts($draft);
-
-            $receiver = $db->table('dbo.tPA_SetDocType')->where('acDocType', self::TYPE)
-                ->where('acSetOf', 'F')->where('acType', 'P')->value('acReceiver');
-            $item = $db->table('dbo.tHE_SetItem')->where('acIdent', self::ITEM)
-                ->first(['anQId', 'acIdent', 'acName', 'acUM', 'acVATCode']);
-            if (!$receiver || !$item) {
-                $this->invalid('Pantheon testni tip dokumenta 1200 ili artikal TRO00001 nije konfigurisan.');
-            }
             $actor = $this->writerId($db, $username);
 
-            $key = $this->createHeader($db, $supplier, $receiver, $reference, $draft['date'], $actor);
+            $key = $this->createHeader($db, $type, $supplier, $receiver, $reference, $draft['date'], $actor);
+            if ($key !== $draft['expectedKey']) {
+                $this->invalid('Pantheon je dodijelio drugačiji broj. Ponovo otvori prikaz i potvrdi novi broj.');
+            }
             $header = $db->table('dbo.tHE_Move')->where('acKey', $key);
-            $move = (clone $header)->first(['anQId', 'acCurrency', 'anFXRate', 'acVerifyStatus']);
+            $move = (clone $header)->first(['anQId', 'acCurrency', 'anFXRate', 'acVerifyStatus', 'acPosted']);
             if (!$move || trim($move->acCurrency) !== 'KM' || (float) $move->anFXRate !== 1.0
-                || trim($move->acVerifyStatus) !== 'N') {
-                throw new RuntimeException('Pantheon nije kreirao nepotvrđeni dokument u KM.');
+                || trim($move->acVerifyStatus) !== 'N' || trim($move->acPosted) !== 'F') {
+                throw new RuntimeException('Pantheon nije kreirao neproknjižen i nepotvrđen dokument u KM.');
             }
 
             $discount = '0';
             foreach ($lines as $index => $line) {
-                $this->insertLine($db, $item, (int) $move->anQId, $key, $index + 1, $line, $actor);
+                $this->insertLine($db, $items[$index], (int) $move->anQId, $key, $index + 1, $line, $actor);
                 $discount = bcadd($discount, $line['discount'], 2);
+                if ($progress && $index + 1 < $lineCount) {
+                    $progress($index + 1, $lineCount);
+                }
             }
 
             $header->update([
@@ -114,6 +132,76 @@ class PantheonExpenseTransfer
 
             return $this->findTransfer($db, $requestId) ?? throw new RuntimeException('Pantheon nije potvrdio prijenos.');
         });
+
+        if ($progress && empty($transfer['duplicate'])) {
+            $progress($lineCount, $lineCount);
+        }
+        return $transfer;
+    }
+
+    public function preview(string $date): array
+    {
+        abort_unless($this->enabled(), 403, 'Prijenos je dostupan samo u Alkus testnoj bazi.');
+        $db = $this->database();
+        $receivers = $this->documentTypes($db);
+        $options = [];
+        foreach (PantheonInvoices::TYPES as $type => $label) {
+            if ($receiver = $receivers->get($type)) {
+                $options[] = ['type' => (string) $type, 'label' => $label, 'receiver' => $receiver]
+                    + $this->nextNumber($db, (string) $type, $date);
+            }
+        }
+        return $options;
+    }
+
+    private function documentTypes(Connection $db): Collection
+    {
+        return $db->table('dbo.tPA_SetDocType')->whereIn('acDocType', array_map('strval', array_keys(PantheonInvoices::TYPES)))
+            ->where('acSetOf', 'F')->where('acType', 'P')->pluck('acReceiver', 'acDocType')
+            ->map(fn ($receiver) => trim((string) $receiver));
+    }
+
+    private function nextNumber(Connection $db, string $type, string $date): array
+    {
+        $preview = $db->selectOne(
+            'SET NOCOUNT ON;
+            DECLARE @key varchar(13), @date datetime = CONVERT(datetime, ?, 112);
+            EXEC dbo.pHE_MoveGetNewKey ?, @date, @key OUTPUT;
+            SELECT TOP 1 @key AS [key], formatted.acFormatedKey AS number FROM dbo.tPA_SysParam AS s
+            CROSS APPLY dbo.fPA_FormatKeys(@key, s.anDocKeyLenYear, s.anDocKeyLenDocType, s.anDocKeyLenNumber) AS formatted',
+            [str_replace('-', '', $date), $type],
+        );
+        if (empty($preview->key) || empty($preview->number)) {
+            throw new RuntimeException('Pantheon nije vratio sljedeći broj dokumenta.');
+        }
+        return ['key' => trim($preview->key), 'number' => trim($preview->number)];
+    }
+
+    private function transferItems(Connection $db, array $lines): array
+    {
+        $catalog = $this->articles->check($lines, $db);
+        if ($catalog['missing']) {
+            $this->invalid('Upiši nedostajuće artikle prije prijenosa.');
+        }
+
+        return $this->catalogItems($db, $catalog['codes']);
+    }
+
+    private function catalogItems(Connection $db, array $codes): array
+    {
+        $items = $db->table('dbo.tHE_SetItem as item')
+            ->leftJoin('dbo.tHE_SetTax as tax', 'tax.acVATCode', '=', 'item.acVATCode')
+            ->whereIn('item.acIdent', array_unique($codes))
+            ->get(['item.anQId', 'item.acIdent', 'item.acName', 'item.acUM', 'item.acVATCode', 'tax.anVAT'])
+            ->keyBy(fn ($item) => trim($item->acIdent));
+
+        return array_map(function ($code) use ($items) {
+            $item = $items->get($code);
+            if (!$item || $item->anVAT === null) {
+                $this->invalid('Pantheon artikal '.$code.' ili njegov PDV profil nije dostupan.');
+            }
+            return $item;
+        }, $codes);
     }
 
     private function database(): Connection
@@ -140,10 +228,11 @@ class PantheonExpenseTransfer
 
     private function findTransfer(Connection $db, string $requestId): ?array
     {
-        $row = $db->table('dbo.tHE_Move')->where('acDocType', self::TYPE)
-            ->where('acInternalNote', $this->marker($requestId))->first(['acKey', 'acKeyView']);
+        $row = $db->table('dbo.tHE_Move')->whereIn('acDocType', array_map('strval', array_keys(PantheonInvoices::TYPES)))
+            ->where('acInternalNote', $this->marker($requestId))->first(['acKey', 'acKeyView', 'acIssuer', 'acDocType']);
 
-        return $row ? ['key' => trim($row->acKey), 'number' => trim($row->acKeyView)] : null;
+        return $row ? ['key' => trim($row->acKey), 'number' => trim($row->acKeyView), 'supplier' => trim($row->acIssuer),
+            'type' => trim($row->acDocType)] : null;
     }
 
     private function marker(string $requestId): string
@@ -225,7 +314,7 @@ class PantheonExpenseTransfer
         return $lines;
     }
 
-    private function createHeader(Connection $db, string $supplier, string $receiver, string $reference, string $date, int $actor): string
+    private function createHeader(Connection $db, string $type, string $supplier, string $receiver, string $reference, string $date, int $actor): string
     {
         $statement = $db->getPdo()->prepare("
             SET NOCOUNT ON;
@@ -236,7 +325,7 @@ class PantheonExpenseTransfer
             SELECT @key AS document_key, @status AS status, @error AS error;
         ");
         $date = str_replace('-', '', $date);
-        $statement->execute([self::TYPE, $supplier, $receiver, $date, $actor, $reference, $date]);
+        $statement->execute([$type, $supplier, $receiver, $date, $actor, $reference, $date]);
         $result = null;
         do {
             if ($statement->columnCount()) {
@@ -260,13 +349,13 @@ class PantheonExpenseTransfer
         $now = now();
         $db->table('dbo.tHE_MoveItem')->insert([
             'acKey' => $key, 'anNo' => $position, 'anMoveQId' => $moveId,
-            'acIdent' => $item->acIdent, 'anIdentQId' => $item->anQId, 'acName' => $item->acName,
+            'acIdent' => trim($item->acIdent), 'anIdentQId' => $item->anQId, 'acName' => $item->acName,
             'acUM' => $item->acUM, 'acUMConverted' => $item->acUM, 'acNote' => $line['description'],
             'anQty' => $line['quantity'], 'anQtyConverted' => $line['quantity'],
             'anPrice' => $line['price'], 'anPriceCurrency' => $line['price'],
             'anStockPrice' => bcdiv($line['net'], $line['quantity'], 12),
             'anRebate' => $line['discountRate'], 'anRebate1' => $line['discountRate'],
-            'acVATCode' => $item->acVATCode, 'anVAT' => '17',
+            'acVATCode' => $item->acVATCode, 'anVAT' => $item->anVAT,
             'acVATCodeTR' => $line['taxCode'], 'anVATIn' => $line['vatRate'],
             'anPVValue' => $line['base'], 'anPVDiscount' => $line['discount'],
             'anPVOCValue' => $line['base'], 'anPVOCDiscount' => $line['discount'],

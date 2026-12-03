@@ -14,9 +14,9 @@ class PantheonInvoiceArticles
     {
     }
 
-    public function check(array $lines): array
+    public function check(array $lines, ?Connection $db = null): array
     {
-        return $this->matchNames($this->pantheon->db(), $lines);
+        return $this->matchNames($db ?? $this->pantheon->db(), $lines);
     }
 
     public function search(string $query, int $page): array

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { Bot, Calculator, Check, ChevronDown, FileScan, FileText, LoaderCircle, Package, Rocket, Truck, UploadCloud, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, ApiError, postApi, postArticleCreation, uploadApi } from './api';
+import { api, ApiError, postApi, postWithProgress, uploadApi } from './api';
 import type { ChatMessage } from './Chat';
 import { enterContent, exitContent, prefersReducedMotion } from './contentTransition';
 import { canCalculateAmounts, checkGross, checkInvoice, checkLine, invoiceCheckLabel, InvoiceCheck, InvoiceTotalChecks } from './InvoiceChecks';
@@ -18,6 +18,7 @@ import type { ScanSummary } from './ScanHistory';
 import { DropdownSkeleton, ExportButton, FilterPopover, HeaderSearch, RecordTable, ScreenHeader } from './records';
 import { TokenIcon } from './TokenIcon';
 import { SupplierPickerModal } from './SupplierPicker';
+import { CenteredFormDialog } from './StockAdjustment';
 import { invoiceLineFields as lineFields, invoiceLineHeadings } from './invoiceLines';
 import './extraction.css';
 
@@ -31,10 +32,11 @@ type Draft = {
   net: number | null; vat: number | null; total: number | null;
   lines: DraftLine[]; issues: { message: string; page: number | null; line: number | null }[];
 };
-type Transfer = { key: string; number: string };
+type Transfer = { key: string; number: string; supplier?: string; reference?: string; duplicate?: boolean };
+type TransferOption = { type: string; label: string; key: string; number: string; receiver: string };
 type ArticleCheck = { missing: number[]; missingCount: number; codes: (string | null)[]; articleCreationEnabled: boolean };
-type ScanResult = { scan: ScanSummary; draft: Draft | null; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null };
-export type Review = { id: string; scan: ScanSummary; original: Draft; draft: Draft; checked: boolean; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null; articleCreationEnabled?: boolean; missingArticles?: number[]; missingArticleCount?: number; pantheonArticleCodes?: (string | null)[]; editingOriginal?: boolean };
+type ScanResult = { scan: ScanSummary; draft: Draft | null; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null; duplicate?: Transfer | null; matchedSupplier?: string | null };
+export type Review = { id: string; scan: ScanSummary; original: Draft; draft: Draft; checked: boolean; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null; duplicate?: Transfer | null; articleCreationEnabled?: boolean; missingArticles?: number[]; missingArticleCount?: number; pantheonArticleCodes?: (string | null)[]; editingOriginal?: boolean };
 
 const headerFields = {
   supplier: 'Dobavljač', reference: 'Broj fakture', date: 'Datum fakture', currency: 'Valuta',
@@ -55,8 +57,10 @@ const formatFileSize = (size: number) => size >= 1024 * 1024
   : `${Math.ceil(size / 1024)} KB`;
 const brief = (value: string | number | null) => typeof value === 'string' ? value.slice(0, 90) : value;
 
-function reviewFrom({ scan, draft, optimization, requestedOptimization, expenseTransferEnabled, transfer }: ScanResult & { draft: Draft }): Review {
-  return { id: String(scan.id), scan, original: draft, draft, checked: Boolean(transfer), optimization, requestedOptimization, expenseTransferEnabled, transfer };
+function reviewFrom({ scan, draft, optimization, requestedOptimization, expenseTransferEnabled, transfer, duplicate, matchedSupplier }: ScanResult & { draft: Draft }): Review {
+  return { id: String(scan.id), scan, original: draft,
+    draft: { ...draft, supplier: duplicate?.supplier ?? matchedSupplier ?? draft.supplier, reference: duplicate?.reference ?? draft.reference },
+    checked: Boolean(transfer), optimization, requestedOptimization, expenseTransferEnabled, transfer, duplicate };
 }
 
 function ScanMetrics({ scan }: { scan: ScanSummary }) {
@@ -98,7 +102,7 @@ function draftContext(active: Review) {
       reference: brief(active.draft.reference), supplier: brief(active.draft.supplier),
       date: active.draft.date, currency: active.draft.currency,
       net: active.draft.net, vat: active.draft.vat, total: active.draft.total,
-      status: active.transfer ? 'Prenesen u Pantheon' : active.checked ? 'Provjeren, čeka prijenos' : 'Čeka provjeru',
+      status: active.transfer ? 'Prenesen u Pantheon' : active.duplicate ? 'Već postoji' : active.checked ? 'Provjeren, čeka prijenos' : 'Čeka provjeru',
       lineCount: active.draft.lines.length, missingArticleCount: active.missingArticleCount ?? null,
       missingArticles: active.missingArticles?.slice(0, 8).map((index) => ({
         line: index + 1, name: brief(active.draft.lines[index]?.name ?? null),
@@ -129,6 +133,10 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const [calculating, setCalculating] = useState(false);
   const [calculationError, setCalculationError] = useState('');
   const [transferring, setTransferring] = useState(false);
+  const [transferWritten, setTransferWritten] = useState(0);
+  const [transferDialogId, setTransferDialogId] = useState<string>();
+  const [transferPreview, setTransferPreview] = useState<{ options?: TransferOption[]; error?: string }>();
+  const [documentType, setDocumentType] = useState('1000');
   const [checkingArticles, setCheckingArticles] = useState(false);
   const [articleProgress, setArticleProgress] = useState<{ written: number; total: number }>();
   const [articleError, setArticleError] = useState<{ id: string; message: string }>();
@@ -151,6 +159,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const loadingReview = restoring && !pending;
   const showIntake = pending || (!loadingReview && !active);
   const review = loadingReview || showIntake ? undefined : active;
+  const previewDate = transferDialogId && transferDialogId === review?.id ? review.draft.date : undefined;
+  const transferOption = transferPreview?.options?.find((option) => option.type === documentType);
   const openScanChat = scanChat?.id === review?.id ? scanChat : undefined;
   const openDirectory = directoryPicker?.reviewId === review?.id ? directoryPicker : undefined;
   const documentOpen = review?.scan.id === documentScanId;
@@ -177,7 +187,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const hasMissingArticles = Boolean(review?.missingArticles?.length);
   const currentStep = pending
     ? ({ uploading: 1, reading: 2, checking: 3 } as const)[scanPhase]
-    : review?.transfer ? 6 : review?.editingOriginal ? 3 : review?.checked ? 5
+    : review?.transfer ? 6 : review?.editingOriginal ? 3 : review?.checked || review?.duplicate ? 5
       : review?.missingArticles !== undefined ? 4 : review || restoring ? 3 : 1;
   const editingLines = currentStep === 3;
   const progressMessage = pending
@@ -196,6 +206,22 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   useEffect(() => {
     if (!showIntake || pending) setOptimizationAnchor(undefined);
   }, [showIntake, pending]);
+
+  useEffect(() => {
+    if (!transferDialogId || !previewDate) return;
+    const request = new AbortController();
+    api<{ options: TransferOption[] }>(`scans/${transferDialogId}/transfer-preview?date=${encodeURIComponent(previewDate)}`, { signal: request.signal })
+      .then(({ options }) => {
+        if (request.signal.aborted) return;
+        setTransferPreview({ options });
+        setDocumentType(options.find(({ type }) => type === '1000')?.type ?? options[0]?.type ?? '');
+      }).catch((failure) => {
+        if (request.signal.aborted) return;
+        if (failure instanceof ApiError && failure.status === 401) onSessionExpired();
+        else setTransferPreview({ error: failure instanceof ApiError ? failure.message : 'Sljedeći Pantheon broj trenutno nije dostupan.' });
+      });
+    return () => request.abort();
+  }, [transferDialogId, previewDate, onSessionExpired]);
 
   const openIntake = useCallback(() => {
     if (content.current) content.current.scrollTop = 0;
@@ -322,7 +348,9 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
 
   function edit(active: Review, key: keyof typeof headerFields, value: string) {
     const parsed = value === '' ? null : numeric.has(key) ? Number(value) : value;
-    onChange({ ...active, checked: false, draft: { ...active.draft, [key]: parsed } });
+    setTransferError(undefined);
+    const duplicate = (key === 'supplier' || key === 'reference') && active.draft[key] !== parsed ? undefined : active.duplicate;
+    onChange({ ...active, checked: false, duplicate, draft: { ...active.draft, [key]: parsed } });
   }
 
   function editLine(active: Review, index: number, key: keyof typeof lineFields, value: string) {
@@ -392,8 +420,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
       const path = `scans/${review.scan.id}/articles`;
       const articles = review.draft.lines.map(({ name, pantheonCode, unit, vatPct }) => ({ name, pantheonCode, unit, vatPct }));
       const { missing, missingCount, codes, articleCreationEnabled } = create
-        ? await postArticleCreation<ArticleCheck>(path, token, articles, setArticleProgress)
-        : await postApi<ArticleCheck>(path, token, { lines: articles });
+        ? await postWithProgress<ArticleCheck>(path, token, { create: true, lines: articles }, 'catalog', setArticleProgress)
+        : await postApi<ArticleCheck>(path, token, { lines: articles, advance });
       if (missing.length) setSearch('');
       onChange({ ...review, articleCreationEnabled, missingArticles: missing, missingArticleCount: missingCount,
         pantheonArticleCodes: codes, editingOriginal: false, checked: advance && missing.length === 0 });
@@ -416,15 +444,20 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
     if (currentStep === 4) void checkArticles(updated, false);
   }
 
-  async function transferExpense(review: Review) {
-    if (transferring || !window.confirm('Prenijeti provjereni nacrt kao račun troškova (1200) u testni Pantheon?')) return;
+  async function transferExpense(review: Review, option: TransferOption) {
+    if (transferring) return;
+    setTransferDialogId(undefined);
     setTransferError(undefined);
+    setTransferWritten(0);
     setTransferring(true);
     try {
-      const { transfer } = await postApi<{ transfer: Transfer }>(
-        'scans/' + review.scan.id + '/transfer-expense', token, { draft: review.draft },
+      const transfer = await postWithProgress<Transfer>(
+        `scans/${review.scan.id}/transfer-expense`, token,
+        { draft: { ...review.draft, documentType: option.type, expectedKey: option.key } }, 'transfer',
+        ({ written }) => setTransferWritten(written),
       );
-      onChange({ ...review, transfer });
+      const draft = { ...review.draft, supplier: transfer.supplier ?? review.draft.supplier };
+      onChange(transfer.duplicate ? { ...review, draft, duplicate: transfer } : { ...review, draft, transfer, duplicate: undefined });
     } catch (failure) {
       if (failure instanceof ApiError && [401, 419].includes(failure.status)) onSessionExpired();
       else setTransferError({ id: review.id, message: failure instanceof Error ? failure.message : 'Prijenos nije uspio.' });
@@ -627,7 +660,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             const current = step === currentStep;
             const busy = current && Boolean(progressMessage);
             const showMissingCount = step === 4 && current;
-            const subtitle = busy ? progressMessage : step === 5 && review?.expenseTransferEnabled
+            const subtitle = busy ? progressMessage : step === 5 && review?.duplicate
+              ? `Već postoji · ${review.duplicate.number || review.duplicate.key}` : step === 5 && review?.expenseTransferEnabled
               ? review.transfer?.number || review.transfer?.key || (review.checked && !transferReady
                 ? 'Provjeri datum, valutu KM/BAM, iznose i PDV.' : 'Testni prijenos.')
               : step === 4 && review?.missingArticles?.length === 0 ? 'Svi artikli postoje.' : description;
@@ -654,16 +688,15 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
           })}
         </ol>
         <span className="visually-hidden" role="status">{!pending && progressMessage}</span>
-        {review && (review.optimization || review.requestedOptimization || !canConfirm) && <div className="invoice-review-actions">
-          {review.optimization && <p className="muted">Optimizacija prompta: {catalog.loading
-            ? <span className="skeleton-cell" aria-hidden="true" />
-            : catalog.profiles?.[review.optimization]?.supplier ?? review.optimization}</p>}
+        {review && ((review.requestedOptimization && !review.optimization) || !canConfirm) && <div className="invoice-review-actions">
           {review.requestedOptimization && !review.optimization && <p className="notice">
             Očitani dobavljač se ne podudara s odabranom optimizacijom. Pregledaj dobavljača i stavke uz original.
           </p>}
           {!canConfirm && <p className="muted">Za završetak provjere popunite dobavljača, broj, valutu, iznos za plaćanje i osnovne podatke stavki.</p>}
         </div>}
-        <Link className="muted invoice-history-link" to="/historija-skeniranja">AI Usage</Link>
+        {review?.optimization && <p className="muted invoice-workflow-optimization">Optimizacija prompta: {catalog.loading
+          ? <span className="skeleton-cell" aria-hidden="true" />
+          : catalog.profiles?.[review.optimization]?.supplier ?? review.optimization}</p>}
         </div>
         {review && <footer className="invoice-review-buttons">
           {articleError?.id === review.id && <p className="notice" role="alert">{articleError.message}</p>}
@@ -683,11 +716,47 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
               ? `Upis artikala${articleProgress ? ` ${articleProgress.written}/${articleProgress.total}` : '…'}` : 'Upiši artikle'
               : checkingArticles ? 'Provjera artikala…' : 'Sljedeći korak'}
           </button>}
-          {review.checked && !review.transfer && <button type="button" className="button primary" disabled={!canConfirm || !transferReady || draftLocked}
-            onClick={() => void transferExpense(review)}>{transferring ? 'Prijenos u toku…' : 'Prijenos u Pantheon bazu'}</button>}
+          {review.transfer ? <Link className="button primary" to={`/fakture/${review.transfer.key}`}>
+            <FileText size={17} aria-hidden="true" />Otvori fakturu
+          </Link> : review.duplicate ? <Link className="button secondary duplicate-invoice-button" to={`/fakture/${review.duplicate.key}`}
+            title="Otvori postojeću fakturu">
+            <FileText size={17} aria-hidden="true" />Već postoji
+          </Link> : review.checked && <button type="button" className="button primary" disabled={!canConfirm || !transferReady || draftLocked}
+            aria-busy={transferring || undefined} aria-haspopup="dialog" onClick={() => {
+              setTransferPreview(undefined);
+              setTransferDialogId(review.id);
+            }}>
+            {transferring && <LoaderCircle size={16} className="invoice-processing-icon" aria-hidden="true" />}
+            {transferring ? `Prijenos ${transferWritten}/${review.draft.lines.length}` : 'Prijenos u Pantheon bazu'}
+          </button>}
         </footer>}
       </aside>
       </div>
+      {review && previewDate && <CenteredFormDialog title="Prijenos u Pantheon" icon={FileText}
+        onClose={() => setTransferDialogId(undefined)} onSubmit={(event) => {
+          event.preventDefault();
+          if (transferOption && canConfirm && transferReady && !draftLocked) void transferExpense(review, transferOption);
+        }}>
+        {transferPreview?.error ? <p className="notice" role="alert">{transferPreview.error}</p>
+          : !transferPreview ? <p role="status">Učitavanje Pantheon brojeva…</p>
+            : transferPreview.options?.length ? <>
+              <label htmlFor="transfer-document-type">Tip dokumenta</label>
+              <select id="transfer-document-type" value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
+                {transferPreview.options.map((option) => <option key={option.type} value={option.type}>{option.type} · {option.label}</option>)}
+              </select>
+              {transferOption && <>
+                <p aria-live="polite">Želiš li prenijeti fakturu u testni Pantheon kao <strong>{transferOption.number}</strong>?</p>
+                <dl className="stock-adjustment-details">
+                  <div><dt>Broj fakture dobavljača</dt><dd>{review.draft.reference}</dd></div>
+                  <div><dt>Primalac</dt><dd>{transferOption.receiver}</dd></div>
+                </dl>
+              </>}
+            </> : <p className="notice" role="alert">Nema konfigurisanih tipova ulaznih faktura.</p>}
+        <footer className="stock-adjustment-actions">
+          <button type="button" className="button secondary" onClick={() => setTransferDialogId(undefined)}>Odustani</button>
+          <button type="submit" className="button primary" disabled={!transferOption || !canConfirm || !transferReady || draftLocked}>Potvrdi prijenos</button>
+        </footer>
+      </CenteredFormDialog>}
       {review && openDirectory?.field === 'supplier' && <SupplierPickerModal allowManual
         value={{ id: '', name: review.draft.supplier ?? '' }} onSelect={(supplier) => edit(review, 'supplier', supplier.name)}
         onSessionExpired={onSessionExpired} onClose={() => setDirectoryPicker(undefined)} />}

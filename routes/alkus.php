@@ -47,6 +47,7 @@ Route::middleware('alkus')->prefix('api')->name('api.')->group(function () {
         Route::get('scans/export', [InvoiceScanController::class, 'export'])->name('scans.export');
         Route::get('scans/{id}', [InvoiceScanController::class, 'show'])->whereNumber('id')->name('scans.show');
         Route::post('scans/{id}/articles', [InvoiceScanController::class, 'articles'])->whereNumber('id')->name('scans.articles');
+        Route::get('scans/{id}/transfer-preview', [InvoiceScanController::class, 'transferPreview'])->whereNumber('id')->name('scans.transfer-preview');
         Route::post('scans/{id}/transfer-expense', [InvoiceScanController::class, 'transferExpense'])->whereNumber('id')->name('scans.transfer-expense');
         Route::post('scans/{id}/calculate-amounts', [InvoiceScanController::class, 'calculateAmounts'])->whereNumber('id')->name('scans.calculate-amounts');
         Route::get('scans/{id}/source', [InvoiceScanController::class, 'source'])->whereNumber('id')->name('scans.source');

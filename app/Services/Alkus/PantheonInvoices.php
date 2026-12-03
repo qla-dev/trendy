@@ -6,6 +6,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -42,6 +43,31 @@ class PantheonInvoices
         return $this->withScanMarker($this->filteredList($filters))->limit(10001)->get();
     }
 
+    public function originCandidates(array $filters): \Illuminate\Support\LazyCollection
+    {
+        $query = $this->withScanMarker($this->filteredList($filters));
+        if ($filters['origin'] === 'orderflow') {
+            $query->whereRaw('LTRIM(acInternalNote) LIKE ?', [PantheonExpenseTransfer::SCAN_NOTE_PREFIX.'%']);
+        }
+        return $query->cursor();
+    }
+
+    public function scanDocuments(array $requestIds): array
+    {
+        if ($requestIds === []) {
+            return [];
+        }
+
+        $prefix = PantheonExpenseTransfer::SCAN_NOTE_PREFIX;
+        return $this->headers()
+            ->addSelect('acInternalNote', 'acReceiver', 'adDateDoc1', 'adDateInv', 'adDateVAT', 'adDateDue')
+            ->selectRaw('CASE WHEN EXISTS (SELECT 1 FROM dbo.tHE_MoveItem AS item
+                JOIN dbo.tHE_LinkMoveItemOrderItem AS link ON link.anMoveItemQId = item.anQId
+                WHERE item.anMoveQId = tHE_Move.anQId) THEN 1 ELSE 0 END AS linked')
+            ->whereIn('acInternalNote', array_map(fn ($id) => $prefix.$id, $requestIds))
+            ->get()->keyBy(fn ($row) => strtolower(substr(trim($row->acInternalNote), strlen($prefix))))->all();
+    }
+
     public function options(): array
     {
         $options = $this->headers()->select('acCurrency', 'acVerifyStatus')->distinct()->get();
@@ -65,6 +91,40 @@ class PantheonInvoices
         return $query->orderBy('acSubject')->orderBy('anQId')->select([
             'anQId', 'acSubject', 'acCode', 'acAddress', 'acPost', 'acCountry', 'acJIBCode',
         ]);
+    }
+
+    public function matchSupplier(?string $name): ?string
+    {
+        $name = trim($name ?? '');
+        $normalized = $this->normalizeSupplier($name);
+        if ($normalized === '') {
+            return null;
+        }
+
+        $exact = $this->supplierQuery(null)->where('acSubject', $name)->select('acSubject')->pluck('acSubject')
+            ->map(fn ($value) => trim($value))->first(fn ($value) => Str::lower($value) === Str::lower($name));
+        if ($exact !== null) {
+            return $exact;
+        }
+
+        $match = null;
+        foreach ($this->supplierQuery(null)->select('acSubject', 'acName2')->cursor() as $row) {
+            $candidate = trim($row->acSubject);
+            if ($this->normalizeSupplier($candidate) !== $normalized && $this->normalizeSupplier((string) $row->acName2) !== $normalized) {
+                continue;
+            }
+            if ($match !== null && $match !== $candidate) {
+                return null;
+            }
+            $match = $candidate;
+        }
+        return $match;
+    }
+
+    private function normalizeSupplier(string $name): string
+    {
+        $words = trim(preg_replace('/[^a-z0-9]+/', ' ', Str::lower(Str::ascii($name))));
+        return preg_replace('/ (?:d\s?o\s?o|d\s?d|a\s?d|d\s?n\s?o|s\s?p)$/', '', $words);
     }
 
     public function warehouseStock(?string $warehouse, string $search, int $page): array

@@ -402,12 +402,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.invoice-history-link { align-self: flex-start; margin-top: .9rem; }
 .invoice-workflow.has-review .invoice-workflow-body { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
 .invoice-workflow-body::-webkit-scrollbar { display: none; }
 .invoice-review-actions { display: grid; flex: none; gap: .45rem; margin-top: .8rem; }
-.invoice-review-actions + .invoice-history-link { align-self: stretch; border-top: 1px solid var(--line); padding-top: .75rem; }
-.invoice-review-actions .muted, .invoice-history-link.muted { font-size: .81rem; }
+.invoice-workflow-optimization { margin: .9rem 0 0; border-top: 1px solid var(--line); padding-top: .75rem; }
+.invoice-review-actions .muted, .invoice-workflow-optimization { font-size: .81rem; }
 .invoice-review-buttons {
   display: grid;
   flex: none;
@@ -423,7 +422,7 @@
 @media (max-height: 48rem) {
   .invoice-workflow.has-review li { padding: .25rem; }
   .invoice-workflow.has-review li:not([aria-current="step"]) p { display: none; }
-  .invoice-workflow.has-review .invoice-history-link { margin-top: .45rem; }
+  .invoice-workflow-optimization { margin-top: .45rem; }
 }
 
 @media (max-width: 47rem) or (max-height: 32rem) {
@@ -436,7 +435,7 @@
   .invoice-workflow li { padding: .25rem; gap: .35rem; }
   .invoice-workflow li p { display: none; }
   .invoice-workflow li strong { font-size: .8rem; }
-  .invoice-history-link { margin-top: .4rem; }
+  .invoice-workflow-optimization { margin-top: .4rem; }
 }
 @media (max-width: 47rem) {
   .extraction-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(62%) minmax(0, 1fr); gap: .6rem; }

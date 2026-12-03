@@ -401,7 +401,7 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
                       <Link className="workspace-panel-row" to={scan.status === 'completed' ? `/obrada?scan=${scan.id}` : panel.to} onClick={closePanel}>
                         <FileScan size={16} aria-hidden="true" />
                         <span><strong>{scan.sourceName}</strong>
-                          <small>{formatDateTime(scan.historyAt ?? scan.createdAt)} · {scanStatusLabels[scan.status]}</small>
+                          <small>{formatDateTime(scan.historyAt ?? scan.createdAt)} · {scanStatusLabels[scan.workflowStatus ?? scan.status]}</small>
                         </span>
                       </Link>
                     </li>)}

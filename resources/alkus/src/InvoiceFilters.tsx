@@ -33,8 +33,9 @@ function fieldChoices(field: Field, params: URLSearchParams) {
   return Object.entries({ ...(selected ? { [selected]: selected } : {}), ...field.choices });
 }
 
-export default function InvoiceFilters({ params, data, loading, apply, reset, onSessionExpired }: {
-  params: URLSearchParams; data?: InvoicePage; loading: boolean; apply: (patch: Record<string, string>) => void; reset: () => void;
+export default function InvoiceFilters({ params, data, historyStatuses, loading, apply, reset, onSessionExpired }: {
+  params: URLSearchParams; data?: Pick<InvoicePage, 'types'> & Partial<Pick<InvoicePage, 'options'>>;
+  historyStatuses?: Record<string, string>; loading: boolean; apply: (patch: Record<string, string>) => void; reset: () => void;
   onSessionExpired: () => void;
 }) {
   const [open, setOpen] = useState<{ key: string; anchor: HTMLButtonElement }>();
@@ -44,14 +45,16 @@ export default function InvoiceFilters({ params, data, loading, apply, reset, on
   const supplierKey = JSON.stringify(fromUrl);
   const supplier = selected?.key === supplierKey ? selected.supplier : fromUrl;
   const groups: Group[] = [
-    { key: 'type', title: 'Tip dokumenta', icon: FileText, fields: [{ key: 'type', title: 'Tip dokumenta', choices: data?.types ?? { 1000: 'Nabavka robe i materijala', 1200: 'Računi troškova' } }] },
+    { key: 'type', title: 'Tip dokumenta', icon: FileText, fields: [{ key: historyStatuses ? 'documentType' : 'type', title: 'Tip dokumenta', choices: data?.types ?? { 1000: 'Nabavka robe i materijala', 1200: 'Računi troškova' } }] },
     { key: 'dates', title: 'Datumi', icon: CalendarDays, fields: [{ key: 'from', title: 'Od', type: 'date' },
       { key: 'to', title: 'Do', type: 'date' }, { key: 'dateBy', title: 'Vrsta datuma', choices: dateTypes }] },
     { key: 'amount', title: 'Valuta i iznos', icon: Coins, fields: [{ key: 'amountMin', title: 'Iznos od', type: 'number' },
-      { key: 'amountMax', title: 'Iznos do', type: 'number' }, { key: 'currency', title: 'Valuta', choices: choices(data?.options?.currencies) }] },
+      { key: 'amountMax', title: 'Iznos do', type: 'number' }, { key: 'currency', title: 'Valuta', choices: historyStatuses ? undefined : choices(data?.options?.currencies) }] },
     { key: 'vat', title: 'PDV', icon: Coins, fields: [{ key: 'vatMin', title: 'Ulazni PDV od', type: 'number' }, { key: 'vatMax', title: 'Ulazni PDV do', type: 'number' }, { key: 'vatRate', title: 'PDV stopa stavke (%)', type: 'number' }] },
-    { key: 'status', title: 'Status', icon: BadgeCheck, fields: [{ key: 'status', title: 'Pantheon status provjere',
-      choices: Object.fromEntries((data?.options?.statuses ?? []).map((status) => [status, invoiceStatusLabel(status)])) }] },
+    { key: 'status', title: 'Status', icon: BadgeCheck, fields: [{ key: 'status', title: historyStatuses ? 'Status obrade' : 'Pantheon status provjere',
+      choices: historyStatuses ?? Object.fromEntries((data?.options?.statuses ?? []).map((status) => [status, invoiceStatusLabel(status)])) }] },
+    ...(!historyStatuses ? [{ key: 'origin', title: 'Porijeklo', icon: Layers, fields: [{ key: 'origin', title: 'Porijeklo fakture',
+      choices: { orderflow: 'Orderflow.ai', pantheon: 'Pantheon' } }] }] : []),
     { key: 'items', title: 'Artikli', icon: Package, fields: [{ key: 'item', title: 'Šifra ili naziv artikla' }] },
     { key: 'discount', title: 'Rabat', icon: Percent, fields: [{ key: 'discount', title: 'Rabat na stavci', choices: { has: 'Stavka s rabatom', none: 'Stavka bez rabata' } }] },
     { key: 'warehouse', title: 'Primalac', icon: Warehouse, fields: [{ key: 'warehouse', title: 'Primalac / skladište' }] },
@@ -63,7 +66,7 @@ export default function InvoiceFilters({ params, data, loading, apply, reset, on
   const group = groups.find(({ key }) => key === open?.key);
   const loadingChoices = loading && (group?.key === 'type' || group?.key === 'status' || group?.key === 'amount');
   const singleChoice = group?.fields.length === 1 && group.fields[0].choices ? group.fields[0] : null;
-  const hasFilters = [...params.keys()].some((key) => !['page', 'sort', 'dir'].includes(key));
+  const hasFilters = [...params.keys()].some((key) => !['page', 'sort', 'dir', ...(historyStatuses ? ['type', 'month', 'view'] : [])].includes(key));
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     apply({

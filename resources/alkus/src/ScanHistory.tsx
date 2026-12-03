@@ -1,6 +1,8 @@
-import { ChartNoAxesColumn, Download, FileText, History, MessageCircle, ReceiptText } from 'lucide-react';
+import { useState } from 'react';
+import { ChartNoAxesColumn, Download, FileText, History, MessageCircle, ReceiptText, SlidersHorizontal } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { formatDateTime, formatMonth, formatNumber } from './format';
+import { formatDate, formatDateTime, formatMonth, formatNumber } from './format';
+import InvoiceFilters from './InvoiceFilters';
 import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records';
 import { fetchExport } from './tableExport';
 import { UsageCosts } from './UsageCosts';
@@ -8,7 +10,7 @@ import { collectRows, InfiniteTail, useInfinitePages } from './InfiniteList';
 import { compareInvoiceAmounts, invoiceCheckLabel } from './InvoiceChecks';
 
 type InvoiceAmounts = {
-  currency: string | null; net: number | null; total: number | null;
+  currency: string | null; net: number | null; vat: number | null; total: number | null;
   expectedNet: number | null; expectedTotal: number | null;
 };
 
@@ -20,16 +22,24 @@ export type ScanSummary = {
   calculationSourceId?: number | null;
   isChatReply?: boolean;
   invoiceAmounts?: InvoiceAmounts;
+  workflowStatus?: keyof typeof scanStatusLabels;
+  invoice?: {
+    supplier: string | null; reference: string | null; key: string | null; number: string | null;
+    invoice: string | null; document: string | null; type: string | null; warehouse: string | null;
+  };
 };
 
 type HistoryPage = {
   scans: ScanSummary[]; page: number; hasMore: boolean; tokenPriceCents: number;
-  month: string | null;
+  month: string | null; types: Record<string, string>;
   totals: { documents: number; replies: number; tokens: number; costCents: number };
 };
 
 export const scanSource = (id: number) => `/alkus/api/scans/${id}/source`;
-export const scanStatusLabels = { completed: 'Očitano', processing: 'U obradi', failed: 'Neuspjelo' };
+export const scanStatusLabels = {
+  completed: 'Očitano', processing: 'U obradi', failed: 'Neuspjelo',
+  reviewed: 'Provjereno', articles_entered: 'Artikli uneseni', transferred: 'U bazi', duplicate: 'Već postoji',
+};
 const hasProcessingScans = (page: HistoryPage) => page.scans.some(({ status }) => status === 'processing');
 const activityTypes = [
   { id: 'invoices', label: 'Fakture', icon: ReceiptText },
@@ -54,6 +64,7 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
   onSessionExpired: () => void; canGenerateInvoice: boolean;
 }) {
   const [params, setParams] = useSearchParams();
+  const [showFilters, setShowFilters] = useState(true);
   const q = params.get('q') ?? '';
   const month = params.get('month');
   const type = params.get('type') === 'conversations' ? 'conversations' : 'invoices';
@@ -69,12 +80,14 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
     ? data.totals.replies + ' ' + (data.totals.replies === 1 ? 'odgovor' : 'odgovora')
     : data.totals.documents + ' dokumenata');
 
-  function setFilter(key: string, value: string) {
+  function apply(patch: Record<string, string>, replace = false) {
     const next = new URLSearchParams(params);
     next.delete('page');
-    if (value) next.set(key, value);
-    else next.delete(key);
-    setParams(next, { replace: key === 'q' });
+    for (const [key, value] of Object.entries(patch)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    setParams(next, { replace });
   }
 
   const costsToggle = <button className={`button secondary usage-costs-toggle${showingCosts ? ' is-active' : ''}`} type="button" data-content-toggle
@@ -94,28 +107,40 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
     <ScreenHeader icon={History} title="AI Usage"
       description={data ? `${data.month ? formatMonth(data.month) + ' · ' : ''}${activityCount} · ${formatNumber(data.totals.tokens, 0)} tokena`
         : result.initialLoading && <span className="skeleton-cell" aria-hidden="true" />}>
-      {month && <button className="button secondary" type="button" onClick={() => setFilter('month', '')}>Svi mjeseci</button>}
-      <HeaderSearch label="Pretraži aktivnosti…" value={q} onSearch={(value) => setFilter('q', value)} />
+      {month && <button className="button secondary" type="button" onClick={() => apply({ month: '' })}>Svi mjeseci</button>}
+      <HeaderSearch label={type === 'invoices' ? 'Pretraži fakture…' : 'Pretraži aktivnosti…'} value={q} onSearch={(value) => apply({ q: value }, true)} />
+      {type === 'invoices' && <button className="button secondary" type="button" aria-expanded={showFilters}
+        aria-controls={showFilters ? 'invoice-filters' : undefined} onClick={() => setShowFilters(!showFilters)}>
+        <SlidersHorizontal size={17} />Filteri</button>}
       {activityTypes.map(({ id, label, icon: Icon }) => <button key={id} type="button"
         className={'button secondary usage-costs-toggle' + (type === id ? ' is-active' : '')}
-        aria-pressed={type === id} onClick={() => { if (type !== id) setFilter('type', id === 'invoices' ? '' : id); }}>
+        aria-pressed={type === id} onClick={() => { if (type !== id) apply({ type: id === 'invoices' ? '' : id }); }}>
         <Icon size={17} aria-hidden="true" />{label}
       </button>)}
       {costsToggle}
       <ExportButton disabled={!scans.length} title="AI Usage" filename="alkus-ai-usage"
         getData={(signal) => fetchExport(`scans/export?${activityParams}`, signal)} />
     </ScreenHeader>
+    {type === 'invoices' && showFilters && <InvoiceFilters params={params} data={data} historyStatuses={scanStatusLabels}
+      loading={result.initialLoading} apply={apply} reset={() => setParams(month ? { month } : {})} onSessionExpired={onSessionExpired} />}
     <RecordTable title="AI Usage" headings={['Aktivnost / datoteka', 'Datum', 'Status',
-      ...(type === 'invoices' ? ['Iznos bez PDV-a', 'Iznos sa PDV-om'] : []), 'Stranice', 'Tokeni', 'Akcije']} fixedActions
+      ...(type === 'invoices' ? ['Pantheon ključ', 'Dobavljač', 'Referenca', 'Datum fakture', 'Tip', 'Valuta', 'Ulazni PDV', 'Iznos bez PDV-a', 'Iznos sa PDV-om'] : []), 'Stranice', 'Tokeni', 'Akcije']} fixedActions
       loading={result.initialLoading} empty={scans.length ? undefined : result.error
-        ? <span role="alert">Evidencija AI potrošnje trenutno nije dostupna.</span> : 'Nema aktivnosti za prikaz.'}>
+        ? <span role="alert">{result.error.message}</span> : 'Nema aktivnosti za prikaz.'}>
       {scans.map((scan) => <tr key={scan.id}>
         <th scope="row">{scan.sourceName}</th>
         <td>{formatDateTime(scan.historyAt ?? scan.createdAt)}</td>
-        <td><span className={scan.status === 'completed' ? 'status success' : 'status'}>
-          {scan.isChatReply ? 'Odgovor u chatu' : scan.calculationSourceId != null ? 'Proračun iznosa' : scanStatusLabels[scan.status]}</span>
+        <td><span className={scan.workflowStatus === 'duplicate' ? 'status warning' : scan.status === 'completed' ? 'status success' : 'status'}>
+          {scan.isChatReply ? 'Odgovor u chatu' : scan.calculationSourceId != null ? 'Proračun iznosa' : scanStatusLabels[scan.workflowStatus ?? scan.status]}</span>
           {scan.error && <small className="scan-history-error">{scan.error}</small>}</td>
         {type === 'invoices' && <>
+          <td>{scan.invoice?.key ? <Link className="invoice-row-link" to={`/fakture/${scan.invoice.key}`}>{scan.invoice.number || scan.invoice.key}</Link> : '—'}</td>
+          <td>{scan.invoice?.supplier || '—'}</td>
+          <td>{scan.invoice?.reference || '—'}</td>
+          <td>{scan.invoice?.invoice ? formatDate(scan.invoice.invoice) : '—'}</td>
+          <td>{data?.types[scan.invoice?.type ?? ''] ?? '—'}</td>
+          <td>{scan.invoiceAmounts?.currency || '—'}</td>
+          <td>{scan.invoiceAmounts?.vat == null ? '—' : formatNumber(scan.invoiceAmounts.vat)}</td>
           <HistoryAmount value={scan.invoiceAmounts?.net} expected={scan.invoiceAmounts?.expectedNet} currency={scan.invoiceAmounts?.currency} />
           <HistoryAmount value={scan.invoiceAmounts?.total} expected={scan.invoiceAmounts?.expectedTotal} currency={scan.invoiceAmounts?.currency} />
         </>}

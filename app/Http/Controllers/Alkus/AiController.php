@@ -90,10 +90,12 @@ class AiController extends Controller
             ], $failed ? 502 : 409)->header('Cache-Control', 'private, no-store');
         }
 
+        $status = $transfer->reviewStatus($scan->request_id, $scan->draft['supplier'] ?? null);
         return response()->json([
             'draft' => $scan->draft, 'optimization' => $scan->optimization,
             'requestedOptimization' => $scan->requested_optimization, 'scan' => $summary,
-        ] + $transfer->reviewStatus($scan->request_id))
+            'duplicate' => $status['transfer'] ? null : ($scan->draft['_duplicate'] ?? null),
+        ] + $status)
             ->header('Cache-Control', 'private, no-store');
     }
 

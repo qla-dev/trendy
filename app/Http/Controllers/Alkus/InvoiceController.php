@@ -24,8 +24,17 @@ class InvoiceController extends Controller
     public function index(Request $request, PantheonInvoices $pantheon)
     {
         $filters = $this->filters($request);
-        [$invoices, $options] = $this->read(fn () => [$pantheon->page($filters), $pantheon->options()]);
-        $this->setInvoiceOrigins($invoices->items());
+        [$invoices, $options] = $this->read(function () use ($pantheon, $filters) {
+            if (isset($filters['origin'])) {
+                $page = Paginator::resolveCurrentPage();
+                $rows = $this->invoicesByOrigin($pantheon, $filters)->skip(($page - 1) * 25)->take(26)->all();
+                return [new Paginator($rows, 25, $page), $pantheon->options()];
+            }
+
+            $page = $pantheon->page($filters);
+            $this->setInvoiceOrigins($page->items());
+            return [$page, $pantheon->options()];
+        });
 
         return response()->json([
             'types' => PantheonInvoices::TYPES,
@@ -39,9 +48,15 @@ class InvoiceController extends Controller
     public function export(Request $request, PantheonInvoices $pantheon, CsvExport $csv)
     {
         $filters = $this->filters($request);
-        $rows = $this->read(fn () => $pantheon->export($filters));
+        $rows = $this->read(function () use ($pantheon, $filters) {
+            if (isset($filters['origin'])) {
+                return $this->invoicesByOrigin($pantheon, $filters)->take(10001)->collect();
+            }
+            $rows = $pantheon->export($filters);
+            $this->setInvoiceOrigins($rows);
+            return $rows;
+        });
         abort_if($rows->count() > 10000, 422, 'Izvoz je ograničen na 10.000 faktura. Suzi filtere pa pokušaj ponovo.');
-        $this->setInvoiceOrigins($rows);
         $columns = [
             'acKey' => 'Pantheon ključ', 'adDate' => 'Datum dokumenta', 'acIssuer' => 'Dobavljač', 'acDoc1' => 'Referenca',
             'acDocType' => 'Tip dokumenta', 'origin' => 'Porijeklo', 'acCurrency' => 'Valuta', 'anVATIn' => 'Ulazni PDV', 'anForPay' => 'Za plaćanje',
@@ -153,6 +168,7 @@ class InvoiceController extends Controller
             'amountMin' => $number, 'amountMax' => $number, 'vatMin' => $number, 'vatMax' => $number,
             'vatRate' => 'nullable|numeric|between:0,100', 'discount' => 'nullable|in:has,none',
             'linked' => 'nullable|in:has,none', 'referenceState' => 'nullable|in:has,none',
+            'origin' => 'nullable|in:orderflow,pantheon',
             'sort' => 'nullable|in:'.implode(',', array_keys(PantheonInvoices::SORT)), 'dir' => 'nullable|in:asc,desc',
         ]);
         foreach ([['from', 'to'], ['amountMin', 'amountMax'], ['vatMin', 'vatMax']] as [$min, $max]) {
@@ -176,6 +192,15 @@ class InvoiceController extends Controller
             'types' => PantheonInvoices::TYPES,
             'document' => $document,
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function invoicesByOrigin(PantheonInvoices $pantheon, array $filters): LazyCollection
+    {
+        $origin = $filters['origin'] === 'orderflow' ? 'Orderflow.ai' : 'Pantheon';
+        return $pantheon->originCandidates($filters)->chunk(250)->flatMap(function ($chunk) use ($origin) {
+            $this->setInvoiceOrigins($chunk);
+            return $chunk->filter(fn ($row) => $row->origin === $origin)->values();
+        })->values();
     }
 
     private function setInvoiceOrigins(iterable $rows): void

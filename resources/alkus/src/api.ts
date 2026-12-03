@@ -59,14 +59,15 @@ export function postApi<T>(path: string, csrfToken: string, body: object, signal
   });
 }
 
-export async function postArticleCreation<T>(path: string, csrfToken: string, lines: object[],
+export async function postWithProgress<T>(path: string, csrfToken: string, body: object, resultKey: 'catalog' | 'transfer',
   onProgress: (progress: { written: number; total: number }) => void): Promise<T> {
+  const missingResult = resultKey === 'catalog' ? 'Upis artikala nije potvrđen.' : 'Prijenos nije potvrđen.';
   const response = await apiResponse(`${path}?progress=1`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
-    body: JSON.stringify({ create: true, lines }),
+    body: JSON.stringify(body),
   });
   const reader = response.body?.getReader();
-  if (!reader) throw new Error('Upis artikala nije potvrđen.');
+  if (!reader) throw new Error(missingResult);
   const decoder = new TextDecoder();
   let buffered = '';
   try {
@@ -77,13 +78,17 @@ export async function postArticleCreation<T>(path: string, csrfToken: string, li
       buffered = events.pop() ?? '';
       for (const event of events) {
         if (!event.trim()) continue;
-        const data: { type: 'progress'; written: number; total: number } | { type: 'result'; catalog: T }
+        const data: { type: 'progress'; written: number; total: number } | { type: 'result'; catalog?: T; transfer?: T }
           | { type: 'error'; status: number; message: string } = JSON.parse(event);
         if (data.type === 'progress') onProgress(data);
-        else if (data.type === 'result') return data.catalog;
+        else if (data.type === 'result') {
+          const result = data[resultKey];
+          if (result === undefined) throw new Error(missingResult);
+          return result;
+        }
         else if (data.type === 'error') throw new ApiError(data.status, data.message);
       }
-      if (done) throw new Error('Upis artikala nije potvrđen.');
+      if (done) throw new Error(missingResult);
     }
   } finally {
     reader.releaseLock();
