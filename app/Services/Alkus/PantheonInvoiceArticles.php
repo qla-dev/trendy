@@ -10,10 +10,8 @@ class PantheonInvoiceArticles
 {
     private const ITEM_CODE_PREFIX = 'MAT';
 
-    public function __construct(
-        private PantheonInvoices $pantheon,
-        private AlkusEnvironment $environment,
-    ) {
+    public function __construct(private PantheonInvoices $pantheon)
+    {
     }
 
     public function check(array $lines): array
@@ -70,11 +68,8 @@ class PantheonInvoiceArticles
         abort_unless($this->canCreate(), 403, 'Upis artikala je dostupan samo u Alkus testnoj bazi.');
         $db = $this->pantheon->db();
         abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === PantheonInvoices::TEST_DATABASE, 403);
-        $actor = (int) ($this->environment->load()['ALKUS_PANTHEON_TEST_USER_ID'] ?? 0);
-        abort_unless($db->table('dbo.tPA_User')->where('anUserId', $actor)->where('acActive', 'T')->exists(),
-            503, 'Pantheon korisnik za testiranje nije podešen.');
 
-        return $db->transaction(function () use ($db, $lines, $actor) {
+        return $db->transaction(function () use ($db, $lines) {
             $lock = $db->selectOne(
                 "DECLARE @result int; EXEC @result = sys.sp_getapplock
                 @Resource = 'alkus-invoice-articles', @LockMode = 'Exclusive',
@@ -128,13 +123,15 @@ class PantheonInvoiceArticles
                     AND SUBSTRING(RTRIM(acIdent), 4, 13) NOT LIKE '%[^0-9]%'
             ");
             $next = (int) ($sequence->last_number ?? 0);
+            $createdCodes = [];
             foreach ($items as $item) {
                 $code = self::ITEM_CODE_PREFIX.str_pad((string) ++$next, 5, '0', STR_PAD_LEFT);
-                $result = Product::ensureCatalogProduct($item + ['product_code' => $code], ['pantheon_user_id' => $actor], $db);
+                $result = Product::ensureCatalogProduct($item + ['product_code' => $code], null, $db);
                 abort_unless($result['created'], 409, 'Pantheon šifra je u međuvremenu zauzeta. Pokušaj ponovo.');
+                $createdCodes[] = $code;
             }
 
-            return $this->matchNames($db, $lines);
+            return $this->matchNames($db, $lines) + ['createdCodes' => $createdCodes];
         });
     }
 

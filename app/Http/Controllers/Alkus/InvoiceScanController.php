@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -133,6 +134,11 @@ class InvoiceScanController extends Controller
         abort_unless(array_is_list($data['lines']), 422, 'Stavke fakture moraju biti poredane u listi.');
 
         $catalog = ($data['create'] ?? false) ? $articles->create($data['lines']) : $articles->check($data['lines']);
+        if (!empty($catalog['createdCodes'])) {
+            Log::info('Alkus articles created from invoice scan.', [
+                'user_id' => Auth::guard('alkus')->id(), 'scan_id' => $scan->id, 'codes' => $catalog['createdCodes'],
+            ]);
+        }
         $catalog['articleCreationEnabled'] = $articles->canCreate();
 
         return response()->json($catalog)->header('Cache-Control', 'private, no-store');
