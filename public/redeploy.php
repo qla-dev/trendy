@@ -315,6 +315,7 @@ $ponudaOnly = filter_var($_GET['ponuda_only'] ?? false, FILTER_VALIDATE_BOOLEAN)
     || filter_var($_GET['ponuda_2_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
 $ponudaSaraAiOnly = filter_var($_GET['ponuda_sara_ai_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
 $ponudeOnly = filter_var($_GET['ponude_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
+$alkusOnly = filter_var($_GET['alkus_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
 $commands = [
     ['label' => 'Pulling latest Trendy code', 'command' => 'git pull --ff-only origin main'],
@@ -349,6 +350,13 @@ if ($frontendOnly) {
         ['label' => 'Building ponude (CNC) assets', 'command' => $npmCommand . ' --prefix resources/ponude run build'],
     ];
     $write("Ponude-only redeploy: builds /ponude/ (CNC quoting) only.\n");
+} elseif ($alkusOnly) {
+    $commands = [
+        ['label' => 'Pulling latest Trendy code', 'command' => 'git pull --ff-only origin main'],
+        ['label' => 'Installing dependencies for Alküs', 'command' => $npmCommand . ' --prefix resources/alkus ci --no-audit --no-fund'],
+        ['label' => 'Building Alküs assets', 'command' => $npmCommand . ' --prefix resources/alkus run build'],
+    ];
+    $write("Alküs-only redeploy: builds /alkus-build/ only.\n");
 } elseif ($offersOnly) {
     $commands = [
         ['label' => 'Pulling latest Trendy code', 'command' => 'git pull --ff-only origin main'],
@@ -387,7 +395,7 @@ foreach ($commands as $stepNumber => $step) {
     }
 }
 
-if (!$offersOnly && !$ponudaOnly && !$ponudaSaraAiOnly && !$ponudeOnly) {
+if (!$offersOnly && !$ponudaOnly && !$ponudaSaraAiOnly && !$ponudeOnly && !$alkusOnly) {
     $planScript = $baseDir . '/public/js/scripts/pages/app-production-plan.js';
     $planScriptContents = is_file($planScript) ? (string) file_get_contents($planScript) : '';
     if (strpos($planScriptContents, 'btn-potvrdi-izvoz-plana') === false
@@ -399,7 +407,13 @@ if (!$offersOnly && !$ponudaOnly && !$ponudaSaraAiOnly && !$ponudeOnly) {
     $write("Production-plan JavaScript generated, including Excel export and loading controls.\n");
 }
 
-if ($ponudeOnly) {
+if ($alkusOnly) {
+    if (!is_file($baseDir . '/public/alkus-build/index.html')) {
+        $write("Deployment incomplete: /alkus-build/index.html was not generated.\n");
+        exit(1);
+    }
+    $offerFolders = [];
+} elseif ($ponudeOnly) {
     $offerFolders = ['ponude'];
 } elseif ($ponudaOnly) {
     $offerFolders = ['ponuda'];
@@ -440,7 +454,11 @@ if ($ponudaOnly || $offersOnly) {
     $write("Retired /ponuda-2/: it now redirects to /ponuda/.\n");
 }
 
-$write(count($offerFolders) === 1
-    ? "\nOffer page is ready: /{$offerFolders[0]}/.\n"
-    : "\nOffer pages are ready: /" . implode('/, /', $offerFolders) . "/.\n");
+if ($alkusOnly) {
+    $write("\nAlküs aplikacija je spremna: /alkus.\n");
+} else {
+    $write(count($offerFolders) === 1
+        ? "\nOffer page is ready: /{$offerFolders[0]}/.\n"
+        : "\nOffer pages are ready: /" . implode('/, /', $offerFolders) . "/.\n");
+}
 $write("\nTrendy redeploy completed successfully in " . (time() - $startedAt) . "s.\n");

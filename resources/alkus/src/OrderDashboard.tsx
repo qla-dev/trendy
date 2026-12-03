@@ -176,10 +176,10 @@ export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => 
                     <tr key={line.anQId}>
                       <td>{line.anNo}</td>
                       <th scope="row">{display(line.acIdent)}<small>{display(line.acName)}</small></th>
-                      <td className="number">{formatNumber(line.anQty, 0, 6)} {line.acUM?.trim()}</td>
-                      <td className="number">{formatNumber(line.anPrice, 2, 4)} {currency}</td>
-                      <td className="number">{formatNumber(line.anRebate, 0, 2)}%</td>
-                      <td className="number">{formatNumber(line.anVAT, 0, 2)}% <small>{display(line.acVATCode)}</small></td>
+                      <td className="number">{line.anQty == null ? '—' : formatNumber(line.anQty, 0, 6)} {line.acUM?.trim()}</td>
+                      <td className="number">{line.anPrice == null ? '—' : formatNumber(line.anPrice, 2, 4)} {currency}</td>
+                      <td className="number">{line.anRebate == null ? '—' : formatNumber(line.anRebate, 0, 2)}%</td>
+                      <td className="number">{line.anVAT == null ? '—' : formatNumber(line.anVAT, 0, 2)}% <small>{display(line.acVATCode)}</small></td>
                       <td>{orderLinks?.length ? orderLinks.map((link, index) => (
                         <div key={index}>{link.acLnkKey.trim()} / {link.anLnkNo} · {formatNumber(link.anQty, 0, 6)}</div>
                       )) : '—'}</td>

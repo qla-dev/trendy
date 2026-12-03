@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory(prefix="trendy-manifest-checks-") as directory:
         git(origin, "config", "user.name", "Deployment test")
         (origin / "public").mkdir()
         (origin / "public/redeploy.php").write_text(source)
+        (origin / "artisan").write_text("<?php exit(0);\n")
         original = '{"/app.js":"/app.js?id=old"}\n'
         if scenario == "invalid-head":
             original = "not-json\n"
