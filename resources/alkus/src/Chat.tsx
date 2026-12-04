@@ -26,7 +26,13 @@ function historyMessage({ role, content, charts }: ChatMessage) {
   const chartContext = charts?.length ? `\n\nPodaci grafikona: ${JSON.stringify(charts)}`.slice(0, 3800) : '';
   return { role, content: content.slice(0, 5000 - chartContext.length) + chartContext };
 }
-const thinkingPhrases = ['razmišlja…', 'obrađuje pitanje…', 'priprema odgovor…'];
+const thinkingStepInterval = 3000;
+const thinkingLastLineHold = 700;
+const thinkingPhrases = [
+  ['razmišlja…', 'čita tvoje pitanje…', 'određuje šta treba provjeriti…'],
+  ['pristupa Pantheon bazi…', 'analizira podatke…', 'provjerava relevantne poslovne zapise…', 'poredi podatke za traženi period…'],
+  ['priprema tabelarni pregled…', 'provjerava kako prikazati podatke grafikonom…', 'slaže najvažnije rezultate u pregled…', 'bira najbolji prikaz za poređenje…'],
+];
 const greetings = [
   'Šta želiš provjeriti?',
   'Kako ti mogu pomoći danas?',
@@ -80,19 +86,26 @@ function renderMessage(content: string) {
     }}>{content}</Markdown></div>;
 }
 
-function Thinking({ name }: { name: string }) {
-  const [phrase, setPhrase] = useState(0);
+function Thinking({ name, chartTitle, onComplete, onUpdate }: {
+  name: string; chartTitle: string; onComplete: () => void; onUpdate: () => void;
+}) {
+  const [phrases] = useState(() => thinkingPhrases.map((options) => options[Math.floor(Math.random() * options.length)]));
+  const [visible, setVisible] = useState(1);
+  useLayoutEffect(() => { onUpdate(); }, [visible, chartTitle, onUpdate]);
   useEffect(() => {
-    const timer = window.setInterval(() => setPhrase((current) => (current + 1) % thinkingPhrases.length), 4500);
-    return () => window.clearInterval(timer);
-  }, []);
+    const lastLine = visible === phrases.length;
+    const timer = lastLine
+      ? window.setTimeout(onComplete, thinkingLastLineHold)
+      : window.setTimeout(() => setVisible(visible + 1), thinkingStepInterval);
+    return () => window.clearTimeout(timer);
+  }, [visible, phrases.length, onComplete]);
 
-  return (
-    <p className="chat-thinking" role="status" aria-label={`${name} priprema odgovor`}>
+  return <div role="status" aria-label={`${name} priprema odgovor`} aria-atomic="false">
+    {phrases.slice(0, visible).map((phrase, index) => <p className="chat-thinking" key={phrase}>
       <Bot size={18} aria-hidden="true" />
-      <span aria-hidden="true">{name} {thinkingPhrases[phrase]}</span>
-    </p>
-  );
+      <span>{name} {index === 2 && chartTitle ? `priprema grafikon „${chartTitle}“…` : phrase}</span>
+    </p>)}
+  </div>;
 }
 
 export default function Chat({ token, conversationId, messages, onMessages, drafts, onSessionExpired, onReplyCompleted, onRequireLogin,
@@ -115,6 +128,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
   const location = useLocation();
   const [question, setQuestion] = useState(prefillQuestion ?? '');
   const [pending, setPending] = useState('');
+  const [pendingChartTitle, setPendingChartTitle] = useState('');
   const [typingIndex, setTypingIndex] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [starters, setStarters] = useState(() => pickPrompts());
@@ -128,6 +142,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
   const automaticScrollTop = useRef<number | null>(null);
   const suggestionArea = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController>(null);
+  const completeThinking = useRef<(() => void) | null>(null);
   const empty = messages.length === 0 && !pending;
   const questionIndex = pending ? messages.length : messages.length - 2;
   const followUps = !pending && typingIndex === null ? messages.at(-1)?.suggestions ?? [] : [];
@@ -149,6 +164,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
     automaticScrollTop.current = panel.scrollTop;
   }, []);
   const finishTyping = useCallback(() => setTypingIndex(null), []);
+  const finishThinking = useCallback(() => completeThinking.current?.(), []);
 
   useEffect(() => {
     if (!prefillQuestion) return;
@@ -196,17 +212,20 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = question.trim();
-    if (!content || pending) return;
+    if (!content || request.current) return;
     if (onRequireLogin) {
       onRequireLogin(content);
       return;
     }
     const controller = new AbortController();
     request.current = controller;
+    const thinking = new Promise<void>((resolve) => { completeThinking.current = resolve; });
+    controller.signal.addEventListener('abort', finishThinking, { once: true });
     const next: ChatMessage[] = [...messages, { role: 'user', content }];
     followHistory.current = true;
     setError('');
     setQuestion('');
+    setPendingChartTitle('');
     setPending(content);
     try {
       const body = {
@@ -219,10 +238,14 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
         ? client.send(body, controller.signal)
         : postApi<ChatReply>('ai/chat', token, body, controller.signal));
       if (controller.signal.aborted) return;
+      setPendingChartTitle(charts?.[0]?.title ?? '');
+      await thinking;
+      if (controller.signal.aborted) return;
       onReplyCompleted();
       setTypingIndex(next.length);
       onMessages([...next, { role: 'assistant', content: answer, sources, suggestions, charts }]);
     } catch (error) {
+      await thinking;
       if (controller.signal.aborted) return;
       if (error instanceof ApiError && error.status === 401) onSessionExpired();
       else if (error instanceof ApiError && error.code === 'chat_revision_conflict' && conversationId) {
@@ -242,7 +265,12 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
       } else setError(error instanceof ApiError && error.status < 504 ? error.message : `${name} trenutno nije dostupna.`);
       setQuestion((current) => current || content);
     } finally {
-      if (!controller.signal.aborted) setPending('');
+      controller.signal.removeEventListener('abort', finishThinking);
+      if (!controller.signal.aborted) {
+        request.current = null;
+        completeThinking.current = null;
+        setPending('');
+      }
     }
   }
 
@@ -289,7 +317,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
                 </> : <p>{message.content}</p>}
               </article>
             ))}
-            {pending && <Thinking name={name} />}
+            {pending && <Thinking name={name} chartTitle={pendingChartTitle} onComplete={finishThinking} onUpdate={scrollToReply} />}
             <div ref={historyEnd} aria-hidden="true" />
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calculator, ChartNoAxesColumn, Download, FileText, History, Layers, MessageCircle, ReceiptText, SlidersHorizontal } from 'lucide-react';
+import { Calculator, ChartNoAxesColumn, Check, Download, FileText, History, Layers, MessageCircle, ReceiptText, SlidersHorizontal } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { formatDate, formatDateTime, formatMonth, formatNumber } from './format';
 import InvoiceFilters from './InvoiceFilters';
@@ -109,14 +109,16 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
     setParams(next);
   }
 
-  const activityPills = <div className="filter-activity-pills" role="group" aria-label="Vrsta aktivnosti">
-    <button type="button" className={`filter-pill${allSelected ? ' chosen' : ''}`} aria-pressed={allSelected}
-      onClick={() => selectActivities(allActivities)}><Layers size={16} aria-hidden="true" />Sve</button>
+  const activityOptions = <div className="filter-options" role="group" aria-label="Vrsta aktivnosti">
+    <button type="button" aria-pressed={allSelected} data-filter-focus={allSelected ? '' : undefined}
+      onClick={() => selectActivities(allActivities)}>
+      <Layers size={16} aria-hidden="true" /><span>Sve</span>{allSelected && <Check size={16} aria-hidden="true" />}
+    </button>
     {activityTypes.map(({ id, label, icon: Icon }) => {
       const active = activities.includes(id);
-      return <button key={id} type="button" className={`filter-pill${active ? ' chosen' : ''}`} aria-pressed={active}
+      return <button key={id} type="button" aria-pressed={active} data-filter-focus={active && !allSelected ? '' : undefined}
         onClick={() => selectActivities(active ? activities.filter((activity) => activity !== id) : [...activities, id])}>
-        <Icon size={16} aria-hidden="true" />{label}
+        <Icon size={16} aria-hidden="true" /><span>{label}</span>{active && <Check size={16} aria-hidden="true" />}
       </button>;
     })}
   </div>;
@@ -148,7 +150,7 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
         getData={(signal) => fetchExport(`scans/export?${activityParams}`, signal)} />
     </ScreenHeader>
     {showFilters && <InvoiceFilters params={params} data={data} historyStatuses={scanStatusLabels}
-      activityPills={activityPills} showInvoiceFields={includesInvoices}
+      activityOptions={activityOptions} showInvoiceFields={includesInvoices}
       loading={result.initialLoading} apply={apply} reset={() => setParams(month ? { month } : {})} onSessionExpired={onSessionExpired} />}
     <RecordTable title="AI Usage" headings={['Aktivnost / datoteka', 'Datum', 'Status',
       ...(includesInvoices ? ['Pantheon ključ', 'Dobavljač', 'Referenca', 'Datum fakture', 'Tip', 'Valuta', 'Ulazni PDV', 'Iznos bez PDV-a', 'Iznos sa PDV-om'] : []), 'Stranice', 'Tokeni', 'Akcije']} fixedActions

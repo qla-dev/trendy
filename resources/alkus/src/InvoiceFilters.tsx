@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { BadgeCheck, CalendarDays, Check, ChevronDown, Coins, FileText, Layers, Link2, Package, Percent, RotateCcw, Search, Warehouse, type LucideIcon } from 'lucide-react';
+import { BadgeCheck, CalendarDays, Check, ChevronDown, Coins, FileText, Layers, Link2, Package, Percent, ReceiptText, RotateCcw, Search, Warehouse, type LucideIcon } from 'lucide-react';
 import type { InvoicePage } from './api';
 import { decimalPattern, displayDecimal, formatPantheonKeyInput, invoiceStatusLabel } from './format';
 import { DateField } from './LocalizedFields';
@@ -33,10 +33,10 @@ function fieldChoices(field: Field, params: URLSearchParams) {
   return Object.entries({ ...(selected ? { [selected]: selected } : {}), ...field.choices });
 }
 
-export default function InvoiceFilters({ params, data, historyStatuses, activityPills, showInvoiceFields = true, loading, apply, reset, onSessionExpired }: {
+export default function InvoiceFilters({ params, data, historyStatuses, activityOptions, showInvoiceFields = true, loading, apply, reset, onSessionExpired }: {
   params: URLSearchParams; data?: Pick<InvoicePage, 'types'> & Partial<Pick<InvoicePage, 'options'>>;
   historyStatuses?: Record<string, string>; loading: boolean; apply: (patch: Record<string, string>) => void; reset: () => void;
-  activityPills?: ReactNode; showInvoiceFields?: boolean;
+  activityOptions?: ReactNode; showInvoiceFields?: boolean;
   onSessionExpired: () => void;
 }) {
   const [open, setOpen] = useState<{ key: string; anchor: HTMLButtonElement }>();
@@ -45,6 +45,7 @@ export default function InvoiceFilters({ params, data, historyStatuses, activity
   const fromUrl = { id: params.get('supplierId') ?? '', name: params.get('supplier') ?? '' };
   const supplierKey = JSON.stringify(fromUrl);
   const supplier = selected?.key === supplierKey ? selected.supplier : fromUrl;
+  const activitiesOpen = open?.key === 'activities';
   const groups: Group[] = [
     { key: 'type', title: 'Tip dokumenta', icon: FileText, fields: [{ key: historyStatuses ? 'documentType' : 'type', title: 'Tip dokumenta', choices: data?.types ?? { 1000: 'Nabavka robe i materijala', 1200: 'Računi troškova' } }] },
     { key: 'dates', title: 'Datumi', icon: CalendarDays, fields: [{ key: 'from', title: 'Od', type: 'date' },
@@ -101,7 +102,13 @@ export default function InvoiceFilters({ params, data, historyStatuses, activity
       <button type="button" className="button secondary" onClick={clear}><RotateCcw size={17} />Resetuj filtere</button>
     </form>}
     <div className="filter-pills" role="group" aria-label="Grupe filtera">
-      {activityPills ?? <button className={`filter-pill${hasFilters ? '' : ' chosen'}`} type="button" onClick={clear}><Layers size={16} />Sve</button>}
+      <button className={`filter-pill${hasFilters ? '' : ' chosen'}`} type="button" onClick={clear}><Layers size={16} />Sve</button>
+      {activityOptions && <button type="button"
+        className={`filter-pill${params.has('activities[]') || params.get('type') === 'conversations' ? ' chosen' : ''}`}
+        aria-expanded={activitiesOpen} aria-haspopup="dialog" aria-controls={activitiesOpen ? 'activity-filter-detail' : undefined}
+        onClick={(event) => setOpen(activitiesOpen ? undefined : { key: 'activities', anchor: event.currentTarget })}>
+        <ReceiptText size={16} aria-hidden="true" />Fakture<ChevronDown size={14} aria-hidden="true" />
+      </button>}
       {showInvoiceFields && groups.map(({ key, title, icon: Icon, fields }) => <button key={key} type="button"
         className={`filter-pill${fields.some((field) => params.has(field.key)) ? ' chosen' : ''}`}
         aria-expanded={open?.key === key} aria-haspopup="dialog" aria-controls={open?.key === key ? 'invoice-filter-detail' : undefined}
@@ -110,6 +117,8 @@ export default function InvoiceFilters({ params, data, historyStatuses, activity
           setOpen(open?.key === key ? undefined : { key, anchor: event.currentTarget });
         }}><Icon size={16} />{title}<ChevronDown size={14} /></button>)}
     </div>
+    {activitiesOpen && activityOptions && <FilterPopover anchor={open.anchor} id="activity-filter-detail" title="Fakture"
+      icon={ReceiptText} onClose={() => setOpen(undefined)}>{activityOptions}</FilterPopover>}
     {showInvoiceFields && open && group && <FilterPopover key={group.key} anchor={open.anchor} id="invoice-filter-detail" title={group.title} icon={group.icon} loading={loadingChoices}
       onClose={() => setOpen(undefined)} onClear={() => closeAndApply(Object.fromEntries(group.fields.map(({ key }) => [key, ''])))}>
       {loadingChoices ? <DropdownSkeleton label="Učitavanje vrijednosti filtera…" count={3} /> : singleChoice ? <div className="filter-options">

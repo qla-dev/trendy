@@ -58,7 +58,6 @@
 .quick-filters { display: flex; align-items: flex-end; gap: .65rem; flex-wrap: wrap; }
 .quick-filters > input { flex: 1 1 11rem; width: auto; }
 .filter-pills { display: flex; gap: .45rem; align-items: center; overflow-x: auto; padding: .25rem; margin-inline: -.25rem; scrollbar-width: thin; }
-.filter-activity-pills { display: flex; flex: none; align-items: center; gap: inherit; }
 .filter-pill { display: flex; flex: none; align-items: center; gap: .4rem; min-height: 2.5rem; padding: .4rem .68rem; border: 1px solid var(--line); border-radius: 2rem; background: var(--surface); color: var(--muted); font-size: .84rem; font-weight: 650; white-space: nowrap; }
 .filter-pill[aria-expanded="true"] { border-color: var(--control-line); }
 .filter-pill.chosen { border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent); }

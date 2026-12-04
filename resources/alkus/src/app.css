@@ -256,6 +256,8 @@ main.shell { padding-block: var(--workspace-inset); }
 .chat-message.assistant { width: 100%; }
 .chat-message.user { margin-left: auto; width: fit-content; max-width: min(85%, 38rem); padding: .45rem .7rem; border-radius: .85rem; background: var(--accent-bg); white-space: pre-wrap; }
 .chat-thinking { display: flex; gap: .45rem; align-items: center; color: var(--muted); font-weight: 400; margin-bottom: .38rem; }
+.chat-thinking svg { flex: none; }
+.chat-thinking span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .chat-thinking span { animation: chat-thinking-opacity 1.6s ease-in-out infinite alternate; }
   @keyframes chat-thinking-opacity { from { opacity: .55; } to { opacity: 1; } }
