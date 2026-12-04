@@ -206,7 +206,7 @@ class OrderAiScanController extends Controller
         $payload['source_document_download_url'] = $sourceFilePath !== ''
             ? route('app-order-ai-scan-source-download', ['scan' => $scan->id])
             : null;
-        $payload['ai_token_navbar_count'] = app(AiTokenNavbarCounter::class)->currentMonthTotal();
+        $payload['ai_token_navbar_count'] = app(AiTokenNavbarCounter::class)->currentMonthTotal(user: auth()->user());
 
         return $payload;
     }

@@ -3,9 +3,12 @@
 namespace App\Support;
 
 use App\Models\OrderAiScan;
+use App\Models\SaraAiReply;
+use App\Models\User;
 use App\Services\OrderAi\Support\OrderAiDocumentMetrics;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
 
 class AiTokenNavbarCounter
 {
@@ -13,18 +16,24 @@ class AiTokenNavbarCounter
     {
     }
 
-    public function currentMonthTotal(?Carbon $moment = null): int
+    public function currentMonthTotal(?Carbon $moment = null, ?User $user = null): int
     {
         try {
             $now = $moment ? $moment->copy() : Carbon::now();
 
-            return $this->totalForPeriod(
-                $now->copy()->startOfMonth(),
-                $now->copy()->endOfMonth()
-            );
+            $start = $now->copy()->startOfMonth();
+            $end = $now->copy()->endOfMonth();
+            $total = $this->totalForPeriod($start, $end);
         } catch (\Throwable $exception) {
             return 0;
         }
+
+        if ($user?->canAccessSaraAi() && Schema::connection('mysql')->hasTable('sara_ai_replies')) {
+            $total += SaraAiReply::query()->where('user_id', $user->id)->whereBetween('created_at', [$start, $end])
+                ->count() * SaraAiReply::TOKENS_PER_REPLY;
+        }
+
+        return $total;
     }
 
     public function totalForPeriod(Carbon $start, Carbon $end): int

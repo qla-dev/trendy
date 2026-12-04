@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AiInboxController;
 use App\Http\Controllers\AiInboxWhitelistController;
 use App\Http\Controllers\AiTokenHistoryController;
+use App\Http\Controllers\SaraAiController;
 use App\Http\Controllers\LanguageController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\AppsController;
@@ -82,6 +83,14 @@ Route::middleware('auth:web')->group(function () {
 
     /* Route Apps */
     Route::group(['prefix' => 'app'], function () {
+        Route::prefix('sara-ai')->name('sara-ai.')->group(function () {
+            Route::get('/', [SaraAiController::class, 'index'])->name('index');
+            Route::get('frame', [SaraAiController::class, 'frame'])->name('frame');
+            Route::get('conversations', [SaraAiController::class, 'conversations'])->name('conversations');
+            Route::get('conversations/{conversationId}', [SaraAiController::class, 'conversation'])
+                ->whereUuid('conversationId')->name('conversation');
+            Route::post('chat', [SaraAiController::class, 'chat'])->middleware('throttle:12,1')->name('chat');
+        });
         Route::get('procurement/materials', [\App\Http\Controllers\ProcurementController::class, 'materials'])->name('app-procurement-materials');
         Route::match(['get','post'], 'procurement/ordering-options', [\App\Http\Controllers\ProcurementController::class, 'orderingOptions'])->name('app-procurement-ordering-options');
         Route::post('procurement/selection', [\App\Http\Controllers\ProcurementController::class,'selection'])->name('app-procurement-selection');

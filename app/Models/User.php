@@ -204,6 +204,11 @@ class User extends Authenticatable
         return $role !== null && count(array_intersect($role['slugs'] ?? [], $slugs)) > 0;
     }
 
+    public function canAccessSaraAi(): bool
+    {
+        return $this->username === 'qla.dev';
+    }
+
     public function isQlaDevUser(): bool
     {
         $username = strtolower(trim((string) ($this->username ?? '')));

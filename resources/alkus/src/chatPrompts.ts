@@ -1,7 +1,7 @@
 import { BarChart3, CalendarDays, ChartLine, Truck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
-type Prompt = { title: string; text: string; icon: LucideIcon };
+export type Prompt = { title: string; text: string; icon: LucideIcon };
 type PromptEntry = [title: string, text: string];
 
 function group(icon: LucideIcon, entries: PromptEntry[]): Prompt[] {

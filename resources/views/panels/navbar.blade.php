@@ -3,6 +3,7 @@
     && method_exists(Auth::user(), 'canAccessAiOrderModule')
     && Auth::user()->canAccessAiOrderModule();
   $aiTokenNavCountDisplay = (string) ($aiTokenNavbarCountDisplay ?? '0');
+  $showSaraAi = Auth::user()?->canAccessSaraAi() === true;
 @endphp
 
 <style>
@@ -266,6 +267,21 @@
     </ul>
   </div>
   <ul class="nav navbar-nav align-items-center ms-auto">
+    @if ($showSaraAi)
+      <li class="nav-item">
+        <a id="sara-ai-launcher" class="nav-link navbar-ai-token-link" href="{{ route('sara-ai.index') }}"
+          title="Pitaj SaraAI" aria-label="Pitaj SaraAI" @if (request()->routeIs('sara-ai.index')) aria-current="page" @endif>
+          <span class="navbar-ai-token-pill">
+            <span class="navbar-ai-token-pill__icon" aria-hidden="true">
+              <svg class="navbar-ai-token-pill__label" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2m16 0h2m-7-1v2m-6-2v2"/>
+              </svg>
+            </span>
+            <span class="navbar-ai-token-pill__label d-none d-md-inline-flex text-nowrap">Pitaj SaraAI</span>
+          </span>
+        </a>
+      </li>
+    @endif
     @if ($showAiHistoryQuickLink)
       <li class="nav-item">
         <a
@@ -273,8 +289,8 @@
           href="{{ route('app-ai-token-history') }}"
           data-bs-toggle="tooltip"
           data-bs-placement="bottom"
-          title="AI token historija"
-          aria-label="AI token historija">
+          title="Historija potrošnje"
+          aria-label="Historija potrošnje">
           <span class="navbar-ai-token-pill">
             <span class="navbar-ai-token-pill__label">Tokeni</span>
             <span class="navbar-ai-token-pill__icon" aria-hidden="true">

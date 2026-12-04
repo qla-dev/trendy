@@ -3,7 +3,7 @@ $configData = Helper::applClasses();
 @endphp
 <div
   class="main-menu menu-fixed {{ $configData['theme'] === 'dark' || $configData['theme'] === 'semi-dark' ? 'menu-dark' : 'menu-light' }} menu-accordion menu-shadow"
-  data-scroll-to-active="true">
+  data-scroll-to-active="true" @hasSection('navigation-items') data-menu-hover="false" @endif>
   <div class="navbar-header">
     <ul class="nav navbar-nav flex-row">
       <li class="nav-item me-auto">
@@ -27,7 +27,9 @@ $configData = Helper::applClasses();
   <div class="main-menu-content">
     <ul class="navigation navigation-main" id="main-menu-navigation" data-menu="menu-navigation">
       {{-- Foreach menu item starts --}}
-      @if (isset($menuData[0]))
+      @hasSection('navigation-items')
+        @yield('navigation-items')
+      @elseif (isset($menuData[0]))
         @foreach ($menuData[0]->menu as $menu)
           @if (isset($menu->navheader))
             <li class="navigation-header">

@@ -287,6 +287,6 @@ class MenuServiceProvider extends ServiceProvider
 
     private function resolveAiTokenNavbarCount(): int
     {
-        return app(AiTokenNavbarCounter::class)->currentMonthTotal();
+        return app(AiTokenNavbarCounter::class)->currentMonthTotal(user: Auth::user());
     }
 }

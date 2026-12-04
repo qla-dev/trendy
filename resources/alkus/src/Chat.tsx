@@ -6,17 +6,21 @@ import remarkGfm from 'remark-gfm';
 import type { Root, RootContent } from 'mdast';
 import { api, ApiError, postApi } from './api';
 import { displayDecimal, formatDate } from './format';
-import { pickChatPrompts } from './chatPrompts';
+import { pickChatPrompts, type Prompt } from './chatPrompts';
 import { TableFrame } from './records';
 import { TypewriterText } from './TypewriterText';
 import { ChatChartFigure, type ChatChart } from './ChatCharts';
 
-type InvoiceSource = { key: string; reference: string };
+type InvoiceSource = { key: string; reference: string; url?: string };
 type FollowUp = { label: string; prompt: string };
 export type ChatMessage = { role: 'user' | 'assistant'; content: string; sources?: InvoiceSource[]; suggestions?: FollowUp[]; charts?: ChatChart[] };
 export type ConversationSummary = { id: string; title: string; updatedAt: string };
 export type Conversation = ConversationSummary & { messages: ChatMessage[] };
-type ChatReply = { answer: string; sources: InvoiceSource[]; suggestions: FollowUp[]; charts?: ChatChart[] };
+export type ChatReply = { answer: string; sources: InvoiceSource[]; suggestions: FollowUp[]; charts?: ChatChart[] };
+type ChatClient = {
+  send: (body: { messages: ReturnType<typeof historyMessage>[]; conversationId?: string; revision: number; draft: string | null }, signal: AbortSignal) => Promise<ChatReply>;
+  load: (id: string, signal: AbortSignal) => Promise<Conversation>;
+};
 
 function historyMessage({ role, content, charts }: ChatMessage) {
   const chartContext = charts?.length ? `\n\nPodaci grafikona: ${JSON.stringify(charts)}`.slice(0, 3800) : '';
@@ -36,8 +40,8 @@ const greetings = [
   'Želiš li pregled faktura ili stavki?',
 ];
 
-function pickGreeting(previous?: string) {
-  const choices = greetings.filter((greeting) => greeting !== previous);
+function pickGreeting(options: string[], previous?: string) {
+  const choices = options.filter((greeting) => greeting !== previous);
   return choices[Math.floor(Math.random() * choices.length)];
 }
 
@@ -76,7 +80,7 @@ function renderMessage(content: string) {
     }}>{content}</Markdown></div>;
 }
 
-function Thinking() {
+function Thinking({ name }: { name: string }) {
   const [phrase, setPhrase] = useState(0);
   useEffect(() => {
     const timer = window.setInterval(() => setPhrase((current) => (current + 1) % thinkingPhrases.length), 4500);
@@ -84,15 +88,16 @@ function Thinking() {
   }, []);
 
   return (
-    <p className="chat-thinking" role="status" aria-label="LaraAI priprema odgovor">
+    <p className="chat-thinking" role="status" aria-label={`${name} priprema odgovor`}>
       <Bot size={18} aria-hidden="true" />
-      <span aria-hidden="true">LaraAI {thinkingPhrases[phrase]}</span>
+      <span aria-hidden="true">{name} {thinkingPhrases[phrase]}</span>
     </p>
   );
 }
 
 export default function Chat({ token, conversationId, messages, onMessages, drafts, onSessionExpired, onReplyCompleted, onRequireLogin,
-  prefillQuestion, onPrefill, sidebar = false }: {
+  prefillQuestion, onPrefill, sidebar = false, name = 'LaraAI', greetingOptions = greetings,
+  pickPrompts = pickChatPrompts, client, onNewConversation }: {
   token: string; messages: ChatMessage[]; onMessages: (messages: ChatMessage[]) => void;
   conversationId?: string;
   drafts: string | null; onSessionExpired: () => void;
@@ -101,14 +106,19 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
   prefillQuestion?: string;
   onPrefill?: () => void;
   sidebar?: boolean;
+  name?: string;
+  greetingOptions?: string[];
+  pickPrompts?: (previous?: Prompt[]) => Prompt[];
+  client?: ChatClient;
+  onNewConversation?: () => void;
 }) {
   const location = useLocation();
   const [question, setQuestion] = useState(prefillQuestion ?? '');
   const [pending, setPending] = useState('');
   const [typingIndex, setTypingIndex] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const [starters, setStarters] = useState(() => pickChatPrompts());
-  const [greeting, setGreeting] = useState(() => pickGreeting());
+  const [starters, setStarters] = useState(() => pickPrompts());
+  const [greeting, setGreeting] = useState(() => pickGreeting(greetingOptions));
   const form = useRef<HTMLFormElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const history = useRef<HTMLDivElement>(null);
@@ -178,10 +188,10 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
     const timer = window.setInterval(() => {
       const area = suggestionArea.current;
       if (document.hidden || area?.matches(':hover') || area?.contains(document.activeElement)) return;
-      setStarters(pickChatPrompts);
+      setStarters(pickPrompts);
     }, 14000);
     return () => window.clearInterval(timer);
-  }, [empty, sidebar]);
+  }, [empty, sidebar, pickPrompts]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -199,12 +209,15 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
     setQuestion('');
     setPending(content);
     try {
-      const { answer, sources, suggestions, charts } = await postApi<ChatReply>('ai/chat', token, {
+      const body = {
         messages: next.slice(-11).map(historyMessage),
         conversationId,
         revision: messages.length,
         draft: drafts,
-      }, controller.signal);
+      };
+      const { answer, sources, suggestions, charts } = await (client
+        ? client.send(body, controller.signal)
+        : postApi<ChatReply>('ai/chat', token, body, controller.signal));
       if (controller.signal.aborted) return;
       onReplyCompleted();
       setTypingIndex(next.length);
@@ -214,7 +227,9 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
       if (error instanceof ApiError && error.status === 401) onSessionExpired();
       else if (error instanceof ApiError && error.code === 'chat_revision_conflict' && conversationId) {
         try {
-          const saved = await api<Conversation>(`ai/conversations/${conversationId}`, { signal: controller.signal });
+          const saved = await (client
+            ? client.load(conversationId, controller.signal)
+            : api<Conversation>(`ai/conversations/${conversationId}`, { signal: controller.signal }));
           if (controller.signal.aborted) return;
           onMessages(saved.messages);
           onReplyCompleted();
@@ -224,7 +239,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
           if (controller.signal.aborted) return;
           setError('Ažurirani razgovor trenutno nije dostupan.');
         }
-      } else setError(error instanceof ApiError && error.status < 504 ? error.message : 'LaraAI trenutno nije dostupna.');
+      } else setError(error instanceof ApiError && error.status < 504 ? error.message : `${name} trenutno nije dostupna.`);
       setQuestion((current) => current || content);
     } finally {
       if (!controller.signal.aborted) setPending('');
@@ -232,17 +247,21 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
   }
 
   function startConversation() {
+    if (onNewConversation) {
+      onNewConversation();
+      return;
+    }
     onMessages([]);
     setTypingIndex(null);
-    setStarters(pickChatPrompts);
-    setGreeting(pickGreeting);
+    setStarters(pickPrompts);
+    setGreeting((previous) => pickGreeting(greetingOptions, previous));
     setQuestion('');
     setError('');
     textarea.current?.focus({ preventScroll: true });
   }
 
   return (
-    <section className={`chat-panel${empty ? ' chat-empty' : ''}`} aria-label="Razgovor s LaraAI">
+    <section className={`chat-panel${empty ? ' chat-empty' : ''}`} aria-label={`Razgovor s ${name}`}>
         <div className="chat-body" ref={history} role="log" aria-label="Historija razgovora" tabIndex={empty ? undefined : 0}
           onScroll={({ currentTarget }) => {
             currentTarget.dataset.scrolled = String(currentTarget.scrollTop > 1);
@@ -263,12 +282,14 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
                     {message.charts.map((chart, chartIndex) => <ChatChartFigure key={chartIndex} chart={chart} />)}
                   </div>}
                   {index !== typingIndex && !!message.sources?.length && <nav aria-label="Izvorni Pantheon dokumenti" className="chat-sources">
-                    {message.sources.map((source) => <Link key={source.key} to={`/fakture/${source.key}`} title={source.key}><FileText size={14} />{source.reference || source.key}</Link>)}
+                    {message.sources.map((source) => source.url
+                      ? <a key={source.key} href={source.url} target="_parent" title={source.key}><FileText size={14} />{source.reference || source.key}</a>
+                      : <Link key={source.key} to={`/fakture/${source.key}`} title={source.key}><FileText size={14} />{source.reference || source.key}</Link>)}
                   </nav>}
                 </> : <p>{message.content}</p>}
               </article>
             ))}
-            {pending && <Thinking />}
+            {pending && <Thinking name={name} />}
             <div ref={historyEnd} aria-hidden="true" />
           </div>
         </div>
@@ -292,7 +313,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
             ))}
           </div>
           {empty && <button type="button" className="icon-button prompt-shuffle" title="Drugi prijedlozi" aria-label="Drugi prijedlozi"
-            onClick={() => setStarters(pickChatPrompts)}><Shuffle size={18} /></button>}
+            onClick={() => setStarters(pickPrompts)}><Shuffle size={18} /></button>}
           </div>
         </div>}
         <form className="composer" ref={form} onSubmit={submit}>
@@ -300,7 +321,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
           <div className="composer-input">
             {messages.length > 0 && <button type="button" className="icon-button" title="Novi razgovor" aria-label="Novi razgovor" disabled={!!pending}
               onClick={startConversation}><Plus size={19} /></button>}
-            <textarea aria-label="Pitanje za LaraAI" placeholder="Pitaj LaraAI…" rows={1} ref={textarea} maxLength={3500}
+            <textarea aria-label={`Pitanje za ${name}`} placeholder={`Pitaj ${name}…`} rows={1} ref={textarea} maxLength={3500}
               value={question} onChange={(event) => setQuestion(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {

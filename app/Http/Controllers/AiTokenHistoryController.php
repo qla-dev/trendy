@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\OrderAiScan;
+use App\Models\SaraAiReply;
 use App\Services\OrderAi\OrderAiScanService;
 use App\Support\AiTokenNavbarCounter;
 use Illuminate\Database\Events\QueryExecuted;
@@ -12,11 +13,14 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class AiTokenHistoryController extends Controller
 {
     private const ACTIVITY_ALL = 'all';
     private const ACTIVITY_AI_SCAN = 'ai_scan';
+    private const ACTIVITY_SARA_AI = 'sara_ai';
     private const PER_PAGE_OPTIONS = [10, 25, 50, 100];
     private const MONTH_OPTIONS = [
         1 => 'Januar',
@@ -52,30 +56,39 @@ class AiTokenHistoryController extends Controller
 
         $pageConfigs = ['pageHeader' => false];
         $showUsdSpend = $this->shouldShowUsdSpend($request);
-        $filters = $this->resolveFilters($request);
+        $showSaraAi = $request->user()->canAccessSaraAi() && Schema::connection('mysql')->hasTable('sara_ai_replies');
+        $filters = $this->resolveFilters($request, $showSaraAi);
         $perPage = $this->resolvePerPage($request);
         $baseQuery = $this->baseHistoryQuery();
         $historyQuery = clone $baseQuery;
+        $chatQuery = $showSaraAi ? SaraAiReply::query()->where('user_id', $request->user()->id) : null;
 
         $this->applyFilters($historyQuery, $filters);
 
-        $historyRows = $historyQuery
-            ->orderByRaw($this->eventTimestampExpression() . ' DESC')
-            ->orderByDesc('id')
-            ->paginate($perPage, $this->historyListColumns($showUsdSpend))
-            ->withQueryString();
+        $historyRows = $chatQuery && $filters['activity'] !== self::ACTIVITY_AI_SCAN && $filters['file_name'] === ''
+            ? $this->paginateUsage($historyQuery, clone $chatQuery, $filters, $perPage, $showUsdSpend)
+            : $historyQuery->orderByRaw($this->eventTimestampExpression() . ' DESC')->orderByDesc('id')
+                ->paginate($perPage, $this->historyListColumns($showUsdSpend));
+        $historyRows->withQueryString();
         $paginateMs = round((microtime(true) - $checkpointAt) * 1000, 2);
         $checkpointAt = microtime(true);
 
         $historyRows->setCollection(
-            $historyRows->getCollection()->map(function (OrderAiScan $scan) {
-                return $this->mapHistoryRow($scan);
-            })
+            $historyRows->getCollection()->map(fn ($row) => $row instanceof SaraAiReply
+                ? $this->mapChatRow($row)
+                : $this->mapHistoryRow($row))
         );
         $mapRowsMs = round((microtime(true) - $checkpointAt) * 1000, 2);
         $checkpointAt = microtime(true);
 
         $summary = $this->buildMonthlySummary(clone $baseQuery, $filters, $showUsdSpend);
+        if ($chatQuery) {
+            $period = $this->resolveMonthRange($filters);
+            $chatReplies = $chatQuery->whereBetween('created_at', [$period['start'], $period['end']])->count();
+            $summary['chat_replies_display'] = number_format($chatReplies, 0, ',', '.');
+            $summary['charged_tokens'] += $chatReplies * SaraAiReply::TOKENS_PER_REPLY;
+            $summary['charged_tokens_display'] = number_format($summary['charged_tokens'], 0, ',', '.');
+        }
         $summaryMs = round((microtime(true) - $checkpointAt) * 1000, 2);
 
         Log::info('AI token history load timings.', [
@@ -102,7 +115,7 @@ class AiTokenHistoryController extends Controller
             'tokenHistoryActivityOptions' => [
                 self::ACTIVITY_ALL => 'Sve aktivnosti',
                 self::ACTIVITY_AI_SCAN => 'AI scan',
-            ],
+            ] + ($showSaraAi ? [self::ACTIVITY_SARA_AI => 'SaraAI poruke'] : []),
             'tokenHistoryMonthOptions' => self::MONTH_OPTIONS,
             'tokenHistoryYearOptions' => $this->resolveYearOptions(),
             'tokenHistoryPerPage' => $perPage,
@@ -211,14 +224,18 @@ class AiTokenHistoryController extends Controller
         return app(AiTokenNavbarCounter::class)->historyBaseQuery();
     }
 
-    private function resolveFilters(Request $request): array
+    private function resolveFilters(Request $request, bool $showSaraAi): array
     {
         $now = now();
         $currentYear = (int) $now->year;
         $currentMonth = (int) $now->month;
         $activity = trim((string) $request->query('activity', self::ACTIVITY_ALL));
 
-        if (!in_array($activity, [self::ACTIVITY_ALL, self::ACTIVITY_AI_SCAN], true)) {
+        $activities = [self::ACTIVITY_ALL, self::ACTIVITY_AI_SCAN];
+        if ($showSaraAi) {
+            $activities[] = self::ACTIVITY_SARA_AI;
+        }
+        if (!in_array($activity, $activities, true)) {
             $activity = self::ACTIVITY_ALL;
         }
 
@@ -289,9 +306,60 @@ class AiTokenHistoryController extends Controller
             $query->whereNotNull('source_file_name');
         }
 
+        if ($filters['activity'] === self::ACTIVITY_SARA_AI) {
+            $query->whereRaw('1 = 0');
+        }
+
         if ($filters['file_name'] !== '') {
             $query->where('source_file_name', 'like', '%' . $filters['file_name'] . '%');
         }
+    }
+
+    private function paginateUsage(Builder $scans, Builder $chat, array $filters, int $perPage, bool $showUsdSpend)
+    {
+        $period = $this->resolveMonthRange($filters);
+        $chat->whereBetween('created_at', [$period['start'], $period['end']]);
+        if ($filters['date_from']) {
+            $chat->where('created_at', '>=', $filters['date_from']);
+        }
+        if ($filters['date_to']) {
+            $chat->where('created_at', '<=', $filters['date_to']);
+        }
+
+        $events = (clone $scans)->selectRaw("id, {$this->eventTimestampExpression()} AS occurred_at, 'scan' AS kind")
+            ->toBase()->unionAll((clone $chat)->selectRaw("id, created_at AS occurred_at, 'chat' AS kind")->toBase());
+        $page = $scans->getModel()->getConnection()->query()->fromSub($events, 'usage_events')
+            ->orderByDesc('occurred_at')->orderBy('kind')->orderByDesc('id')->paginate($perPage);
+        $keys = $page->getCollection()->groupBy('kind');
+        $scanRows = $scans->whereKey(($keys['scan'] ?? collect())->pluck('id')->all())
+            ->get($this->historyListColumns($showUsdSpend))->keyBy('id');
+        $chatRows = $chat->whereKey(($keys['chat'] ?? collect())->pluck('id')->all())
+            ->get(['id', 'conversation_id', 'question', 'reply', 'created_at'])->keyBy('id');
+        $page->setCollection($page->getCollection()->map(fn ($event) => $event->kind === 'chat'
+            ? $chatRows->get($event->id)
+            : $scanRows->get($event->id))->filter()->values());
+
+        return $page;
+    }
+
+    private function mapChatRow(SaraAiReply $reply): array
+    {
+        $message = Str::markdown($reply->reply['answer'], ['html_input' => 'strip', 'allow_unsafe_links' => false]);
+        $preview = Str::squish(html_entity_decode(strip_tags($message), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $preview = $preview !== '' ? $preview : ($reply->reply['charts'][0]['title'] ?? '–');
+
+        return [
+            'is_chat' => true,
+            'event_time_display' => $reply->created_at->format('d.m.Y H:i'),
+            'usage_label' => 'SaraAI',
+            'activity_label' => 'AI poruka',
+            'status_tone' => 'success',
+            'status_label' => 'Odgovoreno',
+            'billed_tokens_display' => (string) SaraAiReply::TOKENS_PER_REPLY,
+            'chat_preview' => Str::limit($preview, 100, '…'),
+            'chat_prompt' => Str::squish($reply->question),
+            'chat_url' => route('sara-ai.index', ['conversation' => $reply->conversation_id], false),
+        ];
     }
 
     private function buildMonthlySummary(Builder $baseQuery, array $filters, bool $includeUsdSpend = false): array

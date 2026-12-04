@@ -322,6 +322,8 @@ $commands = [
     ['label' => 'Clearing Blade view cache', 'command' => 'php ' . escapeshellarg($baseDir . '/artisan') . ' view:clear'],
     ['label' => 'Installing frontend dependencies', 'command' => $npmCommand . ' ci --no-audit --no-fund'],
     ['label' => 'Building frontend assets', 'command' => $npmCommand . ' run production'],
+    ['label' => 'Installing SaraAI frontend dependencies', 'command' => $npmCommand . ' --prefix resources/alkus ci --no-audit --no-fund'],
+    ['label' => 'Building SaraAI assets', 'command' => $npmCommand . ' --prefix resources/alkus run build:sara-ai'],
 ];
 
 if ($frontendOnly) {

@@ -1,6 +1,6 @@
 @extends('layouts/contentLayoutMaster')
 
-@section('title', 'Historija AI skeniranja')
+@section('title', 'Historija potrošnje')
 
 @php
   $summary = $tokenHistorySummary ?? [];
@@ -475,7 +475,7 @@
     <div class="content-header-left col-12 mb-2">
       <div class="row breadcrumbs-top">
         <div class="col-12">
-          <h2 class="content-header-title float-start mb-0">Historija AI skeniranja</h2>
+          <h2 class="content-header-title float-start mb-0">Historija potrošnje</h2>
         </div>
       </div>
     </div>
@@ -545,6 +545,22 @@
         </div>
       </div>
     </div>
+
+    @isset ($summary['chat_replies_display'])
+      <div class="col-xl col-md-6 col-12">
+        <div class="card ai-token-history-summary-card">
+          <div class="card-body d-flex align-items-center">
+            <div class="avatar bg-light-primary me-2">
+              <div class="avatar-content"><i data-feather="message-circle" class="font-medium-3"></i></div>
+            </div>
+            <div>
+              <h4 class="fw-bolder mb-0">{{ $summary['chat_replies_display'] }}</h4>
+              <p class="card-text font-small-3 mb-0">SaraAI poruke</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    @endisset
 
     @if ($showUsdSpend)
       <div class="col-xl col-md-6 col-12">
@@ -732,7 +748,7 @@
         </thead>
         <tbody>
           @forelse ($tokenHistoryRows as $row)
-            <tr data-scan-id="{{ $row['id'] }}">
+            <tr @unless (!empty($row['is_chat'])) data-scan-id="{{ $row['id'] }}" @endunless>
               <td>{{ $row['event_time_display'] }}</td>
               <td>
                 <span class="ai-token-history-badge ai-token-history-badge-primary">{{ $row['usage_label'] }}</span>
@@ -743,6 +759,29 @@
               <td data-history-status-cell>
                 <span class="ai-token-history-badge ai-token-history-badge-{{ $row['status_tone'] }}">{{ $row['status_label'] }}</span>
               </td>
+              @if (!empty($row['is_chat']))
+                <td><div class="ai-token-history-file-name" title="{{ $row['chat_preview'] }}">{{ $row['chat_preview'] }}</div></td>
+                <td><div class="ai-token-history-file-name" title="{{ $row['chat_prompt'] }}">{{ $row['chat_prompt'] }}</div></td>
+                <td>–</td>
+                <td>{{ $row['billed_tokens_display'] }}</td>
+                @if ($showUsdSpend)
+                  <td>–</td>
+                @endif
+                <td class="text-end ai-token-history-action-cell">
+                  <div class="app-table-action-group">
+                    <a
+                      href="{{ $row['chat_url'] }}"
+                      class="btn btn-sm app-table-action-btn app-table-action-btn--info"
+                      data-bs-toggle="tooltip"
+                      data-bs-trigger="hover"
+                      data-bs-placement="top"
+                      title="Otvori razgovor"
+                      aria-label="Otvori razgovor">
+                      <i data-feather="eye"></i>
+                    </a>
+                  </div>
+                </td>
+              @else
               <td>
                 <span
                   class="ai-token-history-amount ai-token-history-amount-{{ $row['amount_tone'] }}"
@@ -850,6 +889,7 @@
                   </a>
                 </div>
               </td>
+              @endif
             </tr>
           @empty
             <tr>

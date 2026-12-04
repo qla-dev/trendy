@@ -88,7 +88,7 @@
       "slug": "app-ai-tokens-navheader"
     },
     {
-      "name": "Historija AI skeniranja",
+      "name": "Historija potrošnje",
       "icon": "activity",
       "url": "app/ai-tokens/history",
       "slug": "app-ai-token-history"

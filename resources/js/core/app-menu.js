@@ -738,6 +738,9 @@
         })
         .on('click.app.menu', 'li', function (e) {
           var $listItem = $(this);
+          if ($listItem.is('[data-sara-ai-conversation]')) {
+            return;
+          }
           if ($listItem.is('.disabled')) {
             e.preventDefault();
           } else {
@@ -762,7 +765,9 @@
           e.stopPropagation();
         });
 
-      $('.navbar-header, .main-menu').on('mouseenter', modernMenuExpand).on('mouseleave', modernMenuCollapse);
+      $('.navbar-header, .main-menu').filter(function () {
+        return !$(this).closest('[data-menu-hover="false"]').length;
+      }).on('mouseenter', modernMenuExpand).on('mouseleave', modernMenuCollapse);
 
       function modernMenuExpand() {
         if ($body.data('menu') == 'vertical-menu-modern') {

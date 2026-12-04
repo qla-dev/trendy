@@ -1,0 +1,42 @@
+:root[data-app="sara-ai"] {
+  --ink: #373944;
+  --muted: #686b76;
+  --line: #dddfe3;
+  --control-line: #c7cbd0;
+  --canvas: #f8f8f8;
+  --hover: #ebedf0;
+  --primary: #495b73;
+  --primary-hover: #3d4c60;
+  --accent: #495b73;
+  --accent-bg: #e9ebee;
+  --accent-line: #b6bec7;
+  --focus: #495b73;
+  --header-tint: #eef0f2;
+  --chart-accent: #495b73;
+}
+
+:root[data-app="sara-ai"][data-theme="dark"] {
+  --ink: #d8dbe0;
+  --muted: #b4b7bd;
+  --line: #3b4253;
+  --control-line: #515969;
+  --canvas: #161d31;
+  --surface: #283046;
+  --hover: #333c50;
+  --primary: #b4b7bd;
+  --primary-hover: #ccd0d5;
+  --primary-ink: #161d31;
+  --accent: #c6cbd2;
+  --accent-bg: #30394a;
+  --accent-line: #5a6476;
+  --focus: #b4b7bd;
+  --header-tint: #252e41;
+  --chart-accent: #b4b7bd;
+}
+
+.sara-ai-chat {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}

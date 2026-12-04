@@ -26,6 +26,8 @@ function chartConfig(chart: ChatChart, canvas: HTMLCanvasElement): ChartConfig {
   const ink = colors.getPropertyValue('--ink').trim();
   const muted = colors.getPropertyValue('--muted').trim();
   const grid = colors.getPropertyValue('--line').trim();
+  const chartAccent = colors.getPropertyValue('--chart-accent').trim();
+  const seriesColors = chartAccent ? [chartAccent, ...palette.slice(1)] : palette;
   const isDoughnut = chart.type === 'doughnut';
   const isLine = chart.type === 'line' || chart.type === 'area';
   const stacked = chart.type === 'stacked';
@@ -35,11 +37,11 @@ function chartConfig(chart: ChatChart, canvas: HTMLCanvasElement): ChartConfig {
     data: {
       labels: chart.labels.map(chartLabel),
       datasets: chart.series.map(({ name, values }, index) => {
-        const color = palette[index];
+        const color = seriesColors[index];
         return {
           label: name,
           data: values,
-          backgroundColor: isDoughnut ? palette.slice(0, chart.labels.length) : chart.type === 'area' ? color + '38' : color,
+          backgroundColor: isDoughnut ? seriesColors.slice(0, chart.labels.length) : chart.type === 'area' ? color + '38' : color,
           borderColor: isDoughnut ? colors.getPropertyValue('--surface').trim() : color,
           borderWidth: isLine || isDoughnut ? 2 : 0,
           ...(isLine ? { fill: chart.type === 'area', pointRadius: 3, pointHoverRadius: 5 } : { borderRadius: 4 }),
