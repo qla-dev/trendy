@@ -77,6 +77,39 @@ class AlkusScanHistoryTest extends TestCase
         }
     }
 
+    public function test_usage_activity_selection_separates_invoices_conversations_and_helpers(): void
+    {
+        $invoice = $this->scan();
+        $helper = AlkusInvoiceScan::create([
+            'user_id' => 1, 'request_id' => (string) Str::uuid(), 'status' => 'completed',
+            'source_name' => $invoice->source_name, 'source_mime' => $invoice->source_mime,
+            'calculation_source_id' => $invoice->id, 'billed_tokens' => 2, 'token_price_cents' => 1,
+            'page_count' => 0, 'estimated_tokens' => 2,
+        ]);
+        $chat = AlkusInvoiceScan::create([
+            'user_id' => 1, 'request_id' => (string) Str::uuid(), 'status' => 'completed',
+            'source_name' => 'LaraAI', 'source_mime' => AlkusInvoiceScan::CHAT_USAGE_MIME,
+            'billed_tokens' => 1, 'token_price_cents' => 1,
+            'page_count' => 0, 'estimated_tokens' => 1,
+        ]);
+        $this->mock(PantheonInvoices::class)->shouldReceive('scanDocuments')->andReturn([]);
+        $controller = $this->app->make(InvoiceScanController::class);
+
+        $onlyInvoices = $controller->index(Request::create('/', 'GET', ['activities' => ['invoices']]))->getData(true);
+        $this->assertSame([$invoice->id], array_column($onlyInvoices['scans'], 'id'));
+
+        $all = $controller->index(Request::create('/', 'GET', ['activities' => ['invoices', 'conversations', 'helpers']]))->getData(true);
+        $this->assertSame([$chat->id, $helper->id, $invoice->id], array_column($all['scans'], 'id'));
+        $this->assertSame(['documents' => 1, 'replies' => 1, 'helpers' => 1, 'tokens' => 13, 'costCents' => 13], $all['totals']);
+
+        $mixed = ['activities' => ['invoices', 'helpers'], 'q' => 'invoice.pdf', 'supplier' => 'Nema dobavljača'];
+        $listed = $controller->index(Request::create('/', 'GET', $mixed))->getData(true);
+        $this->assertSame([$helper->id], array_column($listed['scans'], 'id'));
+        $this->assertSame(['documents' => 0, 'replies' => 0, 'helpers' => 1, 'tokens' => 2, 'costCents' => 2], $listed['totals']);
+        $export = $controller->export(Request::create('/', 'GET', $mixed + ['format' => 'json']), new CsvExport())->getData(true);
+        $this->assertSame(['Proračun iznosa'], array_column($export['rows'], 2));
+    }
+
     public function test_transfer_stream_returns_progress_and_document_key(): void
     {
         $scan = $this->scan();

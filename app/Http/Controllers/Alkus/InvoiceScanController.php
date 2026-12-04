@@ -40,24 +40,33 @@ class InvoiceScanController extends Controller
 
     public function index(Request $request)
     {
-        [$query, $month, $filters] = $this->filtered($request);
+        [$query, $month, $filters, , $separateHelpers] = $this->filtered($request);
         $pageNumber = (int) $request->input('page', 1);
         if ($filters === []) {
-            $totals = $this->totals(clone $query);
+            $totals = $this->totals(clone $query, $separateHelpers);
             $page = $query->latest('id')->simplePaginate(25, self::HISTORY_COLUMNS);
             $rows = $this->history->rows($page->items());
             $hasMore = $page->hasMorePages();
         } else {
             $rows = $documents = [];
-            $totals = ['documents' => 0, 'replies' => 0, 'tokens' => 0, 'costCents' => 0];
+            $totals = ['documents' => 0, 'replies' => 0, 'helpers' => 0, 'tokens' => 0, 'costCents' => 0];
             $offset = ($pageNumber - 1) * 25;
             $count = 0;
-            foreach ($this->filteredRows($query, $filters) as $row) {
+            foreach ($this->filteredRows($query, $filters, $separateHelpers) as $row) {
                 if ($count >= $offset && count($rows) < 25) {
                     $rows[] = $row;
                 }
                 $count++;
-                $documents[$row['calculationSourceId'] ?? $row['id']] = true;
+                if ($row['isChatReply']) {
+                    $totals['replies']++;
+                } else {
+                    if ($row['calculationSourceId'] !== null) {
+                        $totals['helpers']++;
+                    }
+                    if (!$separateHelpers || $row['calculationSourceId'] === null) {
+                        $documents[$row['calculationSourceId'] ?? $row['id']] = true;
+                    }
+                }
                 $totals['tokens'] += $row['billedTokens'];
                 $totals['costCents'] += $row['costCents'];
             }
@@ -110,9 +119,8 @@ class InvoiceScanController extends Controller
 
     public function export(Request $request, CsvExport $csv)
     {
-        [$query, , $filters] = $this->filtered($request);
-        $invoices = $request->input('type') === 'invoices';
-        $rows = $this->filteredRows($query, $filters)->take(10001)->collect();
+        [$query, , $filters, $invoices, $separateHelpers] = $this->filtered($request);
+        $rows = $this->filteredRows($query, $filters, $separateHelpers)->take(10001)->collect();
         abort_if($rows->count() > 10000, 422, 'Izvoz je ograničen na 10.000 zapisa. Suzi pretragu.');
         $invoiceColumns = ['Pantheon ključ', 'Dobavljač', 'Referenca', 'Tip dokumenta', 'Datum dokumenta', 'Datum fakture',
             'Datum knjiženja', 'Datum PDV-a', 'Datum dospijeća', 'Primalac / skladište', 'Valuta', 'Osnovica', 'Ulazni PDV', 'Za plaćanje'];
@@ -143,14 +151,19 @@ class InvoiceScanController extends Controller
             }));
     }
 
-    private function filteredRows(Builder $query, array $filters): LazyCollection
+    private function filteredRows(Builder $query, array $filters, bool $separateHelpers): LazyCollection
     {
         return $query->select(self::HISTORY_COLUMNS)->lazyByIdDesc(250)->chunk(250)
-            ->flatMap(function (LazyCollection $chunk) use ($filters) {
+            ->flatMap(function (LazyCollection $chunk) use ($filters, $separateHelpers) {
                 $scans = array_values($chunk->all());
                 $rows = $this->history->rows($scans);
-                return $filters === [] ? $rows : array_filter($rows,
-                    fn ($index) => $this->history->matches($rows[$index], $scans[$index], $filters), ARRAY_FILTER_USE_KEY);
+                $searchOnly = array_intersect_key($filters, ['q' => true]);
+
+                return $filters === [] ? $rows : array_filter($rows, function (array $row, int $index) use ($scans, $filters, $searchOnly, $separateHelpers) {
+                    $invoiceFields = !$separateHelpers || (!$row['isChatReply'] && $row['calculationSourceId'] === null);
+
+                    return $this->history->matches($row, $scans[$index], $invoiceFields ? $filters : $searchOnly);
+                }, ARRAY_FILTER_USE_BOTH);
             })->values();
     }
 
@@ -389,7 +402,17 @@ class InvoiceScanController extends Controller
     {
         $text = 'nullable|string|max:80';
         $number = 'nullable|numeric|between:-999999999999,999999999999';
-        $invoiceRules = $request->input('type') === 'invoices' ? [
+        $filter = $request->validate([
+            'q' => 'nullable|string|max:80',
+            'type' => 'nullable|in:invoices,conversations',
+            'activities' => 'nullable|array|min:1|max:3',
+            'activities.*' => 'required|distinct|in:invoices,conversations,helpers',
+            'page' => 'nullable|integer|min:1',
+            'month' => ['nullable', 'regex:/^(?:current|[1-9]\d{3}-(?:0[1-9]|1[0-2]))$/D'],
+        ]);
+        $activities = $filter['activities'] ?? [];
+        $invoices = $activities !== [] ? in_array('invoices', $activities, true) : ($filter['type'] ?? null) === 'invoices';
+        $invoiceRules = $invoices ? [
             'key' => $text, 'supplier' => $text, 'reference' => $text, 'item' => $text, 'warehouse' => $text,
             'documentType' => 'nullable|in:1000,1200', 'currency' => 'nullable|string|max:15',
             'status' => 'nullable|in:'.implode(',', array_keys(ScanInvoiceHistory::LABELS)),
@@ -399,22 +422,31 @@ class InvoiceScanController extends Controller
             'vatRate' => 'nullable|numeric|between:0,100', 'discount' => 'nullable|in:has,none',
             'linked' => 'nullable|in:has,none', 'referenceState' => 'nullable|in:has,none',
         ] : [];
-        $filter = $request->validate([
-            'q' => 'nullable|string|max:80',
-            'type' => 'nullable|in:invoices,conversations',
-            'page' => 'nullable|integer|min:1',
-            'month' => ['nullable', 'regex:/^(?:current|[1-9]\d{3}-(?:0[1-9]|1[0-2]))$/D'],
-        ] + $invoiceRules);
+        $filter += $request->validate($invoiceRules);
         foreach ([['from', 'to'], ['amountMin', 'amountMax'], ['vatMin', 'vatMax']] as [$min, $max]) {
             abort_if(isset($filter[$min], $filter[$max]) && $filter[$min] > $filter[$max], 422,
                 'Početna vrijednost filtera mora biti manja ili jednaka završnoj.');
         }
         $query = $this->visible();
-        match ($filter['type'] ?? null) {
-            'invoices' => $query->where('source_mime', '<>', AlkusInvoiceScan::CHAT_USAGE_MIME),
-            'conversations' => $query->where('source_mime', AlkusInvoiceScan::CHAT_USAGE_MIME),
-            default => null,
-        };
+        if ($activities !== []) {
+            $query->where(function (Builder $query) use ($activities) {
+                foreach ($activities as $activity) {
+                    $query->orWhere(function (Builder $branch) use ($activity) {
+                        match ($activity) {
+                            'invoices' => $branch->where('source_mime', '<>', AlkusInvoiceScan::CHAT_USAGE_MIME)->whereNull('calculation_source_id'),
+                            'conversations' => $branch->where('source_mime', AlkusInvoiceScan::CHAT_USAGE_MIME),
+                            'helpers' => $branch->where('source_mime', '<>', AlkusInvoiceScan::CHAT_USAGE_MIME)->whereNotNull('calculation_source_id'),
+                        };
+                    });
+                }
+            });
+        } else {
+            match ($filter['type'] ?? null) {
+                'invoices' => $query->where('source_mime', '<>', AlkusInvoiceScan::CHAT_USAGE_MIME),
+                'conversations' => $query->where('source_mime', AlkusInvoiceScan::CHAT_USAGE_MIME),
+                default => null,
+            };
+        }
         $month = match ($filter['month'] ?? null) {
             null => null,
             'current' => Carbon::now('Europe/Sarajevo')->startOfMonth(),
@@ -429,7 +461,7 @@ class InvoiceScanController extends Controller
         }
 
         $invoiceFilters = array_intersect_key($filter, $invoiceRules === [] ? [] : $invoiceRules + ['q' => $text]);
-        return [$query, $month, array_filter($invoiceFilters, fn ($value) => $value !== null && $value !== '')];
+        return [$query, $month, array_filter($invoiceFilters, fn ($value) => $value !== null && $value !== ''), $invoices, $activities !== []];
     }
 
     private function inMonth(Builder $query, Carbon $month): Builder
@@ -439,16 +471,18 @@ class InvoiceScanController extends Controller
         ]);
     }
 
-    private function totals(Builder $query): array
+    private function totals(Builder $query, bool $separateHelpers = false): array
     {
+        $document = $separateHelpers ? 'CASE WHEN calculation_source_id IS NULL THEN id END' : 'COALESCE(calculation_source_id, id)';
         $totals = $query->toBase()->selectRaw(
-            'COUNT(DISTINCT CASE WHEN source_mime <> ? THEN COALESCE(calculation_source_id, id) END) AS documents, '
+            "COUNT(DISTINCT CASE WHEN source_mime <> ? THEN $document END) AS documents, "
             .'COUNT(CASE WHEN source_mime = ? THEN 1 END) AS replies, '
+            .'COUNT(CASE WHEN calculation_source_id IS NOT NULL THEN 1 END) AS helpers, '
             .'COALESCE(SUM(billed_tokens), 0) AS tokens, COALESCE(SUM(billed_tokens * token_price_cents), 0) AS cost_cents',
             [AlkusInvoiceScan::CHAT_USAGE_MIME, AlkusInvoiceScan::CHAT_USAGE_MIME],
         )->first();
 
-        return ['documents' => (int) $totals->documents, 'replies' => (int) $totals->replies,
+        return ['documents' => (int) $totals->documents, 'replies' => (int) $totals->replies, 'helpers' => (int) $totals->helpers,
             'tokens' => (int) $totals->tokens, 'costCents' => (int) $totals->cost_cents];
     }
 

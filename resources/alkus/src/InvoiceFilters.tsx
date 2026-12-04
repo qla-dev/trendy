@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { BadgeCheck, CalendarDays, Check, ChevronDown, Coins, FileText, Layers, Link2, Package, Percent, RotateCcw, Search, Warehouse, type LucideIcon } from 'lucide-react';
 import type { InvoicePage } from './api';
 import { decimalPattern, displayDecimal, formatPantheonKeyInput, invoiceStatusLabel } from './format';
@@ -33,9 +33,10 @@ function fieldChoices(field: Field, params: URLSearchParams) {
   return Object.entries({ ...(selected ? { [selected]: selected } : {}), ...field.choices });
 }
 
-export default function InvoiceFilters({ params, data, historyStatuses, loading, apply, reset, onSessionExpired }: {
+export default function InvoiceFilters({ params, data, historyStatuses, activityPills, showInvoiceFields = true, loading, apply, reset, onSessionExpired }: {
   params: URLSearchParams; data?: Pick<InvoicePage, 'types'> & Partial<Pick<InvoicePage, 'options'>>;
   historyStatuses?: Record<string, string>; loading: boolean; apply: (patch: Record<string, string>) => void; reset: () => void;
+  activityPills?: ReactNode; showInvoiceFields?: boolean;
   onSessionExpired: () => void;
 }) {
   const [open, setOpen] = useState<{ key: string; anchor: HTMLButtonElement }>();
@@ -87,7 +88,7 @@ export default function InvoiceFilters({ params, data, historyStatuses, loading,
   }
 
   return <div className="filter-region" id="invoice-filters">
-    <form className="quick-filters" onSubmit={submit} key={Object.keys(quick).map((key) => params.get(key)).join('|')}>
+    {showInvoiceFields && <form className="quick-filters" onSubmit={submit} key={Object.keys(quick).map((key) => params.get(key)).join('|')}>
       {Object.entries(quick).map(([key, title]) => key === 'supplier'
         ? <SupplierPicker key={key} value={supplier} onSessionExpired={onSessionExpired}
           onChange={(value) => setSelected({ key: supplierKey, supplier: value })} />
@@ -98,10 +99,10 @@ export default function InvoiceFilters({ params, data, historyStatuses, loading,
           placeholder={title + '…'} />)}
       <button type="submit" className="button primary"><Search size={17} />Pretraga</button>
       <button type="button" className="button secondary" onClick={clear}><RotateCcw size={17} />Resetuj filtere</button>
-    </form>
+    </form>}
     <div className="filter-pills" role="group" aria-label="Grupe filtera">
-      <button className={`filter-pill${hasFilters ? '' : ' chosen'}`} type="button" onClick={clear}><Layers size={16} />Sve</button>
-      {groups.map(({ key, title, icon: Icon, fields }) => <button key={key} type="button"
+      {activityPills ?? <button className={`filter-pill${hasFilters ? '' : ' chosen'}`} type="button" onClick={clear}><Layers size={16} />Sve</button>}
+      {showInvoiceFields && groups.map(({ key, title, icon: Icon, fields }) => <button key={key} type="button"
         className={`filter-pill${fields.some((field) => params.has(field.key)) ? ' chosen' : ''}`}
         aria-expanded={open?.key === key} aria-haspopup="dialog" aria-controls={open?.key === key ? 'invoice-filter-detail' : undefined}
         onClick={(event) => {
@@ -109,7 +110,7 @@ export default function InvoiceFilters({ params, data, historyStatuses, loading,
           setOpen(open?.key === key ? undefined : { key, anchor: event.currentTarget });
         }}><Icon size={16} />{title}<ChevronDown size={14} /></button>)}
     </div>
-    {open && group && <FilterPopover key={group.key} anchor={open.anchor} id="invoice-filter-detail" title={group.title} icon={group.icon} loading={loadingChoices}
+    {showInvoiceFields && open && group && <FilterPopover key={group.key} anchor={open.anchor} id="invoice-filter-detail" title={group.title} icon={group.icon} loading={loadingChoices}
       onClose={() => setOpen(undefined)} onClear={() => closeAndApply(Object.fromEntries(group.fields.map(({ key }) => [key, ''])))}>
       {loadingChoices ? <DropdownSkeleton label="Učitavanje vrijednosti filtera…" count={3} /> : singleChoice ? <div className="filter-options">
         {fieldChoices(singleChoice, params).map(([value, label], index) => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChartNoAxesColumn, Download, FileText, History, MessageCircle, ReceiptText, SlidersHorizontal } from 'lucide-react';
+import { Calculator, ChartNoAxesColumn, Download, FileText, History, Layers, MessageCircle, ReceiptText, SlidersHorizontal } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { formatDate, formatDateTime, formatMonth, formatNumber } from './format';
 import InvoiceFilters from './InvoiceFilters';
@@ -32,7 +32,7 @@ export type ScanSummary = {
 type HistoryPage = {
   scans: ScanSummary[]; page: number; hasMore: boolean; tokenPriceCents: number;
   month: string | null; types: Record<string, string>;
-  totals: { documents: number; replies: number; tokens: number; costCents: number };
+  totals: { documents: number; replies: number; helpers: number; tokens: number; costCents: number };
 };
 
 export const scanSource = (id: number) => `/alkus/api/scans/${id}/source`;
@@ -42,9 +42,12 @@ export const scanStatusLabels = {
 };
 const hasProcessingScans = (page: HistoryPage) => page.scans.some(({ status }) => status === 'processing');
 const activityTypes = [
-  { id: 'invoices', label: 'Fakture', icon: ReceiptText },
-  { id: 'conversations', label: 'Razgovori', icon: MessageCircle },
+  { id: 'invoices', label: 'Fakture', icon: ReceiptText, total: 'documents', singular: 'dokument', plural: 'dokumenata' },
+  { id: 'conversations', label: 'Razgovori', icon: MessageCircle, total: 'replies', singular: 'odgovor', plural: 'odgovora' },
+  { id: 'helpers', label: 'Helperi', icon: Calculator, total: 'helpers', singular: 'helper', plural: 'helpera' },
 ] as const;
+type ActivityType = typeof activityTypes[number]['id'];
+const allActivities = activityTypes.map(({ id }) => id);
 
 function HistoryAmount({ value, expected, currency }: {
   value?: number | null; expected?: number | null; currency?: string | null;
@@ -67,18 +70,25 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
   const [showFilters, setShowFilters] = useState(true);
   const q = params.get('q') ?? '';
   const month = params.get('month');
-  const type = params.get('type') === 'conversations' ? 'conversations' : 'invoices';
+  const selected = allActivities.filter((id) => params.getAll('activities[]').includes(id));
+  const activities: ActivityType[] = selected.length ? selected : [params.get('type') === 'conversations' ? 'conversations' : 'invoices'];
+  const includesInvoices = activities.includes('invoices');
+  const allSelected = activities.length === allActivities.length;
   const showingCosts = params.get('view') === 'costs';
   const activityParams = new URLSearchParams(params);
   activityParams.delete('view');
   activityParams.delete('page');
-  activityParams.set('type', type);
+  activityParams.delete('type');
+  activityParams.delete('activities[]');
+  activities.forEach((activity) => activityParams.append('activities[]', activity));
   const result = useInfinitePages<HistoryPage>(showingCosts ? null : `scans?${activityParams}`, onSessionExpired, 0, hasProcessingScans);
   const data = result.pages[0];
   const scans = collectRows(result.pages, (page) => page.scans, (scan) => scan.id);
-  const activityCount = data && (type === 'conversations'
-    ? data.totals.replies + ' ' + (data.totals.replies === 1 ? 'odgovor' : 'odgovora')
-    : data.totals.documents + ' dokumenata');
+  const activityCount = data && activityTypes.filter(({ id }) => activities.includes(id))
+    .map(({ total, singular, plural }) => {
+      const count = data.totals[total];
+      return `${formatNumber(count, 0)} ${count === 1 ? singular : plural}`;
+    }).join(' · ');
 
   function apply(patch: Record<string, string>, replace = false) {
     const next = new URLSearchParams(params);
@@ -89,6 +99,27 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
     }
     setParams(next, { replace });
   }
+
+  function selectActivities(nextActivities: ActivityType[]) {
+    const next = new URLSearchParams(params);
+    for (const key of ['page', 'type', 'activities[]']) next.delete(key);
+    if (nextActivities.length && !(nextActivities.length === 1 && nextActivities[0] === 'invoices')) {
+      nextActivities.forEach((activity) => next.append('activities[]', activity));
+    }
+    setParams(next);
+  }
+
+  const activityPills = <div className="filter-activity-pills" role="group" aria-label="Vrsta aktivnosti">
+    <button type="button" className={`filter-pill${allSelected ? ' chosen' : ''}`} aria-pressed={allSelected}
+      onClick={() => selectActivities(allActivities)}><Layers size={16} aria-hidden="true" />Sve</button>
+    {activityTypes.map(({ id, label, icon: Icon }) => {
+      const active = activities.includes(id);
+      return <button key={id} type="button" className={`filter-pill${active ? ' chosen' : ''}`} aria-pressed={active}
+        onClick={() => selectActivities(active ? activities.filter((activity) => activity !== id) : [...activities, id])}>
+        <Icon size={16} aria-hidden="true" />{label}
+      </button>;
+    })}
+  </div>;
 
   const costsToggle = <button className={`button secondary usage-costs-toggle${showingCosts ? ' is-active' : ''}`} type="button" data-content-toggle
     onClick={() => {
@@ -108,23 +139,19 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
       description={data ? `${data.month ? formatMonth(data.month) + ' · ' : ''}${activityCount} · ${formatNumber(data.totals.tokens, 0)} tokena`
         : result.initialLoading && <span className="skeleton-cell" aria-hidden="true" />}>
       {month && <button className="button secondary" type="button" onClick={() => apply({ month: '' })}>Svi mjeseci</button>}
-      <HeaderSearch label={type === 'invoices' ? 'Pretraži fakture…' : 'Pretraži aktivnosti…'} value={q} onSearch={(value) => apply({ q: value }, true)} />
-      {type === 'invoices' && <button className="button secondary" type="button" aria-expanded={showFilters}
+      <HeaderSearch label={includesInvoices && activities.length === 1 ? 'Pretraži fakture…' : 'Pretraži aktivnosti…'} value={q} onSearch={(value) => apply({ q: value }, true)} />
+      <button className="button secondary" type="button" aria-expanded={showFilters}
         aria-controls={showFilters ? 'invoice-filters' : undefined} onClick={() => setShowFilters(!showFilters)}>
-        <SlidersHorizontal size={17} />Filteri</button>}
-      {activityTypes.map(({ id, label, icon: Icon }) => <button key={id} type="button"
-        className={'button secondary usage-costs-toggle' + (type === id ? ' is-active' : '')}
-        aria-pressed={type === id} onClick={() => { if (type !== id) apply({ type: id === 'invoices' ? '' : id }); }}>
-        <Icon size={17} aria-hidden="true" />{label}
-      </button>)}
+        <SlidersHorizontal size={17} />Filteri</button>
       {costsToggle}
       <ExportButton disabled={!scans.length} title="AI Usage" filename="alkus-ai-usage"
         getData={(signal) => fetchExport(`scans/export?${activityParams}`, signal)} />
     </ScreenHeader>
-    {type === 'invoices' && showFilters && <InvoiceFilters params={params} data={data} historyStatuses={scanStatusLabels}
+    {showFilters && <InvoiceFilters params={params} data={data} historyStatuses={scanStatusLabels}
+      activityPills={activityPills} showInvoiceFields={includesInvoices}
       loading={result.initialLoading} apply={apply} reset={() => setParams(month ? { month } : {})} onSessionExpired={onSessionExpired} />}
     <RecordTable title="AI Usage" headings={['Aktivnost / datoteka', 'Datum', 'Status',
-      ...(type === 'invoices' ? ['Pantheon ključ', 'Dobavljač', 'Referenca', 'Datum fakture', 'Tip', 'Valuta', 'Ulazni PDV', 'Iznos bez PDV-a', 'Iznos sa PDV-om'] : []), 'Stranice', 'Tokeni', 'Akcije']} fixedActions
+      ...(includesInvoices ? ['Pantheon ključ', 'Dobavljač', 'Referenca', 'Datum fakture', 'Tip', 'Valuta', 'Ulazni PDV', 'Iznos bez PDV-a', 'Iznos sa PDV-om'] : []), 'Stranice', 'Tokeni', 'Akcije']} fixedActions
       loading={result.initialLoading} empty={scans.length ? undefined : result.error
         ? <span role="alert">{result.error.message}</span> : 'Nema aktivnosti za prikaz.'}>
       {scans.map((scan) => <tr key={scan.id}>
@@ -133,7 +160,7 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
         <td><span className={scan.workflowStatus === 'duplicate' ? 'status warning' : scan.status === 'completed' ? 'status success' : 'status'}>
           {scan.isChatReply ? 'Odgovor u chatu' : scan.calculationSourceId != null ? 'Proračun iznosa' : scanStatusLabels[scan.workflowStatus ?? scan.status]}</span>
           {scan.error && <small className="scan-history-error">{scan.error}</small>}</td>
-        {type === 'invoices' && <>
+        {includesInvoices && <>
           <td>{scan.invoice?.key ? <Link to={`/fakture/${scan.invoice.key}`}>{scan.invoice.number || scan.invoice.key}</Link> : '—'}</td>
           <td>{scan.invoice?.supplier || '—'}</td>
           <td>{scan.invoice?.reference || '—'}</td>
