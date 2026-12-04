@@ -27,8 +27,7 @@ function historyMessage({ role, content, charts }: ChatMessage) {
   return { role, content: content.slice(0, 5000 - chartContext.length) + chartContext };
 }
 const thinkingStepInterval = 3000;
-const thinkingLastLineHold = 700;
-const thinkingRows: { text: string; icon: LucideIcon; useChartTitle?: boolean }[][] = [
+const thinkingRows: { text: string; icon: LucideIcon }[][] = [
   [
     { text: 'razmišlja…', icon: Bot },
     { text: 'čita tvoje pitanje…', icon: Bot },
@@ -41,11 +40,10 @@ const thinkingRows: { text: string; icon: LucideIcon; useChartTitle?: boolean }[
   ],
   [
     { text: 'priprema tabelarni pregled…', icon: Table2 },
-    { text: 'provjerava kako prikazati podatke grafikonom…', icon: BarChart3, useChartTitle: true },
+    { text: 'provjerava kako prikazati podatke grafikonom…', icon: BarChart3 },
     { text: 'slaže najvažnije rezultate u pregled…', icon: ListChecks },
   ],
 ];
-// Hold fast replies until the last row has shown each of its messages.
 const lastThinkingStep = thinkingRows.length + thinkingRows[thinkingRows.length - 1].length - 2;
 const greetings = [
   'Šta želiš provjeriti?',
@@ -100,30 +98,25 @@ function renderMessage(content: string) {
     }}>{content}</Markdown></div>;
 }
 
-function Thinking({ name, chartTitle, onComplete, onUpdate }: {
-  name: string; chartTitle: string; onComplete: () => void; onUpdate: () => void;
+function Thinking({ name, onUpdate }: {
+  name: string; onUpdate: () => void;
 }) {
   const [step, setStep] = useState(0);
   const visible = Math.min(step + 1, thinkingRows.length);
-  useLayoutEffect(() => { onUpdate(); }, [visible, chartTitle, onUpdate]);
+  useLayoutEffect(() => { onUpdate(); }, [visible, onUpdate]);
   useEffect(() => {
-    const timer = window.setInterval(() => setStep((current) => current + 1), thinkingStepInterval);
-    return () => window.clearInterval(timer);
-  }, []);
-  useEffect(() => {
-    if (step !== lastThinkingStep) return;
-    const timer = window.setTimeout(onComplete, thinkingLastLineHold);
+    if (step >= lastThinkingStep) return;
+    const timer = window.setTimeout(() => setStep(step + 1), thinkingStepInterval);
     return () => window.clearTimeout(timer);
-  }, [step, onComplete]);
+  }, [step]);
 
   return <div role="status" aria-label={`${name} priprema odgovor`} aria-atomic="false">
     {thinkingRows.slice(0, visible).map((phrases, index) => {
-      const { text, icon: Icon, useChartTitle } = phrases[(step - index) % phrases.length];
-      const message = useChartTitle && chartTitle ? `priprema grafikon „${chartTitle}“…` : text;
+      const { text, icon: Icon } = phrases[Math.min(step - index, phrases.length - 1)];
 
       return <p className="chat-thinking" key={phrases[0].text}>
         <Icon size={18} aria-hidden="true" />
-        <span key={text}>{name} {message}</span>
+        <span key={text}>{name} {text}</span>
       </p>;
     })}
   </div>;
@@ -149,7 +142,6 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
   const location = useLocation();
   const [question, setQuestion] = useState(prefillQuestion ?? '');
   const [pending, setPending] = useState('');
-  const [pendingChartTitle, setPendingChartTitle] = useState('');
   const [typingIndex, setTypingIndex] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [starters, setStarters] = useState(() => pickPrompts());
@@ -163,7 +155,6 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
   const automaticScrollTop = useRef<number | null>(null);
   const suggestionArea = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController>(null);
-  const completeThinking = useRef<(() => void) | null>(null);
   const empty = messages.length === 0 && !pending;
   const questionIndex = pending ? messages.length : messages.length - 2;
   const followUps = !pending && typingIndex === null ? messages.at(-1)?.suggestions ?? [] : [];
@@ -185,7 +176,6 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
     automaticScrollTop.current = panel.scrollTop;
   }, []);
   const finishTyping = useCallback(() => setTypingIndex(null), []);
-  const finishThinking = useCallback(() => completeThinking.current?.(), []);
 
   useEffect(() => {
     if (!prefillQuestion) return;
@@ -240,13 +230,10 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
     }
     const controller = new AbortController();
     request.current = controller;
-    const thinking = new Promise<void>((resolve) => { completeThinking.current = resolve; });
-    controller.signal.addEventListener('abort', finishThinking, { once: true });
     const next: ChatMessage[] = [...messages, { role: 'user', content }];
     followHistory.current = true;
     setError('');
     setQuestion('');
-    setPendingChartTitle('');
     setPending(content);
     try {
       const body = {
@@ -259,14 +246,10 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
         ? client.send(body, controller.signal)
         : postApi<ChatReply>('ai/chat', token, body, controller.signal));
       if (controller.signal.aborted) return;
-      setPendingChartTitle(charts?.[0]?.title ?? '');
-      await thinking;
-      if (controller.signal.aborted) return;
       onReplyCompleted();
       setTypingIndex(next.length);
       onMessages([...next, { role: 'assistant', content: answer, sources, suggestions, charts }]);
     } catch (error) {
-      await thinking;
       if (controller.signal.aborted) return;
       if (error instanceof ApiError && error.status === 401) onSessionExpired();
       else if (error instanceof ApiError && error.code === 'chat_revision_conflict' && conversationId) {
@@ -286,10 +269,8 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
       } else setError(error instanceof ApiError && error.status < 504 ? error.message : `${name} trenutno nije dostupna.`);
       setQuestion((current) => current || content);
     } finally {
-      controller.signal.removeEventListener('abort', finishThinking);
       if (!controller.signal.aborted) {
         request.current = null;
-        completeThinking.current = null;
         setPending('');
       }
     }
@@ -338,7 +319,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
                 </> : <p>{message.content}</p>}
               </article>
             ))}
-            {pending && <Thinking name={name} chartTitle={pendingChartTitle} onComplete={finishThinking} onUpdate={scrollToReply} />}
+            {pending && <Thinking name={name} onUpdate={scrollToReply} />}
             <div ref={historyEnd} aria-hidden="true" />
           </div>
         </div>
