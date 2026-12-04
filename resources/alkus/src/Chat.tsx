@@ -26,8 +26,9 @@ function historyMessage({ role, content, charts }: ChatMessage) {
   const chartContext = charts?.length ? `\n\nPodaci grafikona: ${JSON.stringify(charts)}`.slice(0, 3800) : '';
   return { role, content: content.slice(0, 5000 - chartContext.length) + chartContext };
 }
-const thinkingStepInterval = 3000;
-const thinkingRows: { text: string; icon: LucideIcon }[][] = [
+const thinkingStepInterval = 2000;
+type ThinkingMessage = { text: string; icon: LucideIcon };
+const thinkingRows: [ThinkingMessage, ThinkingMessage, ThinkingMessage][] = [
   [
     { text: 'razmišlja…', icon: Bot },
     { text: 'čita tvoje pitanje…', icon: Bot },
@@ -44,7 +45,8 @@ const thinkingRows: { text: string; icon: LucideIcon }[][] = [
     { text: 'slaže najvažnije rezultate u pregled…', icon: ListChecks },
   ],
 ];
-const lastThinkingStep = thinkingRows.length + thinkingRows[thinkingRows.length - 1].length - 2;
+const messagesPerThinkingRow = thinkingRows[0].length;
+const lastThinkingStep = thinkingRows.length * messagesPerThinkingRow - 1;
 const greetings = [
   'Šta želiš provjeriti?',
   'Kako ti mogu pomoći danas?',
@@ -102,7 +104,7 @@ function Thinking({ name, onUpdate }: {
   name: string; onUpdate: () => void;
 }) {
   const [step, setStep] = useState(0);
-  const visible = Math.min(step + 1, thinkingRows.length);
+  const visible = Math.floor(step / messagesPerThinkingRow) + 1;
   useLayoutEffect(() => { onUpdate(); }, [visible, onUpdate]);
   useEffect(() => {
     if (step >= lastThinkingStep) return;
@@ -112,7 +114,8 @@ function Thinking({ name, onUpdate }: {
 
   return <div role="status" aria-label={`${name} priprema odgovor`} aria-atomic="false">
     {thinkingRows.slice(0, visible).map((phrases, index) => {
-      const { text, icon: Icon } = phrases[Math.min(step - index, phrases.length - 1)];
+      const messageIndex = Math.min(step - index * messagesPerThinkingRow, phrases.length - 1);
+      const { text, icon: Icon } = phrases[messageIndex];
 
       return <p className="chat-thinking" key={phrases[0].text}>
         <Icon size={18} aria-hidden="true" />
