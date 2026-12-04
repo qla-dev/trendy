@@ -9,6 +9,7 @@ export const invoiceNumber = (invoice: Invoice) => invoice.acKeyView?.trim() || 
 export type InvoiceDocumentLine = {
   anQId: Amount; anNo: Amount | null; acIdent: string | null; acName: string | null;
   anQty: Amount | null; acUM: string | null; anPrice: Amount | null; anRebate: Amount | null;
+  anRebate1?: Amount | null; anRebate2?: Amount | null; anRebate3?: Amount | null;
   acVATCode: string | null; anVAT: Amount | null; anVATIn?: Amount | null;
   anPVOCVATBase?: Amount | null; anPVOCForPay?: Amount | null; acNote?: string | null;
   anQtyConverted?: Amount | null; acUMConverted?: string | null; acVATCodeTR?: string | null;

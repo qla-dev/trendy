@@ -30,6 +30,7 @@ type DraftLine = {
 type Draft = {
   supplier: string | null; reference: string | null; date: string | null; currency: string | null;
   net: number | null; vat: number | null; total: number | null;
+  additionalDiscountPct?: number | null; additionalDiscountAmount?: number | null;
   lines: DraftLine[]; issues: { message: string; page: number | null; line: number | null }[];
 };
 type Transfer = { key: string; number: string; supplier?: string; reference?: string; duplicate?: boolean };
@@ -40,9 +41,10 @@ export type Review = { id: string; scan: ScanSummary; original: Draft; draft: Dr
 
 const headerFields = {
   supplier: 'Dobavljač', reference: 'Broj fakture', date: 'Datum fakture', currency: 'Valuta',
+  additionalDiscountPct: 'Dodatni rabat (%)', additionalDiscountAmount: 'Dodatni rabat',
   net: 'Osnovica', vat: 'PDV', total: 'Za plaćanje',
 } as const;
-const numeric = new Set(['net', 'vat', 'total', 'quantity', 'unitPrice', 'discountPct', 'vatPct', 'lineNet', 'lineGross']);
+const numeric = new Set(['net', 'vat', 'total', 'additionalDiscountPct', 'additionalDiscountAmount', 'quantity', 'unitPrice', 'discountPct', 'vatPct', 'lineNet', 'lineGross']);
 const maxUploadSize = 10 * 1024 * 1024;
 const allowedMimeTypes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 const workflowSteps = [
@@ -55,7 +57,7 @@ const workflowSteps = [
 const formatFileSize = (size: number) => size >= 1024 * 1024
   ? `${formatNumber(size / (1024 * 1024), 0, 1)} MB`
   : `${Math.ceil(size / 1024)} KB`;
-const brief = (value: string | number | null) => typeof value === 'string' ? value.slice(0, 90) : value;
+const brief = (value: string | number | null | undefined) => typeof value === 'string' ? value.slice(0, 90) : value ?? null;
 
 function reviewFrom({ scan, draft, optimization, requestedOptimization, expenseTransferEnabled, transfer, duplicate, matchedSupplier }: ScanResult & { draft: Draft }): Review {
   return { id: String(scan.id), scan, original: draft,
@@ -101,6 +103,7 @@ function draftContext(active: Review) {
       scanId: active.scan.id, fileName: brief(active.scan.sourceName),
       reference: brief(active.draft.reference), supplier: brief(active.draft.supplier),
       date: active.draft.date, currency: active.draft.currency,
+      additionalDiscountPct: active.draft.additionalDiscountPct, additionalDiscountAmount: active.draft.additionalDiscountAmount,
       net: active.draft.net, vat: active.draft.vat, total: active.draft.total,
       status: active.transfer ? 'Prenesen u Pantheon' : active.duplicate ? 'Već postoji' : active.checked ? 'Provjeren, čeka prijenos' : 'Čeka provjeru',
       lineCount: active.draft.lines.length, missingArticleCount: active.missingArticleCount ?? null,
@@ -173,7 +176,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
     && reviewedDraft.net !== null && reviewedDraft.vat !== null
     && reviewedDraft.lines.every((line) => line.name?.trim() && [0, 17].includes(line.vatPct ?? -1));
   const draftLocked = calculating || checkingArticles || transferring || Boolean(review?.transfer);
-  const totals = reviewedDraft && checkInvoice(reviewedDraft.lines, reviewedDraft.net, reviewedDraft.vat, reviewedDraft.total);
+  const totals = reviewedDraft && checkInvoice(reviewedDraft.lines, reviewedDraft.net, reviewedDraft.vat, reviewedDraft.total,
+    { pct: reviewedDraft.additionalDiscountPct, amount: reviewedDraft.additionalDiscountAmount });
   const canConfirm = Boolean(reviewedDraft?.reference?.trim() && reviewedDraft.supplier?.trim() && reviewedDraft.currency?.trim()
     && reviewedDraft.total !== null && reviewedDraft.lines.length
     && reviewedDraft.lines.every((line) => (line.name?.trim() || line.code?.trim()) && line.quantity !== null && line.unitPrice !== null));
@@ -591,7 +595,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
                 </div>;
                 return <label key={key}>{label}
                   {key === 'date' ? <DateField label={label} value={review.draft.date ?? ''} onChange={update} disabled={draftLocked} />
-                    : numeric.has(key) ? <DecimalField value={value as number | null} onChange={update} disabled={draftLocked} />
+                    : numeric.has(key) ? <DecimalField value={(value ?? null) as number | null} onChange={update} disabled={draftLocked} />
                     : <input maxLength={350} value={value ?? ''} disabled={draftLocked} onChange={(event) => update(event.target.value)} />}
                 </label>;
               })}

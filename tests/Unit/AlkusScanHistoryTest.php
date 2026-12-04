@@ -59,7 +59,7 @@ class AlkusScanHistoryTest extends TestCase
         $this->assertSame([$scan->id], array_column($listed['scans'], 'id'));
         $this->assertSame('transferred', $listed['scans'][0]['workflowStatus']);
         $this->assertSame(1, $listed['totals']['documents']);
-        $this->assertSame(['U bazi'], array_column($exported['rows'], 2));
+        $this->assertSame(['Preneseno u bazu'], array_column($exported['rows'], 2));
         $this->assertSame(['INV-55'], array_column($exported['rows'], 5));
     }
 

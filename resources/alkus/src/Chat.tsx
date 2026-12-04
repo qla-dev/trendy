@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowUp, Bot, FileText, MessageCircle, Plus, Shuffle } from 'lucide-react';
+import { ArrowUp, BarChart3, Bot, Database, FileText, ListChecks, MessageCircle, Plus, ScanSearch, Shuffle, Table2, TrendingUp, type LucideIcon } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -28,11 +28,25 @@ function historyMessage({ role, content, charts }: ChatMessage) {
 }
 const thinkingStepInterval = 3000;
 const thinkingLastLineHold = 700;
-const thinkingPhrases = [
-  ['razmišlja…', 'čita tvoje pitanje…', 'određuje šta treba provjeriti…'],
-  ['pristupa Pantheon bazi…', 'analizira podatke…', 'provjerava relevantne poslovne zapise…', 'poredi podatke za traženi period…'],
-  ['priprema tabelarni pregled…', 'provjerava kako prikazati podatke grafikonom…', 'slaže najvažnije rezultate u pregled…', 'bira najbolji prikaz za poređenje…'],
+const thinkingRows: { text: string; icon: LucideIcon; useChartTitle?: boolean }[][] = [
+  [
+    { text: 'razmišlja…', icon: Bot },
+    { text: 'čita tvoje pitanje…', icon: Bot },
+    { text: 'određuje šta treba provjeriti…', icon: Bot },
+  ],
+  [
+    { text: 'pristupa Pantheon bazi…', icon: Database },
+    { text: 'analizira podatke…', icon: TrendingUp },
+    { text: 'provjerava relevantne poslovne zapise…', icon: ScanSearch },
+  ],
+  [
+    { text: 'priprema tabelarni pregled…', icon: Table2 },
+    { text: 'provjerava kako prikazati podatke grafikonom…', icon: BarChart3, useChartTitle: true },
+    { text: 'slaže najvažnije rezultate u pregled…', icon: ListChecks },
+  ],
 ];
+// Hold fast replies until the last row has shown each of its messages.
+const lastThinkingStep = thinkingRows.length + thinkingRows[thinkingRows.length - 1].length - 2;
 const greetings = [
   'Šta želiš provjeriti?',
   'Kako ti mogu pomoći danas?',
@@ -89,22 +103,29 @@ function renderMessage(content: string) {
 function Thinking({ name, chartTitle, onComplete, onUpdate }: {
   name: string; chartTitle: string; onComplete: () => void; onUpdate: () => void;
 }) {
-  const [phrases] = useState(() => thinkingPhrases.map((options) => options[Math.floor(Math.random() * options.length)]));
-  const [visible, setVisible] = useState(1);
+  const [step, setStep] = useState(0);
+  const visible = Math.min(step + 1, thinkingRows.length);
   useLayoutEffect(() => { onUpdate(); }, [visible, chartTitle, onUpdate]);
   useEffect(() => {
-    const lastLine = visible === phrases.length;
-    const timer = lastLine
-      ? window.setTimeout(onComplete, thinkingLastLineHold)
-      : window.setTimeout(() => setVisible(visible + 1), thinkingStepInterval);
+    const timer = window.setInterval(() => setStep((current) => current + 1), thinkingStepInterval);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (step !== lastThinkingStep) return;
+    const timer = window.setTimeout(onComplete, thinkingLastLineHold);
     return () => window.clearTimeout(timer);
-  }, [visible, phrases.length, onComplete]);
+  }, [step, onComplete]);
 
   return <div role="status" aria-label={`${name} priprema odgovor`} aria-atomic="false">
-    {phrases.slice(0, visible).map((phrase, index) => <p className="chat-thinking" key={phrase}>
-      <Bot size={18} aria-hidden="true" />
-      <span>{name} {index === 2 && chartTitle ? `priprema grafikon „${chartTitle}“…` : phrase}</span>
-    </p>)}
+    {thinkingRows.slice(0, visible).map((phrases, index) => {
+      const { text, icon: Icon, useChartTitle } = phrases[(step - index) % phrases.length];
+      const message = useChartTitle && chartTitle ? `priprema grafikon „${chartTitle}“…` : text;
+
+      return <p className="chat-thinking" key={phrases[0].text}>
+        <Icon size={18} aria-hidden="true" />
+        <span key={text}>{name} {message}</span>
+      </p>;
+    })}
   </div>;
 }
 

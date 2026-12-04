@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Services\Alkus\InvoiceAmountCalculation;
 use App\Services\Alkus\PantheonExpenseTransfer;
 use Illuminate\Validation\ValidationException;
 use ReflectionMethod;
@@ -40,6 +41,43 @@ class AlkusPantheonExpenseTransferTest extends TestCase
 
         $this->assertSame(['0.00', '0.00', '0.01', '0.01'], array_column($lines, 'vat'));
         $this->assertSame('0.18', $totals['gross']);
+    }
+
+    public function test_feal_document_discount_reduces_the_scanned_subtotal_and_transfer_amounts(): void
+    {
+        $lines = array_map(static fn ($price) => [
+            'name' => 'Artikal', 'quantity' => '1', 'unitPrice' => $price, 'lineNet' => $price,
+            'vatPct' => '17', 'discountPct' => '0',
+        ], ['1000.00', '739.65']);
+        $draft = [
+            'currency' => 'KM', 'net' => '1478.70', 'vat' => '251.38', 'total' => '1730.08',
+            'additionalDiscountPct' => '15.00', 'additionalDiscountAmount' => '260.95', 'lines' => $lines,
+        ];
+
+        $history = InvoiceAmountCalculation::historyTotals($draft);
+        $this->assertSame(1478.70, $history['expectedNet']);
+        $this->assertSame(1730.08, $history['expectedTotal']);
+
+        [$lines, $totals] = $this->prepareAmounts($draft);
+        $this->assertSame(['150.00', '110.95'], array_column($lines, 'discount'));
+        $this->assertSame(['15.000000', '15.000000'], array_column($lines, 'additionalDiscountRate'));
+        $this->assertSame(['850.00', '628.70'], array_column($lines, 'net'));
+        $this->assertSame('1478.70', $totals['net']);
+        $this->assertSame('251.38', $totals['vat']);
+        $this->assertSame('1730.08', $totals['gross']);
+    }
+
+    public function test_applies_additional_percent_after_the_item_rebate(): void
+    {
+        [$lines, $totals] = $this->prepareAmounts([
+            'net' => '76.00', 'vat' => '12.92', 'total' => '88.92', 'additionalDiscountPct' => '5',
+            'lines' => [['name' => 'Artikal', 'quantity' => '1', 'unitPrice' => '100', 'vatPct' => '17', 'discountPct' => '20']],
+        ]);
+
+        $this->assertSame('24.000000000000', $lines[0]['discountRate']);
+        $this->assertSame('20.000000', $lines[0]['lineDiscountRate']);
+        $this->assertSame('5.000000', $lines[0]['additionalDiscountRate']);
+        $this->assertSame('88.92', $totals['gross']);
     }
 
     /** @dataProvider invalidTotals */

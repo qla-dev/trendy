@@ -34,11 +34,15 @@ export function canCalculateAmounts({ lineNet, lineGross, quantity, unitPrice, d
     : !available(lineGross) && hasRate;
 }
 
-export function checkInvoice(lines: AmountLine[], net: Amount, vat: Amount, total: Amount) {
+export function checkInvoice(lines: AmountLine[], net: Amount, vat: Amount, total: Amount, discount?: { pct: Amount; amount: Amount }) {
   const lineSum = lines.length && lines.every(({ lineNet }) => available(lineNet))
     ? lines.reduce((sum, { lineNet }) => sum + Number(lineNet), 0) : null;
+  const additionalDiscount = available(discount?.amount) ? cents(discount.amount) / 100
+    : available(lineSum) && available(discount?.pct) ? cents(lineSum * discount.pct / 100) / 100 : null;
+  const discountedNet = available(lineSum) ? lineSum - (additionalDiscount ?? 0) : null;
   return {
-    net: compareInvoiceAmounts(net, lineSum),
+    lineSum, additionalDiscount,
+    net: compareInvoiceAmounts(net, discountedNet),
     total: compareInvoiceAmounts(total, available(net) && available(vat) ? Number(net) + Number(vat) : null),
   };
 }
@@ -78,7 +82,10 @@ export function InvoiceTotalChecks({ totals, loading = false, recordedLabel }: {
       <section className="panel invoice-check-placeholder" key={title}>
         <h3>{title}</h3><span className="skeleton-cell" aria-hidden="true" /><span className="skeleton-cell" aria-hidden="true" />
       </section>) : totals && <>
-      <section className="panel"><InvoiceCheck heading="Zbir stavki i osnovica" check={totals.net} calculation="Zbir stavki"
+      <section className="panel"><InvoiceCheck heading="Zbir stavki i osnovica" check={totals.net}
+        calculation={totals.additionalDiscount && available(totals.lineSum)
+          ? `Zbir stavki ${amount(totals.lineSum)} − rabat ${amount(totals.additionalDiscount)} =`
+          : 'Zbir stavki'}
         recordedLabel={recordedLabel} splitAmounts /></section>
       <section className="panel"><InvoiceCheck heading="Ukupno za plaćanje" check={totals.total} calculation="Osnovica + PDV"
         recordedLabel={recordedLabel} splitAmounts /></section>

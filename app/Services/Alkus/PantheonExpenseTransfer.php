@@ -244,6 +244,8 @@ class PantheonExpenseTransfer
     {
         $lines = $this->prepareLines($draft);
         $totals = $this->calculator->totals($lines);
+        $lines = $this->applyAdditionalDiscount($lines, $totals['net'], $draft);
+        $totals = $this->calculator->totals($lines);
         $invoiceVat = (string) $draft['vat'];
 
         if (bccomp($invoiceVat, $totals['vat'], 2) !== 0) {
@@ -258,6 +260,50 @@ class PantheonExpenseTransfer
         }
 
         return [$lines, $totals];
+    }
+
+    private function applyAdditionalDiscount(array $lines, string $subtotal, array $draft): array
+    {
+        try {
+            $rate = isset($draft['additionalDiscountPct']) ? $this->calculator->decimal($draft['additionalDiscountPct']) : null;
+            $amount = isset($draft['additionalDiscountAmount'])
+                ? bcadd($this->calculator->decimal($draft['additionalDiscountAmount']), '0.005', 2)
+                : null;
+        } catch (InvalidArgumentException $error) {
+            $this->invalid('Dodatni rabat: '.$error->getMessage());
+        }
+        $fromRate = $rate === null ? null : bcadd(bcdiv(bcmul($subtotal, $rate, 10), '100', 10), '0.005', 2);
+        $discount = $amount ?? $fromRate ?? '0.00';
+
+        if (bccomp($discount, $subtotal, 2) > 0) {
+            $this->invalid('Dodatni rabat ne može biti veći od zbira stavki.');
+        }
+        if (bccomp($discount, '0', 2) === 0) {
+            return $lines;
+        }
+
+        if ($rate === null || $discount !== $fromRate) {
+            $rate = bcdiv(bcmul($discount, '100', 12), $subtotal, 12);
+        }
+        $runningNet = $allocated = '0.00';
+        foreach ($lines as &$line) {
+            // Round cumulative shares so the distributed cents add up to the document discount.
+            $runningNet = bcadd($runningNet, $line['net'], 2);
+            $share = bcadd(bcdiv(bcmul($discount, $runningNet, 12), $subtotal, 12), '0.005', 2);
+            $lineDiscount = bcsub($share, $allocated, 2);
+            $allocated = $share;
+            $line['lineDiscountRate'] = $line['discountRate'];
+            $line['additionalDiscountRate'] = $rate;
+            $remainingRate = bcmul(bcsub('100', $line['discountRate'], 12), bcsub('100', $rate, 12), 12);
+            $line['discountRate'] = bcsub('100', bcdiv($remainingRate, '100', 12), 12);
+            $line['discount'] = bcadd($line['discount'], $lineDiscount, 2);
+            $line['net'] = bcsub($line['net'], $lineDiscount, 2);
+            $line['vat'] = bcadd(bcdiv(bcmul($line['net'], $line['vatRate'], 10), '100', 10), '0.005', 2);
+            $line['gross'] = bcadd($line['net'], $line['vat'], 2);
+        }
+        unset($line);
+
+        return $lines;
     }
 
     private function reconcileInvoiceVat(array $lines, string $lineVat, string $invoiceVat): array
@@ -354,7 +400,8 @@ class PantheonExpenseTransfer
             'anQty' => $line['quantity'], 'anQtyConverted' => $line['quantity'],
             'anPrice' => $line['price'], 'anPriceCurrency' => $line['price'],
             'anStockPrice' => bcdiv($line['net'], $line['quantity'], 12),
-            'anRebate' => $line['discountRate'], 'anRebate1' => $line['discountRate'],
+            'anRebate' => $line['discountRate'], 'anRebate1' => $line['lineDiscountRate'] ?? $line['discountRate'],
+            'anRebate2' => $line['additionalDiscountRate'] ?? '0',
             'acVATCode' => $item->acVATCode, 'anVAT' => $item->anVAT,
             'acVATCodeTR' => $line['taxCode'], 'anVATIn' => $line['vatRate'],
             'anPVValue' => $line['base'], 'anPVDiscount' => $line['discount'],

@@ -9,13 +9,24 @@ class InvoiceAmountCalculation
         $net = self::amount($draft['net'] ?? null);
         $vat = self::amount($draft['vat'] ?? null);
         $lines = array_map(static fn ($line) => is_array($line) ? self::fill($line) : [], $draft['lines'] ?? []);
+        $lineNet = self::sumLines($lines, 'lineNet');
+        $discount = self::amount($draft['additionalDiscountAmount'] ?? null);
+        $rate = self::amount($draft['additionalDiscountPct'] ?? null);
+        if ($discount === null && $rate !== null && $lineNet !== null) {
+            $discount = round($lineNet * $rate / 100, 2);
+        }
+        $expectedNet = $lineNet === null ? null : round($lineNet - ($discount ?? 0), 2);
+        $beforeVat = $discount ? $expectedNet : $net;
 
         return [
             'currency' => $draft['currency'] ?? null,
             'net' => $net,
             'total' => self::amount($draft['total'] ?? null),
-            'expectedNet' => self::sumLines($lines, 'lineNet'),
-            'expectedTotal' => self::sumLines($lines, 'lineGross') ?? ($net !== null && $vat !== null ? $net + $vat : null),
+            'additionalDiscountPct' => $rate,
+            'additionalDiscountAmount' => $discount,
+            'expectedNet' => $expectedNet,
+            'expectedTotal' => ($discount ? null : self::sumLines($lines, 'lineGross'))
+                ?? ($beforeVat !== null && $vat !== null ? round($beforeVat + $vat, 2) : null),
         ];
     }
 

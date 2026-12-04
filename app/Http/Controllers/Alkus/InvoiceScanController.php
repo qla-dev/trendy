@@ -295,6 +295,8 @@ class InvoiceScanController extends Controller
             'draft.net' => 'required|numeric|min:0|max:999999999999',
             'draft.vat' => 'required|numeric|min:0|max:999999999999',
             'draft.total' => 'required|numeric|gt:0|max:999999999999',
+            'draft.additionalDiscountPct' => 'nullable|numeric|between:0,100',
+            'draft.additionalDiscountAmount' => 'nullable|numeric|between:0,999999999999',
             'draft.lines' => 'required|array|max:250',
             'draft.lines.*.code' => 'nullable|string|max:350',
             'draft.lines.*.name' => 'required|string|max:350',

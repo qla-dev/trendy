@@ -1,6 +1,7 @@
-import { cloneElement, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search, type LucideIcon } from 'lucide-react';
+import { prefersReducedMotion } from './contentTransition';
 import './records.css';
 
 export { ExportButton } from './ExportButton';
@@ -78,6 +79,54 @@ export function DropdownSkeleton({ label, detailed = false, count = 4 }: { label
       <div><span className="skeleton-cell" style={{ width: `${46 + index % 3 * 12}%` }} />
         {detailed && <span className="skeleton-cell" style={{ width: `${64 + index % 3 * 11}%` }} />}</div>
     </div>)}
+  </div>;
+}
+
+export function FilterBar({ label, busy, children }: { label: string; busy?: boolean; children: ReactNode }) {
+  const id = useId();
+  const viewport = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const leftButton = useRef<HTMLButtonElement>(null);
+  const rightButton = useRef<HTMLButtonElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  const updateEdges = useCallback(() => {
+    const row = viewport.current;
+    if (!row) return;
+    const left = row.scrollLeft > 1;
+    const right = row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
+    if ((!left && leftButton.current === document.activeElement) || (!right && rightButton.current === document.activeElement)) {
+      const buttons = row.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+      const edge = rightButton.current === document.activeElement ? buttons.length - 1 : 0;
+      buttons[edge]?.focus({ preventScroll: true });
+    }
+    setEdges((current) => current.left === left && current.right === right ? current : { left, right });
+  }, []);
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(updateEdges);
+    if (viewport.current) observer.observe(viewport.current);
+    if (content.current) observer.observe(content.current);
+    updateEdges();
+    return () => observer.disconnect();
+  }, [updateEdges]);
+
+  function scroll(direction: -1 | 1) {
+    viewport.current?.scrollBy({ left: direction * 240, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  }
+
+  return <div className="filter-scroll">
+    <div className="filter-pills" id={id} ref={viewport} onScroll={updateEdges} role="group" aria-label={label} aria-busy={busy}>
+      <div className="filter-pills-content" ref={content}>{children}</div>
+    </div>
+    {edges.left && <div className="filter-scroll-edge is-left">
+      <button ref={leftButton} type="button" className="filter-scroll-arrow" aria-label="Pomjeri filtere ulijevo"
+        aria-controls={id} onClick={() => scroll(-1)}><ChevronLeft size={17} aria-hidden="true" /></button>
+    </div>}
+    {edges.right && <div className="filter-scroll-edge is-right">
+      <button ref={rightButton} type="button" className="filter-scroll-arrow" aria-label="Pomjeri filtere udesno"
+        aria-controls={id} onClick={() => scroll(1)}><ChevronRight size={17} aria-hidden="true" /></button>
+    </div>}
   </div>;
 }
 

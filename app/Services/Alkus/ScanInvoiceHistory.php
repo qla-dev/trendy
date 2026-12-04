@@ -11,7 +11,7 @@ class ScanInvoiceHistory
 {
     public const LABELS = [
         'processing' => 'U obradi', 'failed' => 'Neuspjelo', 'completed' => 'Očitano',
-        'reviewed' => 'Provjereno', 'articles_entered' => 'Artikli uneseni', 'transferred' => 'U bazi', 'duplicate' => 'Već postoji',
+        'reviewed' => 'Provjereno', 'articles_entered' => 'Artikli uneseni', 'transferred' => 'Preneseno u bazu', 'duplicate' => 'Već postoji',
     ];
 
     public function __construct(private PantheonInvoices $pantheon)

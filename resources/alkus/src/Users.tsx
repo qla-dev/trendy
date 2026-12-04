@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Layers, UsersRound } from 'lucide-react';
 import { ApiError } from './api';
-import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records';
+import { ExportButton, FilterBar, HeaderSearch, RecordTable, ScreenHeader } from './records';
 import { fetchExport } from './tableExport';
 import { collectRows, InfiniteTail, useInfinitePages } from './InfiniteList';
 
@@ -30,12 +30,12 @@ export default function Users({ onSessionExpired }: { onSessionExpired: () => vo
         <ExportButton disabled={!directory?.rolloutReady} title="Korisnici" filename="alkus-korisnici"
           getData={(signal) => fetchExport(`users/export?${filters}`, signal)} />
       </ScreenHeader>
-      {(directory?.rolloutReady || (!directory && loading)) && <div className="filter-pills" role="group" aria-label="Filter uloga" aria-busy={!directory}>
+      {(directory?.rolloutReady || (!directory && loading)) && <FilterBar label="Filter uloga" busy={!directory}>
         <button type="button" disabled={!directory} className={`filter-pill${!role ? ' chosen' : ''}`} onClick={() => setRole('')}><Layers size={16} />Sve uloge</button>
         {!directory && <span className="filter-pill" aria-hidden="true"><span className="skeleton-cell" /></span>}
         {directory?.roles?.map((value) => <button key={value} type="button" className={`filter-pill${role === value ? ' chosen' : ''}`}
           onClick={() => setRole(value)}>{roleLabel(value)}</button>)}
-      </div>}
+      </FilterBar>}
           <RecordTable title="Korisnici kompanije Alkus" headings={['Ime', 'Korisničko ime', 'E-mail', 'Uloga']} loading={loading}
               empty={users.length ? undefined : result.error ? <p role="alert">{result.error instanceof ApiError && result.error.status === 403
                 ? 'Nemate pristup korisničkom imeniku.' : 'Imenik trenutno nije dostupan.'}</p> : directory && !directory.rolloutReady

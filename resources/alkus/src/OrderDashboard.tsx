@@ -154,6 +154,24 @@ function pantheonLineAmounts(line: InvoiceDocumentLine) {
   };
 }
 
+function pantheonAdditionalDiscount(lines: InvoiceDocumentLine[]) {
+  const pct = parseInvoiceAmount(lines[0]?.anRebate2);
+  if (!pct || !lines.every((line) => parseInvoiceAmount(line.anRebate2) === pct)) return null;
+
+  let subtotal = 0;
+  let discounted = 0;
+  for (const line of lines) {
+    const base = parseInvoiceAmount(line.anPVOCValue);
+    const net = parseInvoiceAmount(line.anPVOCVATBase);
+    if (base === null || net === null) return { pct, amount: null };
+    const firstRebate = parseInvoiceAmount(line.anRebate1) ?? 0;
+    subtotal += Math.round((base - Math.round(base * firstRebate) / 100) * 100) / 100;
+    discounted += net;
+  }
+  const hasThirdRebate = lines.some((line) => Boolean(parseInvoiceAmount(line.anRebate3)));
+  return { pct, amount: hasThirdRebate ? Math.round(subtotal * pct) / 100 : Math.round((subtotal - discounted) * 100) / 100 };
+}
+
 export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => void }) {
   const { key } = useParams();
   const { state } = useLocation();
@@ -165,6 +183,7 @@ export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => 
     String(lineValue(line, column) ?? '').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))) ?? [];
   const headings = detailColumns.map(([, label]): string => label).concat(['Provjera bez PDV-a', 'Provjera s PDV-om', 'Veza s narudžbom']);
   const currency = invoice?.acCurrency?.trim() ?? '';
+  const discount = document && pantheonAdditionalDiscount(document.lines);
   const verification = invoice && document && checkInvoice(document.lines.map(pantheonLineAmounts),
     parseInvoiceAmount(invoice.anCurrValue), parseInvoiceAmount(invoice.anVATIn), parseInvoiceAmount(invoice.anForPay));
   const orderLinks = (line: InvoiceDocumentLine) => (document?.links[line.anQId] ?? []).map((link) =>
@@ -173,6 +192,10 @@ export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => 
     ['Dobavljač', invoice && display(invoice.acIssuer)],
     ['Referenca', invoice && display(invoice.acDoc1)],
     ['Datum dokumenta', invoice && formatDate(invoice.adDate)],
+    ...(discount ? [
+      ['Dodatni rabat (%)', formatLineValue(discount.pct, 'percent', currency)],
+      ['Dodatni rabat', formatLineValue(discount.amount, 'money', currency)],
+    ] : []),
     ['Osnovica', invoice && formatLineValue(parseInvoiceAmount(invoice.anCurrValue), 'money', currency)],
     ['Ulazni PDV', invoice && formatLineValue(parseInvoiceAmount(invoice.anVATIn), 'money', currency)],
     ['Za plaćanje', invoice && formatLineValue(parseInvoiceAmount(invoice.anForPay), 'money', currency)],

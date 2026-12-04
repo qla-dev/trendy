@@ -443,7 +443,7 @@ class PantheonInvoices
 
         $columns = ['anQId', 'anNo', 'acIdent', 'acName', 'anQty', 'acUM', 'anPrice', 'anRebate', 'acVATCode', 'anVAT'];
         if ($lineLimit === null) {
-            array_push($columns, 'acNote', 'anQtyConverted', 'acUMConverted', 'acVATCodeTR', 'anVATIn', 'anPVOCValue',
+            array_push($columns, 'acNote', 'anQtyConverted', 'acUMConverted', 'acVATCodeTR', 'anVATIn', 'anRebate1', 'anRebate2', 'anRebate3', 'anPVOCValue',
                 'anPVOCDiscount', 'anPVOCVATBase', 'anPVOCIncVAT', 'anPVOCForPay');
         }
         $lines = $this->db()->table('dbo.tHE_MoveItem')->where('anMoveQId', $invoice->anQId)
