@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, Calculator, Check, ChevronDown, FileScan, FileText, LoaderCircle, Package, Rocket, Truck, UploadCloud, X } from 'lucide-react';
+import { Bot, Calculator, Check, ChevronDown, FileScan, FileText, LoaderCircle, Package, Percent, Rocket, Truck, UploadCloud, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError, postApi, postWithProgress, uploadApi } from './api';
 import type { ChatMessage } from './Chat';
@@ -10,7 +10,7 @@ import { InvoiceOriginalPanel } from './InvoiceOriginalPanel';
 import { InvoiceArticlePicker } from './InvoiceArticlePicker';
 import { ScanChatSidebar } from './ScanChatSidebar';
 import { DateField, DecimalField } from './LocalizedFields';
-import { displayDecimal, formatNumber } from './format';
+import { decimalPattern, displayDecimal, formatNumber } from './format';
 import { loadOptimizationProfiles, useOptimizationProfiles } from './optimizationProfiles';
 import { InvoiceProcessing, type ScanPhase } from './InvoiceProcessing';
 import { InvoiceScanPreview } from './InvoiceScanPreview';
@@ -41,10 +41,14 @@ export type Review = { id: string; scan: ScanSummary; original: Draft; draft: Dr
 
 const headerFields = {
   supplier: 'Dobavljač', reference: 'Broj fakture', date: 'Datum fakture', currency: 'Valuta',
-  additionalDiscountPct: 'Dodatni rabat (%)', additionalDiscountAmount: 'Dodatni rabat',
   net: 'Osnovica', vat: 'PDV', total: 'Za plaćanje',
 } as const;
-const numeric = new Set(['net', 'vat', 'total', 'additionalDiscountPct', 'additionalDiscountAmount', 'quantity', 'unitPrice', 'discountPct', 'vatPct', 'lineNet', 'lineGross']);
+const discountFields = {
+  additionalDiscountPct: 'Dodatni rabat (%)', additionalDiscountAmount: 'Dodatni rabat',
+} as const;
+type DraftDiscount = Pick<Draft, keyof typeof discountFields>;
+const contextFields = { ...headerFields, ...discountFields };
+const numeric = new Set(['net', 'vat', 'total', 'quantity', 'unitPrice', 'discountPct', 'vatPct', 'lineNet', 'lineGross']);
 const maxUploadSize = 10 * 1024 * 1024;
 const allowedMimeTypes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 const workflowSteps = [
@@ -83,11 +87,78 @@ function AmountHelpButton({ className, calculating, disabled, onClick }: {
   </button>;
 }
 
+function InvoiceDiscountBadge({ draft, locked, onApply }: {
+  draft: Draft; locked: boolean; onApply: (discount: DraftDiscount) => void;
+}) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  const [error, setError] = useState('');
+  const { additionalDiscountPct: pct, additionalDiscountAmount: amount, currency } = draft;
+  const values = [
+    pct != null ? formatNumber(pct, 0, 6) + '%' : null,
+    amount != null ? formatNumber(amount) + (currency ? ' ' + currency : '') : null,
+  ].filter(Boolean).join(' · ');
+  const id = 'invoice-discount-detail';
+
+  function apply(discount: DraftDiscount) {
+    if (locked) return;
+    if ((discount.additionalDiscountPct ?? null) !== (pct ?? null)
+      || (discount.additionalDiscountAmount ?? null) !== (amount ?? null)) onApply(discount);
+    setAnchor(undefined);
+    anchor?.focus({ preventScroll: true });
+  }
+
+  return <>
+    <button type="button" className="status invoice-discount-badge" aria-haspopup="dialog"
+      aria-expanded={Boolean(anchor)} aria-controls={anchor ? id : undefined}
+      onClick={(event) => {
+        setError('');
+        setAnchor(anchor ? undefined : event.currentTarget);
+      }}>
+      <Percent size={14} aria-hidden="true" />
+      {values ? `Rabat · ${values}` : 'Rabat'}
+      <ChevronDown size={13} aria-hidden="true" />
+    </button>
+    {anchor && <FilterPopover anchor={anchor} id={id} icon={Percent} title="Dodatni rabat"
+      onClose={() => setAnchor(undefined)}
+      onClear={locked ? undefined : () => apply({ additionalDiscountPct: null, additionalDiscountAmount: null })}>
+      <form className="filter-detail filter-detail-range invoice-discount-form" onSubmit={(event) => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        const read = (name: keyof DraftDiscount) => {
+          const value = String(fields.get(name) ?? '').replace(',', '.');
+          return value === '' ? null : Number(value);
+        };
+        const additionalDiscountPct = read('additionalDiscountPct');
+        const additionalDiscountAmount = read('additionalDiscountAmount');
+        if (additionalDiscountPct != null && (additionalDiscountPct < 0 || additionalDiscountPct > 100)) {
+          setError('Postotak rabata mora biti između 0 i 100%.');
+        } else if (additionalDiscountAmount != null && (additionalDiscountAmount < 0 || additionalDiscountAmount > 999999999999)) {
+          setError('Iznos rabata mora biti između 0 i 999.999.999.999.');
+        } else {
+          apply({ additionalDiscountPct, additionalDiscountAmount });
+        }
+      }} onInput={() => setError('')}>
+        <label>Postotak (%)
+          <input name="additionalDiscountPct" inputMode="decimal" pattern={decimalPattern}
+            defaultValue={displayDecimal(pct)} readOnly={locked} data-filter-focus="" />
+        </label>
+        <label>{currency ? `Iznos (${currency})` : 'Iznos'}
+          <input name="additionalDiscountAmount" inputMode="decimal" pattern={decimalPattern}
+            defaultValue={displayDecimal(amount)} readOnly={locked} />
+        </label>
+        {error && <p className="notice" role="alert">{error}</p>}
+        {!locked && <button className="button primary" type="submit">Primijeni</button>}
+      </form>
+    </FilterPopover>}
+  </>;
+}
+
 function draftContext(active: Review) {
   const changes = {
-    header: Object.keys(headerFields).flatMap((field) => {
-      const key = field as keyof typeof headerFields;
-      return active.original[key] === active.draft[key] ? [] : [{ field: headerFields[key], before: brief(active.original[key]), after: brief(active.draft[key]) }];
+    header: Object.keys(contextFields).flatMap((field) => {
+      const key = field as keyof typeof contextFields;
+      return (active.original[key] ?? null) === (active.draft[key] ?? null) ? []
+        : [{ field: contextFields[key], before: brief(active.original[key]), after: brief(active.draft[key]) }];
     }),
     lines: active.draft.lines.flatMap((line, index) => {
       const fields = Object.keys(lineFields).flatMap((field) => {
@@ -575,7 +646,16 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
           </div>
       </section>}
       {review && <section className="panel review-panel">
-            <div className="section-heading"><h2>AI nacrt</h2><span className={review.checked ? 'status success' : 'status'}>{review.checked ? 'Provjeren' : 'Za provjeru'}</span></div>
+            <div className="section-heading">
+              <h2>AI nacrt</h2>
+              <div className="invoice-draft-badges">
+                <InvoiceDiscountBadge key={review.id} draft={review.draft} locked={draftLocked} onApply={(discount) => {
+                  setTransferError(undefined);
+                  onChange({ ...review, checked: false, draft: { ...review.draft, ...discount } });
+                }} />
+                <span className={review.checked ? 'status success' : 'status'}>{review.checked ? 'Provjeren' : 'Za provjeru'}</span>
+              </div>
+            </div>
             <div className="draft-fields">
               {Object.entries(headerFields).map(([field, label]) => {
                 const key = field as keyof typeof headerFields;

@@ -264,6 +264,11 @@
 .extract-table td:nth-child(3) .invoice-line-value { min-width: 10rem; }
 .invoice-picker-field { position: relative; }
 .draft-fields .draft-supplier-field > label { margin: 0; }
+.invoice-draft-badges { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .4rem; }
+.invoice-discount-badge { display: inline-flex; align-items: center; gap: .3rem; cursor: pointer; }
+.invoice-discount-badge:is(:hover, [aria-expanded="true"]) { color: var(--ink); border-color: var(--accent); }
+.invoice-discount-form > .button { margin-inline-start: auto; }
+.invoice-discount-form > .notice { width: 100%; margin: 0; }
 .draft-fields .invoice-picker-field > input,
 .extract-table .invoice-picker-field > :is(input, .invoice-line-value) { padding-inline-end: 2.9rem; }
 .invoice-picker-trigger {
