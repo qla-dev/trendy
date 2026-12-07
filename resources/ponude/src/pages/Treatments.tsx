@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n"
 import { useEffect, useState } from "react"
 import { useAuth } from "../auth/AuthContext"
 import { hasPermission } from "../auth/permissions"
@@ -20,6 +21,8 @@ import {
 } from "../services/treatments"
 
 function Treatments() {
+  const { t } = useLanguage()
+
   const { profile } = useAuth()
   const canCreateTreatment = hasPermission(profile, "treatments", "create")
   const canUpdateTreatment = hasPermission(profile, "treatments", "update")
@@ -253,14 +256,14 @@ function Treatments() {
   function priceTypeLabel(type: PriceType) {
     if (type === "komad") return "€/kom"
     if (type === "kg") return "€/kg"
-    return "fiksno"
+    return t("Fiksno")
   }
 
   if (loading) {
     return (
       <div className="treatments-page">
-        <h1>Obrade i zaštite</h1>
-        <p>Učitavanje...</p>
+        <h1>{t("Obrade i zaštite")}</h1>
+        <p>{t("Učitavanje...")}</p>
       </div>
     )
   }
@@ -270,11 +273,9 @@ function Treatments() {
 
       <div className="treatments-header">
         <div>
-          <h1>Obrade i zaštite</h1>
+          <h1>{t("Obrade i zaštite")}</h1>
           <p>
-            Upravljanje površinskim zaštitama i termičkim
-            obradama.
-          </p>
+            {t("Upravljanje površinskim zaštitama i termičkim obradama.")}</p>
         </div>
       </div>
 
@@ -285,14 +286,14 @@ function Treatments() {
       <section className="treatment-section">
 
         <div className="treatment-section-header">
-          <h2>Površinske zaštite</h2>
+          <h2>{t("Površinske zaštite")}</h2>
         </div>
 
         {canCreateTreatment && <div className="add-treatment-form">
 
           <input
             type="text"
-            placeholder="Naziv zaštite"
+            placeholder={t("Naziv zaštite")}
             value={newSurfaceName}
             onChange={(e) =>
               setNewSurfaceName(e.target.value)
@@ -302,7 +303,7 @@ function Treatments() {
           <LocalizedNumberInput
             min="0"
             step="0.01"
-            placeholder="Cijena"
+            placeholder={t("Cijena")}
             value={newSurfacePrice}
             onValueChange={(value) => setNewSurfacePrice(formatLocalizedNumber(value))}
           />
@@ -317,15 +318,14 @@ function Treatments() {
           >
             <option value="komad">€/kom</option>
             <option value="kg">€/kg</option>
-            <option value="fiksno">Fiksna cijena</option>
+            <option value="fiksno">{t("Fiksna cijena")}</option>
           </select>
 
           <button
             className="primary-button"
             onClick={handleAddSurfaceProtection}
           >
-            + Dodaj
-          </button>
+            {t("+ Dodaj")}</button>
 
         </div>}
 
@@ -335,11 +335,11 @@ function Treatments() {
 
             <thead>
               <tr>
-                <th>Naziv</th>
-                <th>Cijena</th>
-                <th>Obračun</th>
-                <th>Status</th>
-                <th>Akcije</th>
+                <th>{t("Naziv")}</th>
+                <th>{t("Cijena")}</th>
+                <th>{t("Obračun")}</th>
+                <th>{t("Status")}</th>
+                <th>{t("Akcije")}</th>
               </tr>
             </thead>
 
@@ -361,8 +361,8 @@ function Treatments() {
 
                   <td>
                     {item.aktivno !== false
-                      ? "Aktivno"
-                      : "Neaktivno"}
+                      ? t("Aktivno")
+                      : t("Neaktivno")}
                   </td>
 
                   <td>
@@ -371,15 +371,13 @@ function Treatments() {
                       className="small-button"
                       onClick={() => handleEditSurface(item)}
                     >
-                      Uredi
-                    </button>}
+                      {t("Uredi")}</button>}
 
                     {canDeleteTreatment && <button
                       className="small-danger-button"
                       onClick={() => handleDeleteSurface(item)}
                     >
-                      Obriši
-                    </button>}
+                      {t("Obriši")}</button>}
 
                   </td>
 
@@ -393,8 +391,7 @@ function Treatments() {
                     colSpan={5}
                     className="empty-row"
                   >
-                    Nema unesenih površinskih zaštita.
-                  </td>
+                    {t("Nema unesenih površinskih zaštita.")}</td>
                 </tr>
               )}
 
@@ -413,14 +410,14 @@ function Treatments() {
       <section className="treatment-section">
 
         <div className="treatment-section-header">
-          <h2>Termičke obrade</h2>
+          <h2>{t("Termičke obrade")}</h2>
         </div>
 
         {canCreateTreatment && <div className="add-treatment-form">
 
           <input
             type="text"
-            placeholder="Naziv termičke obrade"
+            placeholder={t("Naziv termičke obrade")}
             value={newHeatName}
             onChange={(e) =>
               setNewHeatName(e.target.value)
@@ -430,7 +427,7 @@ function Treatments() {
           <LocalizedNumberInput
             min="0"
             step="0.01"
-            placeholder="Cijena"
+            placeholder={t("Cijena")}
             value={newHeatPrice}
             onValueChange={(value) => setNewHeatPrice(formatLocalizedNumber(value))}
           />
@@ -445,15 +442,14 @@ function Treatments() {
           >
             <option value="komad">€/kom</option>
             <option value="kg">€/kg</option>
-            <option value="fiksno">Fiksna cijena</option>
+            <option value="fiksno">{t("Fiksna cijena")}</option>
           </select>
 
           <button
             className="primary-button"
             onClick={handleAddHeatTreatment}
           >
-            + Dodaj
-          </button>
+            {t("+ Dodaj")}</button>
 
         </div>}
 
@@ -463,11 +459,11 @@ function Treatments() {
 
             <thead>
               <tr>
-                <th>Naziv</th>
-                <th>Cijena</th>
-                <th>Obračun</th>
-                <th>Status</th>
-                <th>Akcije</th>
+                <th>{t("Naziv")}</th>
+                <th>{t("Cijena")}</th>
+                <th>{t("Obračun")}</th>
+                <th>{t("Status")}</th>
+                <th>{t("Akcije")}</th>
               </tr>
             </thead>
 
@@ -489,8 +485,8 @@ function Treatments() {
 
                   <td>
                     {item.aktivno !== false
-                      ? "Aktivno"
-                      : "Neaktivno"}
+                      ? t("Aktivno")
+                      : t("Neaktivno")}
                   </td>
 
                   <td>
@@ -499,15 +495,13 @@ function Treatments() {
                       className="small-button"
                       onClick={() => handleEditHeat(item)}
                     >
-                      Uredi
-                    </button>}
+                      {t("Uredi")}</button>}
 
                     {canDeleteTreatment && <button
                       className="small-danger-button"
                       onClick={() => handleDeleteHeat(item)}
                     >
-                      Obriši
-                    </button>}
+                      {t("Obriši")}</button>}
 
                   </td>
 
@@ -521,8 +515,7 @@ function Treatments() {
                     colSpan={5}
                     className="empty-row"
                   >
-                    Nema unesenih termičkih obrada.
-                  </td>
+                    {t("Nema unesenih termičkih obrada.")}</td>
                 </tr>
               )}
 

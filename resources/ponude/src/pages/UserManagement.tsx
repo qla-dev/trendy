@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n"
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import {
   ACTION_LABELS,
@@ -42,6 +43,8 @@ function getEnabledPermissionCount(permissions: UserPermissions): number {
 }
 
 function UserManagement() {
+  const { t } = useLanguage()
+
   const [users, setUsers] = useState<ManagedUser[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -60,7 +63,7 @@ function UserManagement() {
       setUsers(await getManagedUsers())
     } catch (loadError) {
       console.error("Greška pri učitavanju korisnika:", loadError)
-      setError("Korisnike nije moguće učitati. Provjeri administratorski pristup i Firestore pravila.")
+      setError("Korisnike nije moguće učitati. Provjeri administratorski pristup i prava pristupa.")
     } finally {
       setLoading(false)
     }
@@ -194,7 +197,7 @@ function UserManagement() {
       if (code === "auth/email-already-in-use" || code.includes("already-exists") || detail.includes("Korisnik s ovom e-mail adresom već postoji")) {
         setError("Korisnik s ovom e-mail adresom već postoji.")
       } else if (code === "permission-denied") {
-        setError("Kreiranje profila je odbijeno. Provjeri da li su objavljena nova Firestore pravila i da li koristiš administratorski račun.")
+        setError("Kreiranje profila je odbijeno. Provjeri da li koristiš administratorski račun.")
       } else if (detail.startsWith("Unesite ") || detail.startsWith("Početna lozinka") || detail.startsWith("Pregled ponuda")) {
         setError(detail)
       } else {
@@ -218,7 +221,7 @@ function UserManagement() {
       setError("")
     } catch (resetError) {
       console.error("Greška pri slanju e-maila za promjenu lozinke:", resetError)
-      setError("E-mail za promjenu lozinke nije moguće poslati. Provjeri Firebase Authentication postavke.")
+      setError("Lozinku nije moguće promijeniti. Provjeri prava pristupa.")
     } finally {
       setSendingResetUid(null)
     }
@@ -228,13 +231,12 @@ function UserManagement() {
     <div className="user-management-page">
       <div className="user-management-header">
         <div>
-          <p className="user-management-eyebrow">ADMINISTRACIJA SISTEMA</p>
-          <h1>Korisnici i privilegije</h1>
-          <p>Dodavanje korisničkih računa, dodjela pristupa i deaktiviranje naloga.</p>
+          <p className="user-management-eyebrow">{t("ADMINISTRACIJA SISTEMA")}</p>
+          <h1>{t("Korisnici i privilegije")}</h1>
+          <p>{t("Dodavanje korisničkih računa, dodjela pristupa i deaktiviranje naloga.")}</p>
         </div>
         <button type="button" className="user-management-primary" onClick={openCreateForm}>
-          ＋ Novi korisnik
-        </button>
+          {t("＋ Novi korisnik")}</button>
       </div>
 
       {message && <div className="user-management-alert is-success" role="status">{message}</div>}
@@ -243,33 +245,33 @@ function UserManagement() {
       <section className="user-management-card">
         <div className="user-management-toolbar">
           <div>
-            <h2>Korisnički računi</h2>
-            <p>{users.length} korisnika ukupno · Administratorski računi imaju sva prava.</p>
+            <h2>{t("Korisnički računi")}</h2>
+            <p>{users.length} {t("korisnika ukupno · Administratorski računi imaju sva prava.")}</p>
           </div>
           <input
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Pretraži ime ili e-mail..."
-            aria-label="Pretraži korisnike"
+            placeholder={t("Pretraži ime ili e-mail...")}
+            aria-label={t("Pretraži korisnike")}
           />
         </div>
 
         {loading ? (
-          <div className="user-management-empty">Učitavanje korisnika...</div>
+          <div className="user-management-empty">{t("Učitavanje korisnika...")}</div>
         ) : filteredUsers.length === 0 ? (
-          <div className="user-management-empty">Nema korisnika koji odgovaraju pretrazi.</div>
+          <div className="user-management-empty">{t("Nema korisnika koji odgovaraju pretrazi.")}</div>
         ) : (
           <div className="user-management-table-wrap">
             <table className="user-management-table">
               <thead>
                 <tr>
-                  <th>Korisnik</th>
-                  <th>E-mail</th>
-                  <th>Uloga</th>
-                  <th>Status</th>
-                  <th>Dodijeljena prava</th>
-                  <th>Akcije</th>
+                  <th>{t("Korisnik")}</th>
+                  <th>{t("E-mail")}</th>
+                  <th>{t("Uloga")}</th>
+                  <th>{t("Status")}</th>
+                  <th>{t("Dodijeljena prava")}</th>
+                  <th>{t("Akcije")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -277,29 +279,29 @@ function UserManagement() {
                   <tr key={user.uid}>
                     <td><strong>{user.imePrezime || "Bez imena"}</strong></td>
                     <td>{user.email}</td>
-                    <td>{user.role === "admin" ? "Administrator" : "Kalkulant"}</td>
+                    <td>{user.role === "admin" ? t("Administrator") : t("Kalkulant")}</td>
                     <td>
                       <span className={`user-status ${user.aktivan ? "is-active" : "is-inactive"}`}>
-                        {user.aktivan ? "Aktivan" : "Neaktivan"}
+                        {user.aktivan ? t("Aktivan") : t("Neaktivan")}
                       </span>
                     </td>
-                    <td>{user.role === "admin" ? "Sva prava" : `${getEnabledPermissionCount(user.permissions)} privilegija`}</td>
+                    <td>{user.role === "admin" ? t("Sva prava") : `${getEnabledPermissionCount(user.permissions)} ${t("privilegija")}`}</td>
                     <td>
                       <div className="user-table-actions">
                         {user.role !== "admin" && (
                           <>
-                            <button type="button" className="user-action-button" onClick={() => openEditForm(user)}>Uredi</button>
+                            <button type="button" className="user-action-button" onClick={() => openEditForm(user)}>{t("Uredi")}</button>
                             <button
                               type="button"
                               className="user-action-button"
                               onClick={() => void handlePasswordReset(user)}
                               disabled={sendingResetUid === user.uid}
                             >
-                              {sendingResetUid === user.uid ? "Slanje..." : "Reset lozinke"}
+                              {sendingResetUid === user.uid ? "Slanje..." : t("Reset lozinke")}
                             </button>
                           </>
                         )}
-                        {user.role === "admin" && <span className="user-admin-lock">Zaštićen račun</span>}
+                        {user.role === "admin" && <span className="user-admin-lock">{t("Zaštićen račun")}</span>}
                       </div>
                     </td>
                   </tr>
@@ -311,8 +313,7 @@ function UserManagement() {
       </section>
 
       <div className="user-management-note">
-        <strong>Napomena o finansijskim podacima:</strong> korisnik s pravom pregleda ponuda može vidjeti prodajne cijene, interne troškove i maržu pojedinačne ponude. Pristup stranici Analiza dodjeljuje se zasebno.
-      </div>
+        <strong>{t("Napomena o finansijskim podacima:")}</strong> {t("korisnik s pravom pregleda ponuda može vidjeti prodajne cijene, interne troškove i maržu pojedinačne ponude. Pristup stranici Analiza dodjeljuje se zasebno.")}</div>
 
       {modalOpen && (
         <div className="user-modal-backdrop" role="presentation" onMouseDown={(event) => {
@@ -321,18 +322,17 @@ function UserManagement() {
           <section className="user-modal" role="dialog" aria-modal="true" aria-labelledby="user-modal-title">
             <div className="user-modal-header">
               <div>
-                <p className="user-management-eyebrow">KORISNIČKI RAČUN</p>
-                <h2 id="user-modal-title">{editingUid ? "Uredi korisnika" : "Novi korisnik"}</h2>
-                <p>{editingUid ? "Promijeni podatke, status i privilegije." : "Kreiraj kalkulanta i odredi mu početne privilegije."}</p>
+                <p className="user-management-eyebrow">{t("KORISNIČKI RAČUN")}</p>
+                <h2 id="user-modal-title">{editingUid ? t("Uredi korisnika") : t("Novi korisnik")}</h2>
+                <p>{editingUid ? t("Promijeni podatke, status i privilegije.") : t("Kreiraj kalkulanta i odredi mu početne privilegije.")}</p>
               </div>
-              <button type="button" className="user-modal-close" onClick={closeForm} aria-label="Zatvori">×</button>
+              <button type="button" className="user-modal-close" onClick={closeForm} aria-label={t("Zatvori")}>×</button>
             </div>
 
             <form onSubmit={handleSave}>
               <div className="user-form-grid">
                 <label>
-                  Ime i prezime
-                  <input
+                  {t("Ime i prezime")}<input
                     type="text"
                     maxLength={100}
                     value={form.imePrezime}
@@ -341,8 +341,7 @@ function UserManagement() {
                   />
                 </label>
                 <label>
-                  E-mail adresa
-                  <input
+                  {t("E-mail adresa")}<input
                     type="email"
                     value={form.email}
                     onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
@@ -352,8 +351,7 @@ function UserManagement() {
                 </label>
                 {!editingUid && (
                   <label>
-                    Početna lozinka
-                    <input
+                    {t("Početna lozinka")}<input
                       type="password"
                       minLength={8}
                       maxLength={128}
@@ -362,7 +360,7 @@ function UserManagement() {
                       onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
                       required
                     />
-                    <small>Najmanje 8 znakova. Korisnik kasnije može zatražiti novu lozinku putem e-maila.</small>
+                    <small>{t("Najmanje 8 znakova. Korisnik kasnije može zatražiti novu lozinku putem e-maila.")}</small>
                   </label>
                 )}
                 {editingUid && (
@@ -372,25 +370,24 @@ function UserManagement() {
                       checked={form.aktivan}
                       onChange={(event) => setForm((current) => ({ ...current, aktivan: event.target.checked }))}
                     />
-                    Korisnički račun je aktivan
-                  </label>
+                    {t("Korisnički račun je aktivan")}</label>
                 )}
               </div>
 
               <div className="user-permissions-heading">
                 <div>
-                  <h3>Privilegije</h3>
-                  <p>Označi šta korisnik smije pregledati, kreirati, mijenjati ili brisati.</p>
+                  <h3>{t("Privilegije")}</h3>
+                  <p>{t("Označi šta korisnik smije pregledati, kreirati, mijenjati ili brisati.")}</p>
                 </div>
-                <span>Kalkulant</span>
+                <span>{t("Kalkulant")}</span>
               </div>
 
               <div className="user-permission-list">
                 {PERMISSION_GROUPS.map((group) => (
                   <div className="user-permission-row" key={group.key}>
                     <div className="user-permission-module">
-                      <strong>{group.label}</strong>
-                      {group.key === "quotes" && <small>Pregled uključuje troškove i maržu ponude.</small>}
+                      <strong>{t(group.label)}</strong>
+                      {group.key === "quotes" && <small>{t("Pregled uključuje troškove i maržu ponude.")}</small>}
                     </div>
                     <div className="user-permission-actions">
                       {group.actions.map((action) => {
@@ -403,7 +400,7 @@ function UserManagement() {
                               disabled={fixed}
                               onChange={(event) => setPermission(group.key, action, event.target.checked)}
                             />
-                            {ACTION_LABELS[action]}
+                            {t(ACTION_LABELS[action])}
                           </label>
                         )
                       })}
@@ -415,9 +412,9 @@ function UserManagement() {
               {error && <div className="user-management-alert is-error" role="alert">{error}</div>}
 
               <div className="user-modal-footer">
-                <button type="button" className="user-management-secondary" onClick={closeForm} disabled={saving}>Odustani</button>
+                <button type="button" className="user-management-secondary" onClick={closeForm} disabled={saving}>{t("Odustani")}</button>
                 <button type="submit" className="user-management-primary" disabled={saving}>
-                  {saving ? "Spremanje..." : editingUid ? "Sačuvaj izmjene" : "Kreiraj korisnika"}
+                  {saving ? t("Spremanje...") : editingUid ? t("Sačuvaj izmjene") : t("Kreiraj korisnika")}
                 </button>
               </div>
             </form>

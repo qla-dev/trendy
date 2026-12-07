@@ -1,3 +1,4 @@
+import { useLanguage, translateText } from "../i18n"
 import { useCallback, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useAuth } from "../auth/AuthContext"
@@ -84,7 +85,7 @@ function shapeLabel(shape: string) {
     "square-tube": "Kvadratna cijev", "rectangular-tube": "Pravougaona cijev",
     "round-tube": "Okrugla cijev", "custom-profile": "Poseban profil",
   }
-  return labels[shape] || shape || "—"
+  return translateText(labels[shape] || shape || "—")
 }
 
 function fromDatabase(position: DatabasePosition): PositionForm {
@@ -133,6 +134,8 @@ function fromQuotePosition(position: QuotePosition): PositionForm {
 }
 
 function Positions() {
+  const { t } = useLanguage()
+
   const navigate = useNavigate()
   const { profile } = useAuth()
   const canUpdate = hasPermission(profile, "positions", "update")
@@ -204,7 +207,7 @@ function Positions() {
       }
     } catch (error) {
       console.error("Greška pri pretrazi pozicije:", error)
-      setMessage("Došlo je do greške pri učitavanju podataka. Provjerite vezu i Firestore pristup.")
+      setMessage("Došlo je do greške pri učitavanju podataka. Provjerite vezu i prava pristupa.")
       setMessageType("error")
     } finally {
       setLoading(false)
@@ -262,7 +265,7 @@ function Positions() {
       setMessageType("success")
     } catch (error) {
       console.error("Greška pri spremanju pozicije:", error)
-      setMessage("Poziciju nije moguće sačuvati. Provjerite Firestore dozvole.")
+      setMessage("Poziciju nije moguće sačuvati. Provjerite prava pristupa.")
       setMessageType("error")
     } finally {
       setSaving(false)
@@ -306,17 +309,17 @@ function Positions() {
     <main className="position-page">
       <header className="position-page-header">
         <div>
-          <span className="position-eyebrow">BAZA PODATAKA / CNC</span>
-          <h1>Pretraži poziciju</h1>
-          <p>Pronađite tehničke podatke i historiju kalkulacija prema šifri artikla.</p>
+          <span className="position-eyebrow">{t("BAZA PODATAKA / CNC")}</span>
+          <h1>{t("Pretraži poziciju")}</h1>
+          <p>{t("Pronađite tehničke podatke i historiju kalkulacija prema šifri artikla.")}</p>
         </div>
-        <div className="position-header-badge"><span className="position-badge-icon">⌕</span><span>Pretraga<br /><strong>pozicija</strong></span></div>
+        <div className="position-header-badge"><span className="position-badge-icon">⌕</span><span>{t("Pretraga")}<br /><strong>{t("pozicija")}</strong></span></div>
       </header>
 
       <section className="position-search-panel">
         <div className="position-search-copy">
-          <h2>Koju poziciju tražite?</h2>
-          <p>Pretraga obuhvata spremljene pozicije i sve ranije ponude.</p>
+          <h2>{t("Koju poziciju tražite?")}</h2>
+          <p>{t("Pretraga obuhvata spremljene pozicije i sve ranije ponude.")}</p>
         </div>
         <form className="position-search-form" onSubmit={(event) => { event.preventDefault(); void searchPosition() }}>
           <div className="position-search-input-wrap">
@@ -324,13 +327,13 @@ function Positions() {
             <input
               value={searchCode}
               onChange={(event) => setSearchCode(event.target.value)}
-              placeholder="Unesite šifru pozicije, npr. 65009439"
-              aria-label="Šifra pozicije"
+              placeholder={t("Unesite šifru pozicije, npr. 65009439")}
+              aria-label={t("Šifra pozicije")}
             />
-            {searchCode && <button type="button" className="position-clear" onClick={() => { setSearchCode(""); setPosition(null); setHistory([]); setMessage("") }} aria-label="Obriši pretragu">×</button>}
+            {searchCode && <button type="button" className="position-clear" onClick={() => { setSearchCode(""); setPosition(null); setHistory([]); setMessage("") }} aria-label={t("Obriši pretragu")}>×</button>}
           </div>
           <button className="position-search-button" type="submit" disabled={loading}>
-            {loading ? <><span className="position-spinner" /> Pretražujem...</> : "Pretraži poziciju"}
+            {loading ? <><span className="position-spinner" /> {t("Pretražujem...")}</> : t("Pretraži poziciju")}
           </button>
         </form>
         {message && <div className={`position-alert ${messageType}`} role="status">{message}</div>}
@@ -341,64 +344,64 @@ function Positions() {
           <section className="position-summary-card">
             <div className="position-card-heading">
               <div>
-                <span className="position-eyebrow">PRONAĐENA POZICIJA</span>
+                <span className="position-eyebrow">{t("PRONAĐENA POZICIJA")}</span>
                 <h2>{position.name || "Bez naziva"}</h2>
-                <div className="position-code-line">Šifra: <strong>{position.code}</strong><span className={`position-source-tag ${source}`}>{source === "database" ? "Baza pozicija" : "Preuzeto iz ponude"}</span></div>
+                <div className="position-code-line">{t("Šifra:")}{" "}<strong>{position.code}</strong><span className={`position-source-tag ${source}`}>{source === "database" ? "Baza pozicija" : "Preuzeto iz ponude"}</span></div>
               </div>
               {canUpdate && <button className="position-primary-button" onClick={() => void saveChanges()} disabled={saving}>{saving ? "Spremam..." : "Sačuvaj izmjene"}</button>}
             </div>
             <div className="position-stat-grid">
-              <div><span>Tip komada</span><strong>{shapeLabel(position.shape)}</strong></div>
-              <div><span>Materijal</span><strong>{position.material || "—"}</strong></div>
-              <div><span>Mašina</span><strong>{position.machine || "—"}</strong></div>
-              <div><span>Dimenzije</span><strong>{position.shape === "cylinder" || position.shape === "round-tube" ? `Ø ${position.diameter || "—"} × ${position.length || "—"} mm` : `${position.length || "—"} × ${position.width || "—"} × ${position.height || "—"} mm`}</strong></div>
+              <div><span>{t("Tip komada")}</span><strong>{shapeLabel(position.shape)}</strong></div>
+              <div><span>{t("Materijal")}</span><strong>{position.material || "—"}</strong></div>
+              <div><span>{t("Mašina")}</span><strong>{position.machine || "—"}</strong></div>
+              <div><span>{t("Dimenzije")}</span><strong>{position.shape === "cylinder" || position.shape === "round-tube" ? `Ø ${position.diameter || "—"} × ${position.length || "—"} mm` : `${position.length || "—"} × ${position.width || "—"} × ${position.height || "—"} mm`}</strong></div>
             </div>
           </section>
 
           <section className="position-detail-grid">
             <div className="position-detail-card">
-              <div className="position-section-title"><span className="position-section-icon">▦</span><div><h3>Tehnički podaci</h3><p>Geometrija i dimenzije komada</p></div></div>
+              <div className="position-section-title"><span className="position-section-icon">▦</span><div><h3>{t("Tehnički podaci")}</h3><p>{t("Geometrija i dimenzije komada")}</p></div></div>
               <div className="position-fields">
-                <label>Šifra pozicije<input value={position.code} onChange={(e) => updateField("code", e.target.value)} /></label>
-                <label>Naziv pozicije<input value={position.name} onChange={(e) => updateField("name", e.target.value)} /></label>
-                <label>Oblik komada<select value={position.shape} onChange={(e) => updateField("shape", e.target.value)}><option value="rectangular">Pravougaoni</option><option value="cylinder">Valjak</option><option value="hexagon">Šestkant</option><option value="octagon">Osmokant</option><option value="l-profile">L-profil</option><option value="i-profile">I-profil</option><option value="h-profile">H-profil</option><option value="u-profile">U-profil</option><option value="t-profile">T-profil</option><option value="square-tube">Kvadratna cijev</option><option value="rectangular-tube">Pravougaona cijev</option><option value="round-tube">Okrugla cijev</option><option value="custom-profile">Poseban profil</option></select></label>
-                {position.shape === "cylinder" || position.shape === "round-tube" ? <><label>Prečnik [mm]<input type="number" min="0" value={position.diameter || ""} onChange={(e) => updateField("diameter", asNumber(e.target.value))} /></label><label>Dužina [mm]<input type="number" min="0" value={position.length || ""} onChange={(e) => updateField("length", asNumber(e.target.value))} /></label></> : <><label>Dužina [mm]<input type="number" min="0" value={position.length || ""} onChange={(e) => updateField("length", asNumber(e.target.value))} /></label><label>Širina [mm]<input type="number" min="0" value={position.width || ""} onChange={(e) => updateField("width", asNumber(e.target.value))} /></label><label>Visina [mm]<input type="number" min="0" value={position.height || ""} onChange={(e) => updateField("height", asNumber(e.target.value))} /></label></>}
-                <label>Debljina [mm]<input type="number" min="0" value={position.thickness || ""} onChange={(e) => updateField("thickness", asNumber(e.target.value))} /></label>
-                <label>Ulazna težina [kg]<input type="number" min="0" step="0.001" value={position.rawWeightKg || ""} onChange={(e) => updateField("rawWeightKg", asNumber(e.target.value))} /></label>
-                <label>Izlazna težina [kg]<input type="number" min="0" step="0.001" value={position.outputWeightKg || ""} onChange={(e) => updateField("outputWeightKg", asNumber(e.target.value))} /></label>
+                <label>{t("Šifra pozicije")}<input value={position.code} onChange={(e) => updateField("code", e.target.value)} /></label>
+                <label>{t("Naziv pozicije")}<input value={position.name} onChange={(e) => updateField("name", e.target.value)} /></label>
+                <label>{t("Oblik komada")}<select value={position.shape} onChange={(e) => updateField("shape", e.target.value)}><option value="rectangular">{t("Pravougaoni")}</option><option value="cylinder">{t("Valjak")}</option><option value="hexagon">{t("Šestkant")}</option><option value="octagon">{t("Osmokant")}</option><option value="l-profile">{t("L-profil")}</option><option value="i-profile">{t("I-profil")}</option><option value="h-profile">{t("H-profil")}</option><option value="u-profile">{t("U-profil")}</option><option value="t-profile">{t("T-profil")}</option><option value="square-tube">{t("Kvadratna cijev")}</option><option value="rectangular-tube">{t("Pravougaona cijev")}</option><option value="round-tube">{t("Okrugla cijev")}</option><option value="custom-profile">{t("Poseban profil")}</option></select></label>
+                {position.shape === "cylinder" || position.shape === "round-tube" ? <><label>{t("Prečnik [mm]")}<input type="number" min="0" value={position.diameter || ""} onChange={(e) => updateField("diameter", asNumber(e.target.value))} /></label><label>{t("Dužina [mm]")}<input type="number" min="0" value={position.length || ""} onChange={(e) => updateField("length", asNumber(e.target.value))} /></label></> : <><label>{t("Dužina [mm]")}<input type="number" min="0" value={position.length || ""} onChange={(e) => updateField("length", asNumber(e.target.value))} /></label><label>{t("Širina [mm]")}<input type="number" min="0" value={position.width || ""} onChange={(e) => updateField("width", asNumber(e.target.value))} /></label><label>{t("Visina [mm]")}<input type="number" min="0" value={position.height || ""} onChange={(e) => updateField("height", asNumber(e.target.value))} /></label></>}
+                <label>{t("Debljina [mm]")}<input type="number" min="0" value={position.thickness || ""} onChange={(e) => updateField("thickness", asNumber(e.target.value))} /></label>
+                <label>{t("Ulazna težina [kg]")}<input type="number" min="0" step="0.001" value={position.rawWeightKg || ""} onChange={(e) => updateField("rawWeightKg", asNumber(e.target.value))} /></label>
+                <label>{t("Izlazna težina [kg]")}<input type="number" min="0" step="0.001" value={position.outputWeightKg || ""} onChange={(e) => updateField("outputWeightKg", asNumber(e.target.value))} /></label>
               </div>
             </div>
 
             <div className="position-detail-card">
-              <div className="position-section-title"><span className="position-section-icon">⚙</span><div><h3>Proizvodnja</h3><p>Materijal, mašina i vremena obrade</p></div></div>
+              <div className="position-section-title"><span className="position-section-icon">⚙</span><div><h3>{t("Proizvodnja")}</h3><p>{t("Materijal, mašina i vremena obrade")}</p></div></div>
               <div className="position-fields">
-                <label>Materijal<input value={position.material} onChange={(e) => updateField("material", e.target.value)} /></label>
-                <label>Mašina<input value={position.machine} onChange={(e) => updateField("machine", e.target.value)} /></label>
-                <label>Programiranje [min]<input type="number" min="0" step="0.1" value={position.programmingMinutes || ""} onChange={(e) => updateField("programmingMinutes", asNumber(e.target.value))} /></label>
-                <label>Priprema [min]<input type="number" min="0" step="0.1" value={position.setupMinutes || ""} onChange={(e) => updateField("setupMinutes", asNumber(e.target.value))} /></label>
-                <label>Izrada [min]<input type="number" min="0" step="0.1" value={position.machiningMinutes || ""} onChange={(e) => updateField("machiningMinutes", asNumber(e.target.value))} /></label>
+                <label>{t("Materijal")}<input value={position.material} onChange={(e) => updateField("material", e.target.value)} /></label>
+                <label>{t("Mašina")}<input value={position.machine} onChange={(e) => updateField("machine", e.target.value)} /></label>
+                <label>{t("Programiranje [min]")}<input type="number" min="0" step="0.1" value={position.programmingMinutes || ""} onChange={(e) => updateField("programmingMinutes", asNumber(e.target.value))} /></label>
+                <label>{t("Priprema [min]")}<input type="number" min="0" step="0.1" value={position.setupMinutes || ""} onChange={(e) => updateField("setupMinutes", asNumber(e.target.value))} /></label>
+                <label>{t("Izrada [min]")}<input type="number" min="0" step="0.1" value={position.machiningMinutes || ""} onChange={(e) => updateField("machiningMinutes", asNumber(e.target.value))} /></label>
               </div>
-              <div className="position-time-total"><span>Ukupno vrijeme po stavkama</span><strong>{(position.programmingMinutes + position.setupMinutes + position.machiningMinutes).toLocaleString("bs-BA")} min</strong></div>
+              <div className="position-time-total"><span>{t("Ukupno vrijeme po stavkama")}</span><strong>{(position.programmingMinutes + position.setupMinutes + position.machiningMinutes).toLocaleString("bs-BA")} min</strong></div>
             </div>
 
             <div className="position-detail-card position-treatment-card">
-              <div className="position-section-title"><span className="position-section-icon">◇</span><div><h3>Dodatne obrade</h3><p>Zaštita i dodatni proizvodni zahvati</p></div></div>
+              <div className="position-section-title"><span className="position-section-icon">◇</span><div><h3>{t("Dodatne obrade")}</h3><p>{t("Zaštita i dodatni proizvodni zahvati")}</p></div></div>
               <div className="position-fields">
-                <label>Površinska zaštita<input value={position.surfaceProtectionName} onChange={(e) => updateField("surfaceProtectionName", e.target.value)} /></label>
-                <label>Termička obrada<input value={position.heatTreatmentName} onChange={(e) => updateField("heatTreatmentName", e.target.value)} /></label>
-                <label>Ostali zahvati<input value={position.otherOperationName} onChange={(e) => updateField("otherOperationName", e.target.value)} /></label>
-                <label className="position-note-field">Napomena<textarea rows={3} value={position.note} onChange={(e) => updateField("note", e.target.value)} /></label>
+                <label>{t("Površinska zaštita")}<input value={position.surfaceProtectionName} onChange={(e) => updateField("surfaceProtectionName", e.target.value)} /></label>
+                <label>{t("Termička obrada")}<input value={position.heatTreatmentName} onChange={(e) => updateField("heatTreatmentName", e.target.value)} /></label>
+                <label>{t("Ostali zahvati")}<input value={position.otherOperationName} onChange={(e) => updateField("otherOperationName", e.target.value)} /></label>
+                <label className="position-note-field">{t("Napomena")}<textarea rows={3} value={position.note} onChange={(e) => updateField("note", e.target.value)} /></label>
               </div>
             </div>
           </section>
 
           <section className="position-history-card">
             <div className="position-history-heading">
-              <div><span className="position-eyebrow">PREGLED KALKULACIJA</span><h3>Historija ponuda</h3><p>Pozicija je pronađena u {history.length} {history.length === 1 ? "ponudi" : "ponuda"}.</p></div>
+              <div><span className="position-eyebrow">{t("PREGLED KALKULACIJA")}</span><h3>{t("Historija ponuda")}</h3><p>{t("Pozicija je pronađena u")}{" "}{history.length} {history.length === 1 ? "ponudi" : t("ponuda")}.</p></div>
               <span className="position-history-count">{history.length}</span>
             </div>
             {history.length ? (
-              <div className="position-table-wrap"><table className="position-history-table"><thead><tr><th>Datum</th><th>Broj ponude</th><th>Kupac</th><th>Količina</th><th>Cijena / kom.</th><th>Ukupno</th><th>Status</th><th></th></tr></thead><tbody>
+              <div className="position-table-wrap"><table className="position-history-table"><thead><tr><th>{t("Datum")}</th><th>{t("Broj ponude")}</th><th>{t("Kupac")}</th><th>{t("Količina")}</th><th>{t("Cijena / kom.")}</th><th>{t("Ukupno")}</th><th>{t("Status")}</th><th></th></tr></thead><tbody>
                 {history.map((row, index) => <tr key={`${row.quote.id || row.quote.brojPonude}-${index}`}>
                   <td>{formatDate(row.quote.datum ?? row.quote.createdAt)}</td>
                   <td className="position-quote-number">{row.quote.brojPonude || "—"}</td>
@@ -407,12 +410,12 @@ function Positions() {
                   <td>{money(row.position.sellingPricePerPiece)}</td>
                   <td className="position-price-total">{money(row.position.totalSellingPrice)}</td>
                   <td><span className={`position-status ${row.quote.status}`}>{({ draft: "U pripremi", sent: "Poslana", accepted: "Prihvaćena", rejected: "Odbijena" } as Record<string, string>)[row.quote.status] || row.quote.status}</span></td>
-                  <td><div className="position-row-actions">{row.quote.id && <button className="position-text-button" onClick={() => navigate(`/new-quote?edit=${encodeURIComponent(row.quote.id!)}`)}>Otvori</button>}{canCreateQuote && <button className="position-text-button" onClick={() => startNewQuote(row)}>Nova ponuda</button>}</div></td>
+                  <td><div className="position-row-actions">{row.quote.id && <button className="position-text-button" onClick={() => navigate(`/new-quote?edit=${encodeURIComponent(row.quote.id!)}`)}>{t("Otvori")}</button>}{canCreateQuote && <button className="position-text-button" onClick={() => startNewQuote(row)}>{t("Nova ponuda")}</button>}</div></td>
                 </tr>)}
               </tbody></table></div>
-            ) : <div className="position-empty-history"><span>▤</span><strong>Nema ranijih ponuda</strong><p>Za ovu poziciju još nije pronađena nijedna spremljena ponuda.</p></div>}
+            ) : <div className="position-empty-history"><span>▤</span><strong>{t("Nema ranijih ponuda")}</strong><p>{t("Za ovu poziciju još nije pronađena nijedna spremljena ponuda.")}</p></div>}
           </section>
-          {canCreateQuote && <div className="position-bottom-action"><span>Želite ponovo ponuditi ovu poziciju?</span><button className="position-primary-button" onClick={() => startNewQuote()}>Kreiraj novu ponudu <span>→</span></button></div>}
+          {canCreateQuote && <div className="position-bottom-action"><span>{t("Želite ponovo ponuditi ovu poziciju?")}</span><button className="position-primary-button" onClick={() => startNewQuote()}>{t("Kreiraj novu ponudu")}{" "}<span>→</span></button></div>}
         </div>
       )}
     </main>

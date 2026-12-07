@@ -60,7 +60,7 @@ type PdfTableLayout = {
 
 const POSITION_HEADER_ALIASES = [
   "pos", "position", "posnr", "positionsnr", "positionsnummer",
-  "line", "lineno", "linenumber", "lineitem",
+  "poste", "line", "lineno", "linenumber", "lineitem",
 ]
 
 const QUANTITY_HEADER_ALIASES = [
@@ -78,6 +78,7 @@ const CODE_HEADER_ALIASES = [
   "partno", "partnumber", "partid", "teilnummer", "zeichnungsnummer", "drawingno", "drawingnumber",
   "productno", "productnumber", "stockno", "sku", "itemcode",
   "itemno", "itemnumber", "itemid", "code", "artikel", "article", "part", "item",
+  "piece", "pieces",
 ]
 
 const NAME_HEADER_ALIASES = [
@@ -97,7 +98,7 @@ const PRICE_SCALE_HEADER_ALIASES = [
 
 const UNIT_HEADER_ALIASES = ["einheit", "unit", "uom", "mengeneinheit"]
 const PRICE_HEADER_ALIASES = ["einzelpreis", "preisproeinheit", "priceperunit", "unitprice", "price", "preis"]
-const DELIVERY_HEADER_ALIASES = ["lieferdatum", "deliverydate", "liefertermin", "delivery"]
+const DELIVERY_HEADER_ALIASES = ["lieferdatum", "deliverydate", "liefertermin", "delivery", "delai"]
 
 function normalizeHeader(value: unknown): string {
   return String(value ?? "")
@@ -171,7 +172,10 @@ function findPdfTableLayout(lines: PdfTextLine[]): { headerIndex: number; layout
       codeMatch &&
       nameMatch &&
       codeMatch.itemIndex === nameMatch.itemIndex &&
-      /(?:material|artikel|article|item|part|product)(?:beschreibung|bezeichnung|description|text)/.test(codeMatch.normalizedItem),
+      (
+        /(?:material|artikel|article|item|part|product)(?:beschreibung|bezeichnung|description|text)/.test(codeMatch.normalizedItem) ||
+        /piece/.test(codeMatch.normalizedItem)
+      ),
     )
     const hasSeparateNameColumn = Boolean(
       codeX !== null &&
@@ -259,9 +263,19 @@ function splitArticleCell(value: string): { code: string; name: string } | null 
   const text = value.replace(/\s+/g, " ").trim()
   if (!text) return null
 
-  // A part/article number must contain at least one digit. This prevents
-  // supplier addresses and headings from becoming item codes.
-  const match = text.match(/^([A-Za-z0-9][A-Za-z0-9._/-]*)(?:\s+(.*))?$/)
+  // THIBAUT uses French drawing/article references with spaces, e.g.
+  // "PP 05 918". Treat the three-part reference as one code.
+  const spacedFrenchCode = text.match(/^([A-Z]{1,5}\s+\d{2,5}\s+\d{2,6})(?:\s+(.*))?$/i)
+  if (spacedFrenchCode) {
+    const code = spacedFrenchCode[1].replace(/\s+/g, " ").trim()
+    const remainder = (spacedFrenchCode[2] ?? "").trim()
+    const name = /^(?:a\s+convenir|sur\s+demande)$/i.test(remainder) ? "" : remainder
+    return { code, name }
+  }
+
+  // Most German formats use one compact material number. Klingelnberg
+  // appends "$" to some material numbers, which is part of the reference.
+  const match = text.match(/^([A-Za-z0-9][A-Za-z0-9.$_/-]*)(?:\s+(.*))?$/)
   if (!match || !/\d/.test(match[1])) return null
 
   const code = match[1].replace(/^[.,:;]+|[.,:;]+$/g, "")

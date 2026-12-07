@@ -504,7 +504,7 @@ class CncApiController extends Controller
         $setting = CncSetting::where('key', $key)->first();
 
         if (!$setting) {
-            return response()->json(null, 404);
+            return response()->json(null, $key === 'pdfTemplate' ? 200 : 404);
         }
 
         $decoded = json_decode($setting->value, true);
@@ -514,6 +514,11 @@ class CncApiController extends Controller
 
     public function putSetting(Request $request, string $key): JsonResponse
     {
+        if (strcasecmp($key, 'pdfTemplate') === 0) {
+            abort_unless($this->cncUser($request)->isAdmin(), 403);
+            $request->validate(['value' => ['required', 'array']]);
+        }
+
         $value = $request->input('value');
 
         CncSetting::updateOrCreate(

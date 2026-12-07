@@ -1,3 +1,4 @@
+import { useLanguage, translateText } from "../i18n"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useAuth } from "../auth/AuthContext"
@@ -68,11 +69,11 @@ function quoteStatus(quote: DashboardQuote): string {
 
 function statusLabel(status: string): string {
   switch (status) {
-    case "draft": return "U pripremi"
-    case "sent": return "Poslana"
-    case "accepted": return "Prihvaćena"
-    case "rejected": return "Odbijena"
-    default: return status || "Nepoznat status"
+    case "draft": return translateText("U pripremi")
+    case "sent": return translateText("Poslana")
+    case "accepted": return translateText("Prihvaćena")
+    case "rejected": return translateText("Odbijena")
+    default: return status || translateText("Nepoznat status")
   }
 }
 
@@ -147,6 +148,8 @@ function getFollowUpDate(quote: DashboardQuote): Date | null {
 }
 
 function Dashboard() {
+  const { t } = useLanguage()
+
   const { profile } = useAuth()
   const canCreateQuote = hasPermission(profile, "quotes", "create")
   const navigate = useNavigate()
@@ -243,54 +246,53 @@ function Dashboard() {
     <div className="dashboard-page">
       <section className="dashboard-welcome">
         <div>
-          <span className="dashboard-eyebrow">CNC QUOTING SYSTEM</span>
-          <h1>Pregled poslovanja</h1>
-          <p>Pregled ponuda, prodajnih aktivnosti i zadataka koji traže pažnju.</p>
+          <span className="dashboard-eyebrow">{t("CNC QUOTING SYSTEM")}</span>
+          <h1>{t("Pregled poslovanja")}</h1>
+          <p>{t("Pregled ponuda, prodajnih aktivnosti i zadataka koji traže pažnju.")}</p>
         </div>
         {canCreateQuote && <button className="dashboard-primary-action" type="button" onClick={() => navigate("/new-quote")}>
-          <span aria-hidden="true">＋</span> Nova ponuda
-        </button>}
+          <span aria-hidden="true">＋</span> {t("Nova ponuda")}</button>}
       </section>
 
-      <section className="dashboard-toolbar" aria-label="Filter perioda">
+      <section className="dashboard-toolbar" aria-label={t("Filter perioda")}>
         <div>
-          <h2>Rezime ponuda</h2>
-          <p>Finansijski pokazatelji se računaju iz spremljenih ponuda.</p>
+          <h2>{t("Rezime ponuda")}</h2>
+          <p>{t("Finansijski pokazatelji se računaju iz spremljenih ponuda.")}</p>
         </div>
         <label className="dashboard-period-control">
-          <span>Period izvještaja</span>
+          <span>{t("Period izvještaja")}</span>
           <select value={period} onChange={(event) => setPeriod(event.target.value as Period)}>
-            <option value="month">Ovaj mjesec</option>
-            <option value="previousMonth">Prethodni mjesec</option>
-            <option value="year">Ova godina</option>
-            <option value="all">Sve vrijeme</option>
-            <option value="custom">Prilagođeni period</option>
+            <option value="month">{t("Ovaj mjesec")}</option>
+            <option value="previousMonth">{t("Prethodni mjesec")}</option>
+            <option value="year">{t("Ova godina")}</option>
+            <option value="all">{t("Sve vrijeme")}</option>
+            <option value="custom">{t("Prilagođeni period")}</option>
           </select>
         </label>
         {period === "custom" && (
           <div className="dashboard-custom-period">
-            <label>Od <input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} /></label>
-            <label>Do <input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} /></label>
+            <label>{t("Od")}{" "}<input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} /></label>
+            <label>{t("Do")}{" "}<input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} /></label>
           </div>
         )}
       </section>
 
       {!validPeriodRange && period === "custom" && (
-        <div className="dashboard-alert" role="alert">Datum početka ne može biti poslije datuma završetka.</div>
+        <div className="dashboard-alert" role="alert">{t("Datum početka ne može biti poslije datuma završetka.")}</div>
       )}
 
       {error && (
         <div className="dashboard-error" role="alert">
           <span>{error}</span>
-          <button type="button" onClick={() => void loadQuotes()}>Pokušaj ponovo</button>
+          <button type="button" onClick={() => void loadQuotes()}>{t("Pokušaj ponovo")}</button>
         </div>
       )}
 
-      <section className="dashboard-metrics" aria-label="Ključni pokazatelji">
+      <section className="dashboard-metrics" aria-label={t("Ključni pokazatelji")}>
         <article className="dashboard-metric-card metric-primary">
           <div className="dashboard-metric-icon" aria-hidden="true">▤</div>
           <div className="dashboard-metric-content">
-            <span>Nove ponude</span>
+            <span>{t("Nove ponude")}</span>
             <strong>{loading ? "—" : metrics.count}</strong>
             <small>{periodRange.label}</small>
           </div>
@@ -298,15 +300,15 @@ function Dashboard() {
         <article className="dashboard-metric-card">
           <div className="dashboard-metric-icon icon-open" aria-hidden="true">◷</div>
           <div className="dashboard-metric-content">
-            <span>Otvorene ponude</span>
+            <span>{t("Otvorene ponude")}</span>
             <strong>{loading ? "—" : metrics.open}</strong>
-            <small>{loading ? "Učitavanje…" : `${metrics.prep} u pripremi · ${metrics.sent} poslanih`}</small>
+            <small>{loading ? t("Učitavanje…") : `${metrics.prep} u pripremi · ${metrics.sent} poslanih`}</small>
           </div>
         </article>
         <article className="dashboard-metric-card metric-value">
           <div className="dashboard-metric-icon icon-value" aria-hidden="true">€</div>
           <div className="dashboard-metric-content">
-            <span>Vrijednost ponuda</span>
+            <span>{t("Vrijednost ponuda")}</span>
             <strong>{loading ? "—" : currency.format(metrics.currentValue)}</strong>
             <small>{periodRange.label}</small>
           </div>
@@ -314,32 +316,32 @@ function Dashboard() {
         <article className="dashboard-metric-card">
           <div className="dashboard-metric-icon icon-follow" aria-hidden="true">↗</div>
           <div className="dashboard-metric-content">
-            <span>Za praćenje</span>
+            <span>{t("Za praćenje")}</span>
             <strong>{loading ? "—" : followUpQuotes.length}</strong>
-            <small>Poslane ponude starije od 7 dana ili s dospjelim kontaktom</small>
+            <small>{t("Poslane ponude starije od 7 dana ili s dospjelim kontaktom")}</small>
           </div>
         </article>
       </section>
 
-      <section className="dashboard-quick-actions" aria-label="Brze akcije">
+      <section className="dashboard-quick-actions" aria-label={t("Brze akcije")}>
         {canCreateQuote && <button type="button" onClick={() => navigate("/new-quote")} className="dashboard-quick-action quick-action-highlight">
           <span className="quick-action-icon" aria-hidden="true">＋</span>
-          <span><strong>Nova ponuda</strong><small>Započni novu kalkulaciju</small></span>
+          <span><strong>{t("Nova ponuda")}</strong><small>{t("Započni novu kalkulaciju")}</small></span>
           <span className="quick-action-arrow" aria-hidden="true">→</span>
         </button>}
         {canCreateQuote && <button type="button" onClick={() => navigate("/new-quote")} className="dashboard-quick-action">
           <span className="quick-action-icon" aria-hidden="true">⇧</span>
-          <span><strong>Uvoz upita kupca</strong><small>Excel ili tekstualni PDF</small></span>
+          <span><strong>{t("Uvoz upita kupca")}</strong><small>{t("Excel ili tekstualni PDF")}</small></span>
           <span className="quick-action-arrow" aria-hidden="true">→</span>
         </button>}
         <button type="button" onClick={() => navigate("/quotes")} className="dashboard-quick-action">
           <span className="quick-action-icon" aria-hidden="true">⌕</span>
-          <span><strong>Pretraži ponude</strong><small>Pregled i upravljanje ponudama</small></span>
+          <span><strong>{t("Pretraži ponude")}</strong><small>{t("Pregled i upravljanje ponudama")}</small></span>
           <span className="quick-action-arrow" aria-hidden="true">→</span>
         </button>
         <button type="button" onClick={() => navigate("/positions")} className="dashboard-quick-action">
           <span className="quick-action-icon" aria-hidden="true">▦</span>
-          <span><strong>Pretraži poziciju</strong><small>Pronađi raniju kalkulaciju</small></span>
+          <span><strong>{t("Pretraži poziciju")}</strong><small>{t("Pronađi raniju kalkulaciju")}</small></span>
           <span className="quick-action-arrow" aria-hidden="true">→</span>
         </button>
       </section>
@@ -348,26 +350,26 @@ function Dashboard() {
         <article className="dashboard-panel dashboard-recent-panel">
           <div className="dashboard-panel-heading">
             <div>
-              <h2>Nedavne ponude</h2>
-              <p>Ponude kreirane ili ažurirane u posljednje vrijeme.</p>
+              <h2>{t("Nedavne ponude")}</h2>
+              <p>{t("Ponude kreirane ili ažurirane u posljednje vrijeme.")}</p>
             </div>
-            <button type="button" className="dashboard-text-link" onClick={() => navigate("/quotes")}>Sve ponude <span aria-hidden="true">→</span></button>
+            <button type="button" className="dashboard-text-link" onClick={() => navigate("/quotes")}>{t("Sve ponude")}{" "}<span aria-hidden="true">→</span></button>
           </div>
 
           {loading ? (
-            <div className="dashboard-empty-state">Učitavanje ponuda…</div>
+            <div className="dashboard-empty-state">{t("Učitavanje ponuda…")}</div>
           ) : sortedQuotes.length === 0 ? (
             <div className="dashboard-empty-state">
               <span className="dashboard-empty-icon" aria-hidden="true">▤</span>
-              <strong>Još nema spremljenih ponuda</strong>
-              <span>Kada napraviš prvu ponudu, ovdje će se prikazati pregled.</span>
-              {canCreateQuote && <button type="button" onClick={() => navigate("/new-quote")}>Kreiraj prvu ponudu</button>}
+              <strong>{t("Još nema spremljenih ponuda")}</strong>
+              <span>{t("Kada napraviš prvu ponudu, ovdje će se prikazati pregled.")}</span>
+              {canCreateQuote && <button type="button" onClick={() => navigate("/new-quote")}>{t("Kreiraj prvu ponudu")}</button>}
             </div>
           ) : (
             <div className="dashboard-table-wrap">
               <table className="dashboard-table">
                 <thead>
-                  <tr><th>Broj ponude</th><th>Kupac</th><th>Datum</th><th>Status</th><th className="dashboard-align-right">Prodajna vrijednost</th><th aria-label="Akcije" /></tr>
+                  <tr><th>{t("Broj ponude")}</th><th>{t("Kupac")}</th><th>{t("Datum")}</th><th>{t("Status")}</th><th className="dashboard-align-right">{t("Prodajna vrijednost")}</th><th aria-label={t("Akcije")} /></tr>
                 </thead>
                 <tbody>
                   {sortedQuotes.slice(0, 8).map((quote) => (
@@ -377,7 +379,7 @@ function Dashboard() {
                       <td>{formatDate(quoteDate(quote))}</td>
                       <td><span className={statusClass(quoteStatus(quote))}>{statusLabel(quoteStatus(quote))}</span></td>
                       <td className="dashboard-align-right dashboard-value-cell">{currency.format(quoteValue(quote))}</td>
-                      <td><button type="button" className="dashboard-row-open" onClick={() => openQuote(quote)} aria-label={`Otvori ponudu ${quote.brojPonude || ""}`}>Otvori</button></td>
+                      <td><button type="button" className="dashboard-row-open" onClick={() => openQuote(quote)} aria-label={`Otvori ponudu ${quote.brojPonude || ""}`}>{t("Otvori")}</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -390,15 +392,15 @@ function Dashboard() {
           <article className="dashboard-panel dashboard-follow-panel">
             <div className="dashboard-panel-heading">
               <div>
-                <h2>Ponude za praćenje</h2>
-                <p>Zahtijevaju provjeru odgovora kupca.</p>
+                <h2>{t("Ponude za praćenje")}</h2>
+                <p>{t("Zahtijevaju provjeru odgovora kupca.")}</p>
               </div>
               <span className="dashboard-panel-count">{loading ? "—" : followUpQuotes.length}</span>
             </div>
             {loading ? (
-              <div className="dashboard-empty-state compact">Učitavanje…</div>
+              <div className="dashboard-empty-state compact">{t("Učitavanje…")}</div>
             ) : followUpQuotes.length === 0 ? (
-              <div className="dashboard-follow-empty"><span aria-hidden="true">✓</span><div><strong>Nema ponuda za praćenje</strong><p>Nema poslanih ponuda sa dospjelim kontaktom ili starijih od 7 dana.</p></div></div>
+              <div className="dashboard-follow-empty"><span aria-hidden="true">✓</span><div><strong>{t("Nema ponuda za praćenje")}</strong><p>{t("Nema poslanih ponuda sa dospjelim kontaktom ili starijih od 7 dana.")}</p></div></div>
             ) : (
               <div className="dashboard-follow-list">
                 {followUpQuotes.slice(0, 5).map((quote) => {
@@ -419,15 +421,15 @@ function Dashboard() {
                     </div>
                   )
                 })}
-                {followUpQuotes.length > 5 && <button type="button" className="dashboard-view-all-follow" onClick={() => navigate("/quotes")}>Prikaži sve ponude za praćenje</button>}
+                {followUpQuotes.length > 5 && <button type="button" className="dashboard-view-all-follow" onClick={() => navigate("/quotes")}>{t("Prikaži sve ponude za praćenje")}</button>}
               </div>
             )}
           </article>
 
           <article className="dashboard-panel dashboard-status-panel">
             <div className="dashboard-panel-heading">
-              <div><h2>Statusi ponuda</h2><p>Raspored svih spremljenih ponuda.</p></div>
-              <span className="dashboard-total-pill">{loading ? "—" : sortedQuotes.length} ukupno</span>
+              <div><h2>{t("Statusi ponuda")}</h2><p>{t("Raspored svih spremljenih ponuda.")}</p></div>
+              <span className="dashboard-total-pill">{loading ? "—" : sortedQuotes.length} {t("ukupno")}</span>
             </div>
             {statusCounts.map((item) => (
               <div className="dashboard-status-row" key={item.status}>
@@ -441,7 +443,7 @@ function Dashboard() {
 
       <footer className="dashboard-footnote">
         <span className="dashboard-footnote-dot" aria-hidden="true" />
-        <span>Prikaz se zasniva na podacima iz spremljenih ponuda. Vrijednosti ne uključuju ponude koje još nisu sačuvane.</span>
+        <span>{t("Prikaz se zasniva na podacima iz spremljenih ponuda. Vrijednosti ne uključuju ponude koje još nisu sačuvane.")}</span>
         <button type="button" onClick={() => void loadQuotes()} disabled={loading}>{loading ? "Osvježavanje…" : "↻ Osvježi podatke"}</button>
       </footer>
     </div>

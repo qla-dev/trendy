@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n"
 import { useEffect, useState } from "react"
 
 import {
@@ -91,6 +92,8 @@ const emptyCustomer: Customer = {
 // ==========================================
 
 function Settings() {
+  const { t } = useLanguage()
+
   const [
     surfaceProtections,
     setSurfaceProtections,
@@ -225,7 +228,7 @@ function Settings() {
       )
 
       alert(
-        "Greška pri učitavanju postavki iz Firebase-a.",
+        "Greška pri učitavanju postavki iz baze.",
       )
     } finally {
       setLoading(false)
@@ -1142,19 +1145,15 @@ function Settings() {
         <div className="settings-header">
           <div>
             <h1>
-              Postavke
-            </h1>
+              {t("Postavke")}</h1>
 
             <p>
-              Upravljanje površinskim zaštitama,
-              termičkim obradama i kupcima.
-            </p>
+              {t("Upravljanje površinskim zaštitama, termičkim obradama i kupcima.")}</p>
           </div>
         </div>
 
         <div className="settings-loading">
-          Učitavanje...
-        </div>
+          {t("Učitavanje...")}</div>
       </div>
     )
   }
@@ -1169,13 +1168,10 @@ function Settings() {
       <div className="settings-header">
         <div>
           <h1>
-            Postavke
-          </h1>
+            {t("Postavke")}</h1>
 
           <p>
-            Upravljanje površinskim zaštitama,
-            termičkim obradama i kupcima.
-          </p>
+            {t("Upravljanje površinskim zaštitama, termičkim obradama i kupcima.")}</p>
         </div>
       </div>
 
@@ -1189,12 +1185,10 @@ function Settings() {
 
           <div>
             <h2>
-              Kalkulacija
-            </h2>
+              {t("Kalkulacija")}</h2>
 
             <p>
-              Opće postavke koje se koriste u CNC kalkulaciji.
-            </p>
+              {t("Opće postavke koje se koriste u CNC kalkulaciji.")}</p>
           </div>
 
         </div>
@@ -1204,8 +1198,7 @@ function Settings() {
           <div className="settings-form-grid">
 
             <label>
-              Transport
-              <input
+              {t("Transport")}<input
                 type="number"
                 min="0"
                 step="0.01"
@@ -1233,8 +1226,7 @@ function Settings() {
             </label>
 
             <label>
-              Cijena Ensata
-              <input
+              {t("Cijena Ensata")}<input
                 type="number"
                 min="0"
                 step="0.01"
@@ -1267,8 +1259,8 @@ function Settings() {
               disabled={settingsSaving}
             >
               {settingsSaving
-                ? "Spremanje..."
-                : "Sačuvaj postavke"}
+                ? t("Spremanje...")
+                : t("Sačuvaj postavke")}
             </button>
           </div>
 
@@ -1286,18 +1278,14 @@ function Settings() {
 
           <div>
             <h2>
-              Kupci
-            </h2>
+              {t("Kupci")}</h2>
 
             <p>
-              Kupci koji će biti dostupni
-              u novoj ponudi.
-            </p>
+              {t("Kupci koji će biti dostupni u novoj ponudi.")}</p>
           </div>
 
           <span className="settings-count">
-            {customers.length} kupaca
-          </span>
+            {customers.length} {t("kupaca")}</span>
 
         </div>
 
@@ -1308,14 +1296,12 @@ function Settings() {
           <div className="settings-form-grid settings-customer-form-grid">
 
             <label>
-              Naziv kupca
-
-              <input
+              {t("Naziv kupca")}<input
                 type="text"
                 value={
                   customerForm.naziv
                 }
-                placeholder="npr. Trendy Germany"
+                placeholder={t("npr. Trendy Germany")}
                 onChange={(event) =>
                   handleCustomerChange(
                     "naziv",
@@ -1326,41 +1312,37 @@ function Settings() {
             </label>
 
             <label>
-              Ulica i broj
-              <input
+              {t("Ulica i broj")}<input
                 type="text"
                 value={customerForm.adresa ?? ""}
-                placeholder="npr. Kaiserstrasse 150"
+                placeholder={t("npr. Kaiserstrasse 150")}
                 onChange={(event) => handleCustomerChange("adresa", event.target.value)}
               />
             </label>
 
             <label>
-              Poštanski broj
-              <input
+              {t("Poštanski broj")}<input
                 type="text"
                 value={customerForm.postanskiBroj ?? ""}
-                placeholder="npr. 51643"
+                placeholder={t("npr. 51643")}
                 onChange={(event) => handleCustomerChange("postanskiBroj", event.target.value)}
               />
             </label>
 
             <label>
-              Grad
-              <input
+              {t("Grad")}<input
                 type="text"
                 value={customerForm.grad ?? ""}
-                placeholder="npr. Gummersbach"
+                placeholder={t("npr. Gummersbach")}
                 onChange={(event) => handleCustomerChange("grad", event.target.value)}
               />
             </label>
 
             <label>
-              Država
-              <input
+              {t("Država")}<input
                 type="text"
                 value={customerForm.drzava ?? ""}
-                placeholder="npr. Njemačka"
+                placeholder={t("npr. Njemačka")}
                 onChange={(event) => handleCustomerChange("drzava", event.target.value)}
               />
             </label>
@@ -1381,23 +1363,19 @@ function Settings() {
                 }
               />
 
-              Aktivno
-
-            </label>
+              {t("Aktivno")}</label>
 
           </div>
 
           <label className="settings-note">
 
-            Napomena
-
-            <input
+            {t("Napomena")}<input
               type="text"
               value={
                 customerForm.napomena ??
                 ""
               }
-              placeholder="Opcionalna napomena"
+              placeholder={t("Opcionalna napomena")}
               onChange={(event) =>
                 handleCustomerChange(
                   "napomena",
@@ -1428,8 +1406,7 @@ function Settings() {
                   cancelCustomerEdit
                 }
               >
-                Odustani
-              </button>
+                {t("Odustani")}</button>
             )}
 
           </div>
@@ -1445,24 +1422,19 @@ function Settings() {
             <thead>
               <tr>
                 <th>
-                  Naziv
-                </th>
+                  {t("Naziv")}</th>
 
                 <th>
-                  Adresa
-                </th>
+                  {t("Adresa")}</th>
 
                 <th>
-                  Status
-                </th>
+                  {t("Status")}</th>
 
                 <th>
-                  Napomena
-                </th>
+                  {t("Napomena")}</th>
 
                 <th>
-                  Akcije
-                </th>
+                  {t("Akcije")}</th>
               </tr>
             </thead>
 
@@ -1475,8 +1447,7 @@ function Settings() {
                     colSpan={5}
                     className="empty-row"
                   >
-                    Nema unesenih kupaca.
-                  </td>
+                    {t("Nema unesenih kupaca.")}</td>
                 </tr>
               ) : (
                 customers.map(
@@ -1516,7 +1487,7 @@ function Settings() {
                           }
                         >
                           {customer.aktivan
-                            ? "Aktivno"
+                            ? t("Aktivno")
                             : "Neaktivno"}
                         </button>
                       </td>
@@ -1538,8 +1509,7 @@ function Settings() {
                             )
                           }
                         >
-                          Uredi
-                        </button>
+                          {t("Uredi")}</button>
 
                         <button
                           className="danger-button"
@@ -1549,8 +1519,7 @@ function Settings() {
                             )
                           }
                         >
-                          Obriši
-                        </button>
+                          {t("Obriši")}</button>
 
                       </td>
 
@@ -1577,18 +1546,14 @@ function Settings() {
 
           <div>
             <h2>
-              Površinske zaštite
-            </h2>
+              {t("Površinske zaštite")}</h2>
 
             <p>
-              Zaštite koje će biti dostupne
-              u novoj ponudi.
-            </p>
+              {t("Zaštite koje će biti dostupne u novoj ponudi.")}</p>
           </div>
 
           <span className="settings-count">
-            {surfaceProtections.length} stavki
-          </span>
+            {surfaceProtections.length} {t("stavki")}</span>
 
         </div>
 
@@ -1597,14 +1562,12 @@ function Settings() {
           <div className="settings-form-grid">
 
             <label>
-              Naziv
-
-              <input
+              {t("Naziv")}<input
                 type="text"
                 value={
                   surfaceForm.naziv
                 }
-                placeholder="npr. Bruniranje"
+                placeholder={t("npr. Bruniranje")}
                 onChange={(event) =>
                   handleSurfaceChange(
                     "naziv",
@@ -1615,9 +1578,7 @@ function Settings() {
             </label>
 
             <label>
-              Cijena
-
-              <input
+              {t("Cijena")}<input
                 type="number"
                 min="0"
                 step="0.01"
@@ -1636,9 +1597,7 @@ function Settings() {
             </label>
 
             <label>
-              Tip cijene
-
-              <select
+              {t("Tip cijene")}<select
                 value={
                   surfaceForm.tipCijene
                 }
@@ -1658,8 +1617,7 @@ function Settings() {
                 </option>
 
                 <option value="fiksno">
-                  Fiksna cijena
-                </option>
+                  {t("Fiksna cijena")}</option>
               </select>
             </label>
 
@@ -1679,23 +1637,19 @@ function Settings() {
                 }
               />
 
-              Aktivno
-
-            </label>
+              {t("Aktivno")}</label>
 
           </div>
 
           <label className="settings-note">
 
-            Napomena
-
-            <input
+            {t("Napomena")}<input
               type="text"
               value={
                 surfaceForm.napomena ??
                 ""
               }
-              placeholder="Opcionalna napomena"
+              placeholder={t("Opcionalna napomena")}
               onChange={(event) =>
                 handleSurfaceChange(
                   "napomena",
@@ -1726,8 +1680,7 @@ function Settings() {
                   cancelSurfaceEdit
                 }
               >
-                Odustani
-              </button>
+                {t("Odustani")}</button>
             )}
 
           </div>
@@ -1740,12 +1693,12 @@ function Settings() {
 
             <thead>
               <tr>
-                <th>Naziv</th>
-                <th>Cijena</th>
-                <th>Tip cijene</th>
-                <th>Status</th>
-                <th>Napomena</th>
-                <th>Akcije</th>
+                <th>{t("Naziv")}</th>
+                <th>{t("Cijena")}</th>
+                <th>{t("Tip cijene")}</th>
+                <th>{t("Status")}</th>
+                <th>{t("Napomena")}</th>
+                <th>{t("Akcije")}</th>
               </tr>
             </thead>
 
@@ -1758,9 +1711,7 @@ function Settings() {
                     colSpan={6}
                     className="empty-row"
                   >
-                    Nema unesenih površinskih
-                    zaštita.
-                  </td>
+                    {t("Nema unesenih površinskih zaštita.")}</td>
                 </tr>
               ) : (
                 surfaceProtections.map(
@@ -1817,7 +1768,7 @@ function Settings() {
                           }
                         >
                           {protection.aktivno
-                            ? "Aktivno"
+                            ? t("Aktivno")
                             : "Neaktivno"}
                         </button>
 
@@ -1840,8 +1791,7 @@ function Settings() {
                             )
                           }
                         >
-                          Uredi
-                        </button>
+                          {t("Uredi")}</button>
 
                         <button
                           className="danger-button"
@@ -1851,8 +1801,7 @@ function Settings() {
                             )
                           }
                         >
-                          Obriši
-                        </button>
+                          {t("Obriši")}</button>
 
                       </td>
 
@@ -1879,18 +1828,14 @@ function Settings() {
 
           <div>
             <h2>
-              Termičke obrade
-            </h2>
+              {t("Termičke obrade")}</h2>
 
             <p>
-              Termičke obrade koje će biti
-              dostupne u novoj ponudi.
-            </p>
+              {t("Termičke obrade koje će biti dostupne u novoj ponudi.")}</p>
           </div>
 
           <span className="settings-count">
-            {heatTreatments.length} stavki
-          </span>
+            {heatTreatments.length} {t("stavki")}</span>
 
         </div>
 
@@ -1899,14 +1844,12 @@ function Settings() {
           <div className="settings-form-grid">
 
             <label>
-              Naziv
-
-              <input
+              {t("Naziv")}<input
                 type="text"
                 value={
                   heatForm.naziv
                 }
-                placeholder="npr. Kaljenje"
+                placeholder={t("npr. Kaljenje")}
                 onChange={(event) =>
                   handleHeatChange(
                     "naziv",
@@ -1917,9 +1860,7 @@ function Settings() {
             </label>
 
             <label>
-              Cijena
-
-              <input
+              {t("Cijena")}<input
                 type="number"
                 min="0"
                 step="0.01"
@@ -1938,9 +1879,7 @@ function Settings() {
             </label>
 
             <label>
-              Tip cijene
-
-              <select
+              {t("Tip cijene")}<select
                 value={
                   heatForm.tipCijene
                 }
@@ -1960,8 +1899,7 @@ function Settings() {
                 </option>
 
                 <option value="fiksno">
-                  Fiksna cijena
-                </option>
+                  {t("Fiksna cijena")}</option>
               </select>
             </label>
 
@@ -1981,23 +1919,19 @@ function Settings() {
                 }
               />
 
-              Aktivno
-
-            </label>
+              {t("Aktivno")}</label>
 
           </div>
 
           <label className="settings-note">
 
-            Napomena
-
-            <input
+            {t("Napomena")}<input
               type="text"
               value={
                 heatForm.napomena ??
                 ""
               }
-              placeholder="Opcionalna napomena"
+              placeholder={t("Opcionalna napomena")}
               onChange={(event) =>
                 handleHeatChange(
                   "napomena",
@@ -2028,8 +1962,7 @@ function Settings() {
                   cancelHeatEdit
                 }
               >
-                Odustani
-              </button>
+                {t("Odustani")}</button>
             )}
 
           </div>
@@ -2042,12 +1975,12 @@ function Settings() {
 
             <thead>
               <tr>
-                <th>Naziv</th>
-                <th>Cijena</th>
-                <th>Tip cijene</th>
-                <th>Status</th>
-                <th>Napomena</th>
-                <th>Akcije</th>
+                <th>{t("Naziv")}</th>
+                <th>{t("Cijena")}</th>
+                <th>{t("Tip cijene")}</th>
+                <th>{t("Status")}</th>
+                <th>{t("Napomena")}</th>
+                <th>{t("Akcije")}</th>
               </tr>
             </thead>
 
@@ -2060,8 +1993,7 @@ function Settings() {
                     colSpan={6}
                     className="empty-row"
                   >
-                    Nema unesenih termičkih obrada.
-                  </td>
+                    {t("Nema unesenih termičkih obrada.")}</td>
                 </tr>
               ) : (
                 heatTreatments.map(
@@ -2118,7 +2050,7 @@ function Settings() {
                           }
                         >
                           {treatment.aktivno
-                            ? "Aktivno"
+                            ? t("Aktivno")
                             : "Neaktivno"}
                         </button>
 
@@ -2141,8 +2073,7 @@ function Settings() {
                             )
                           }
                         >
-                          Uredi
-                        </button>
+                          {t("Uredi")}</button>
 
                         <button
                           className="danger-button"
@@ -2152,8 +2083,7 @@ function Settings() {
                             )
                           }
                         >
-                          Obriši
-                        </button>
+                          {t("Obriši")}</button>
 
                       </td>
 
@@ -2180,18 +2110,14 @@ function Settings() {
 
           <div>
             <h2>
-              Ostali zahvati
-            </h2>
+              {t("Ostali zahvati")}</h2>
 
             <p>
-              Ostali zahvati koji će biti
-              dostupni u novoj ponudi.
-            </p>
+              {t("Ostali zahvati koji će biti dostupni u novoj ponudi.")}</p>
           </div>
 
           <span className="settings-count">
-            {otherOperations.length} stavki
-          </span>
+            {otherOperations.length} {t("stavki")}</span>
 
         </div>
 
@@ -2200,14 +2126,12 @@ function Settings() {
           <div className="settings-form-grid">
 
             <label>
-              Naziv
-
-              <input
+              {t("Naziv")}<input
                 type="text"
                 value={
                   otherOperationForm.naziv
                 }
-                placeholder="npr. Peglanje, pjeskarenje, staklarenje"
+                placeholder={t("npr. Peglanje, pjeskarenje, staklarenje")}
                 onChange={(event) =>
                   handleOtherOperationChange(
                     "naziv",
@@ -2218,9 +2142,7 @@ function Settings() {
             </label>
 
             <label>
-              Cijena
-
-              <input
+              {t("Cijena")}<input
                 type="number"
                 min="0"
                 step="0.01"
@@ -2239,9 +2161,7 @@ function Settings() {
             </label>
 
             <label>
-              Tip cijene
-
-              <select
+              {t("Tip cijene")}<select
                 value={
                   otherOperationForm.tipCijene
                 }
@@ -2261,8 +2181,7 @@ function Settings() {
                 </option>
 
                 <option value="fiksno">
-                  Fiksna cijena
-                </option>
+                  {t("Fiksna cijena")}</option>
               </select>
             </label>
 
@@ -2282,23 +2201,19 @@ function Settings() {
                 }
               />
 
-              Aktivno
-
-            </label>
+              {t("Aktivno")}</label>
 
           </div>
 
           <label className="settings-note">
 
-            Napomena
-
-            <input
+            {t("Napomena")}<input
               type="text"
               value={
                 otherOperationForm.napomena ??
                 ""
               }
-              placeholder="Opcionalna napomena"
+              placeholder={t("Opcionalna napomena")}
               onChange={(event) =>
                 handleOtherOperationChange(
                   "napomena",
@@ -2329,8 +2244,7 @@ function Settings() {
                   cancelOtherOperationEdit
                 }
               >
-                Odustani
-              </button>
+                {t("Odustani")}</button>
             )}
 
           </div>
@@ -2343,12 +2257,12 @@ function Settings() {
 
             <thead>
               <tr>
-                <th>Naziv</th>
-                <th>Cijena</th>
-                <th>Tip cijene</th>
-                <th>Status</th>
-                <th>Napomena</th>
-                <th>Akcije</th>
+                <th>{t("Naziv")}</th>
+                <th>{t("Cijena")}</th>
+                <th>{t("Tip cijene")}</th>
+                <th>{t("Status")}</th>
+                <th>{t("Napomena")}</th>
+                <th>{t("Akcije")}</th>
               </tr>
             </thead>
 
@@ -2361,8 +2275,7 @@ function Settings() {
                     colSpan={6}
                     className="empty-row"
                   >
-                    Nema unesenih ostalih zahvata.
-                  </td>
+                    {t("Nema unesenih ostalih zahvata.")}</td>
                 </tr>
               ) : (
                 otherOperations.map(
@@ -2419,7 +2332,7 @@ function Settings() {
                           }
                         >
                           {operation.aktivno
-                            ? "Aktivno"
+                            ? t("Aktivno")
                             : "Neaktivno"}
                         </button>
 
@@ -2442,8 +2355,7 @@ function Settings() {
                             )
                           }
                         >
-                          Uredi
-                        </button>
+                          {t("Uredi")}</button>
 
                         <button
                           className="danger-button"
@@ -2453,8 +2365,7 @@ function Settings() {
                             )
                           }
                         >
-                          Obriši
-                        </button>
+                          {t("Obriši")}</button>
 
                       </td>
 
