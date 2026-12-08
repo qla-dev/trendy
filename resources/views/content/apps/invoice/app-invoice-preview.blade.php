@@ -2674,6 +2674,9 @@
             </div>
             <!-- Operacija Tab -->
             <div class="tab-pane fade" id="tab-operacija" role="tabpanel">
+              @if(!empty($qualityUrl ?? ''))
+                @include('content.apps.invoice.partials.quality-panel', ['qualityWorkOrderId' => $workOrderRouteId])
+              @endif
               @if(!empty($operatorWorkUrl ?? ''))
                 @include('content.apps.invoice.partials.operator-work-panel', [
                   'operatorWorkId' => $workOrderRouteId,
@@ -4892,12 +4895,18 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
 
       var measured = data && data.mode === 'intervals';
       closeMeasuredWork.mode = measured ? 'intervals' : 'manual';
-      closeMeasuredWork.blocked = measured && (data.blocking || []).length > 0;
+      var blockingList = (data && data.blocking) || [];
+      // Task 05: neriješena dorada blokira i ručno zaključivanje.
+      closeMeasuredWork.blocked = blockingList.length > 0;
       closeMeasuredWork.machines = (data && data.machines) || [];
-      container.classList.toggle('d-none', !measured);
+      container.classList.toggle('d-none', !measured && blockingList.length === 0);
       manual.classList.toggle('d-none', measured);
       if (!measured) {
-        container.innerHTML = '';
+        container.innerHTML = blockingList.length
+          ? '<div class="alert alert-danger p-1 mb-1"><strong>Radni nalog se ne može zaključiti.</strong><ul class="mb-0">'
+            + blockingList.map(function (message) { return '<li>' + escapeClosingHtml(message) + '</li>'; }).join('')
+            + '</ul></div>'
+          : '';
         return;
       }
 
@@ -4910,6 +4919,7 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
           return '<tr>'
             + '<td></td><td></td>'
             + '<td>' + escapeClosingHtml(entry.worker)
+              + (entry.kind === 'repair' ? ' <span class="badge bg-light-warning">dorada</span>' : '')
               + (entry.manual ? ' <span class="badge bg-light-info">dodano ručno</span>' : '')
               + (entry.corrected ? ' <span class="badge bg-light-warning">ispravka</span>' : '') + '</td>'
             + '<td>' + escapeClosingHtml(entry.machine || '–') + '</td>'
@@ -4928,6 +4938,7 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
           + '<td>' + escapeClosingHtml(String(operation.position)) + '</td>'
           + '<td><strong>' + escapeClosingHtml(operation.code) + '</strong></td>'
           + '<td colspan="4">' + escapeClosingHtml(operation.name) + openNote
+            + (operation.repair_net_minutes > 0 ? ' <span class="badge bg-light-warning">od toga dorada ' + formatMeasuredMinutes(operation.repair_net_minutes) + ' min</span>' : '')
             + (data.can_add_manual_work ? ' ' + manualWorkButton(operation, 'btn-link p-0 ms-50', '+ propušteni rad') : '') + '</td>'
           + '<td class="text-end">' + formatMeasuredMinutes(operation.gross_minutes) + '</td>'
           + '<td class="text-end">' + formatMeasuredMinutes(operation.holdup_minutes) + '</td>'

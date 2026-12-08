@@ -103,6 +103,8 @@ Route::middleware('auth:web')->group(function () {
         Route::post('procurement/{id}/documents', [\App\Http\Controllers\ProcurementController::class,'upload'])->name('app-procurement-upload');
         Route::get('procurement/{id}/documents/{documentId}', [\App\Http\Controllers\ProcurementController::class,'download'])->name('app-procurement-download');
         Route::post('procurement/{id}/complaints', [\App\Http\Controllers\ProcurementController::class,'complaint'])->name('app-procurement-complaint');
+        Route::post('procurement/{id}/inspections', [\App\Http\Controllers\ProcurementController::class,'incomingInspection'])->name('app-procurement-inspection');
+        Route::post('procurement/{id}/inspections/{inspectionId}', [\App\Http\Controllers\ProcurementController::class,'resolveIncomingInspection'])->name('app-procurement-inspection-resolve');
         Route::post('procurement/{id}/complaints/{complaintId}', [\App\Http\Controllers\ProcurementController::class,'resolveComplaint'])->name('app-procurement-complaint-status');
         Route::get('procurement/{id}/draft', [\App\Http\Controllers\ProcurementController::class,'draft'])->name('app-procurement-draft');
         Route::post('procurement/{id}/notices/read', [\App\Http\Controllers\ProcurementController::class,'acknowledge'])->name('app-procurement-notices-read');
@@ -126,6 +128,8 @@ Route::middleware('auth:web')->group(function () {
         Route::get('invoice/preview/{id}/operator-work', [WorkOrderController::class, 'operatorWorkState'])->name('app-invoice-operator-work');
         Route::post('invoice/preview/{id}/operator-work', [WorkOrderController::class, 'operatorWorkCommand'])->name('app-invoice-operator-work-command');
         Route::post('invoice/preview/{id}/operator-work/manual', [WorkOrderController::class, 'operatorWorkManual'])->name('app-invoice-operator-work-manual');
+        Route::get('invoice/preview/{id}/quality', [WorkOrderController::class, 'qualityState'])->name('app-invoice-quality');
+        Route::post('invoice/preview/{id}/quality', [WorkOrderController::class, 'qualityInspect'])->name('app-invoice-quality-inspect');
         Route::get('operator-work', [\App\Http\Controllers\OperatorWorkController::class, 'index'])->name('app-operator-work');
         Route::get('operator-work/data', [\App\Http\Controllers\OperatorWorkController::class, 'data'])->name('app-operator-work-data');
         Route::get('operator-work/holdups', [\App\Http\Controllers\OperatorWorkController::class, 'holdups'])->name('app-operator-work-holdups');

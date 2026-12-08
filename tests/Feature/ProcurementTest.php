@@ -384,6 +384,46 @@ class ProcurementTest extends TestCase
         $this->get($url.'/'.$document['id'])->assertNotFound();
     }
 
+    public function test_incoming_inspection_blocks_material_shows_shortage_and_opens_complaint(): void
+    {
+        // FAZA 3 task 04: 10 kg primljeno, 1 kg oštećen → 9 kg raspoloživo i vidljiv manjak na RN-u.
+        $purchase=$this->service->create($this->payload(false),77);
+        $data=$this->receivingPayload();$data['quantities']=['10'];$data['rejected']=['0'];
+        $this->service->receiveEvent($purchase['id'],$data,77);
+        $lineId=$purchase['items'][0]['id'];
+        $inspection=['submission'=>(string)Str::uuid(),'line_id'=>$lineId,'quantity'=>'1','reason'=>'damage','note'=>'Udubljenje','complaint'=>true];
+        $after=$this->service->inspectIncoming($purchase['id'],$inspection,78,'Kontrolor');
+        $repeat=$this->service->inspectIncoming($purchase['id'],$inspection,78,'Kontrolor');
+        $this->assertCount(1,$repeat['inspections']);
+        $this->assertSame('blocked',$after['inspections'][0]['status']);
+        $this->assertSame('1.000000',$this->service->progress()['source-a']['blocked']);
+        $this->assertSame('10.000000',$this->service->progress()['source-a']['received']);
+        $this->assertCount(1,$after['complaints']);
+        $this->assertSame('1.000000',$after['complaints'][0]['rejected']);
+        $this->assertSame($after['complaints'][0]['id'],$after['inspections'][0]['complaint_id']);
+        $rows=$this->service->inspectionsForWorkOrder('key-1');
+        $this->assertCount(1,$rows);$this->assertSame('Oštećenje',$rows[0]['reason_label']);
+        $this->assertSame([],$this->service->inspectionsForWorkOrder('key-2'));
+
+        try {
+            $this->service->inspectIncoming($purchase['id'],['submission'=>(string)Str::uuid(),'line_id'=>$lineId,'quantity'=>'9.5','reason'=>'material'],78,'Kontrolor');
+            $this->fail('Izdvajanje veće od raspoloživog mora biti odbijeno.');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertStringContainsString('veća od primljene', $exception->getMessage());
+        }
+
+        $id=$after['inspections'][0]['id'];
+        $released=$this->service->resolveIncoming($purchase['id'],$id,'released','Ispravljeno',78,'Kontrolor');
+        $this->assertSame('released',$released['inspections'][0]['status']);
+        $this->assertSame('0.000000',$this->service->progress()['source-a']['blocked']);
+
+        $second=$this->service->inspectIncoming($purchase['id'],['submission'=>(string)Str::uuid(),'line_id'=>$lineId,'quantity'=>'2','reason'=>'dimensions'],78,'Kontrolor');
+        $this->service->resolveIncoming($purchase['id'],$second['inspections'][1]['id'],'returned','Vraćeno kamionom',78,'Kontrolor');
+        $this->assertSame('2.000000',$this->service->progress()['source-a']['returned']);
+        $this->expectException(InvalidArgumentException::class);
+        $this->service->resolveIncoming($purchase['id'],$second['inspections'][1]['id'],'released','Predomislio se',78,'Kontrolor');
+    }
+
     public function test_complaint_tracks_receipt_and_terminal_resolution(): void
     {
         $purchase=$this->service->create($this->payload(false),77);$received=$this->service->receiveEvent($purchase['id'],$this->receivingPayload(),77);

@@ -4,6 +4,7 @@ namespace App\Services\WorkOrder;
 
 use App\Services\OperatorWork\OperatorWorkService;
 use App\Services\OperatorWork\WorkIntervalClosingSource;
+use App\Services\Quality\QualityService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +27,8 @@ class WorkOrderClosingService
         private PantheonWorkerSearchService $workers,
         private WorkOrderClosingCalculator $calculator,
         private ?OperatorWorkService $operatorWork = null,
-        private ?WorkIntervalClosingSource $intervalSource = null
+        private ?WorkIntervalClosingSource $intervalSource = null,
+        private ?QualityService $quality = null
     ) {
         $name = trim((string) config('services.work_order.target_connection', 'work_order_target'));
         $this->connection = DB::connection($name !== '' ? $name : 'work_order_target');
@@ -76,12 +78,13 @@ class WorkOrderClosingService
             $measuredWork = $useMeasuredWork
                 ? $this->measuredWork((string) $workOrder['acKey'])
                 : ['measured' => false, 'operations' => [], 'net_minutes' => 0.0, 'blocking' => [], 'missing' => [], 'notices' => []];
+            // Task 05: neriješena dorada blokira i RN koji se zaključuje ručno.
+            if ($measuredWork['blocking'] !== []) {
+                throw new RuntimeException('Radni nalog se ne može zaključiti jer evidencija rada nije kompletna. ' . implode(' ', $measuredWork['blocking']));
+            }
             if ($measuredWork['measured']) {
                 // Mjereni RN (task 02): operacije dolaze samo iz evidencije
                 // rada operatera, a ručni redovi iz modala se ne koriste.
-                if ($measuredWork['blocking'] !== []) {
-                    throw new RuntimeException('Radni nalog se ne može zaključiti jer evidencija rada nije kompletna. ' . implode(' ', $measuredWork['blocking']));
-                }
                 if (array_filter($submittedOperations, fn ($operation) => !$this->isEmptyOperationInput((array) $operation)) !== []) {
                     Log::info('Manual closing operations ignored for a measured work order.', ['work_order_key' => $workOrder['acKey']]);
                 }
@@ -464,8 +467,10 @@ class WorkOrderClosingService
                 'holdup_minutes' => $format($operation['holdup_minutes']),
                 'break_minutes' => $format($operation['break_minutes']),
                 'net_minutes' => $format($operation['net_minutes']),
+                'repair_net_minutes' => $format($operation['repair_net_minutes'] ?? 0.0),
                 'open' => $operation['open'],
                 'entries' => array_map(fn (array $entry) => [
+                    'kind' => $entry['kind'] ?? 'regular',
                     'worker' => $entry['worker'],
                     'machine' => $entry['machine'],
                     'started_at' => $entry['started_at']->toIso8601String(),
@@ -484,13 +489,16 @@ class WorkOrderClosingService
 
     private function measuredWork(string $workOrderKey): array
     {
+        // Task 05: dorada koja nije ponovo pregledana blokira zaključivanje.
+        $qualityBlocking = $this->quality?->closingBlockers($workOrderKey) ?? [];
+        $empty = ['measured' => false, 'operations' => [], 'net_minutes' => 0.0, 'blocking' => $qualityBlocking, 'missing' => [], 'notices' => []];
         if ($this->operatorWork === null || $this->intervalSource === null) {
-            return ['measured' => false, 'operations' => [], 'net_minutes' => 0.0, 'blocking' => [], 'missing' => [], 'notices' => []];
+            return $empty;
         }
 
         $intervals = $this->operatorWork->rawIntervalsForWorkOrder($workOrderKey);
         if ($intervals === []) {
-            return ['measured' => false, 'operations' => [], 'net_minutes' => 0.0, 'blocking' => [], 'missing' => [], 'notices' => []];
+            return $empty;
         }
 
         $operations = $this->operationRows($workOrderKey)->map(function ($row) {
@@ -507,7 +515,10 @@ class WorkOrderClosingService
             ];
         })->all();
 
-        return $this->intervalSource->summarize($intervals, $operations);
+        $summary = $this->intervalSource->summarize($intervals, $operations);
+        $summary['blocking'] = array_merge($summary['blocking'], $qualityBlocking);
+
+        return $summary;
     }
 
     /**
@@ -550,7 +561,8 @@ class WorkOrderClosingService
                     'end_time' => $entry['ended_at']->format('H:i'),
                     'begin_at' => $entry['started_at'],
                     'end_at' => $entry['ended_at'],
-                    'note' => trim(($entry['machine'] !== '' ? 'Mašina: ' . $entry['machine'] . '. ' : '') . 'eNalog interval ' . $entry['interval_id']),
+                    'note' => trim((($entry['kind'] ?? 'regular') === 'repair' ? 'Dorada. ' : '')
+                        . ($entry['machine'] !== '' ? 'Mašina: ' . $entry['machine'] . '. ' : '') . 'eNalog interval ' . $entry['interval_id']),
                     // Task 03: šifrirani zastoji idu u tHF_WOExItemWorkHoldUps.
                     // "Ostalo" nema Pantheon šifru i ostaje samo u anHoldUp i u e-Nalogu.
                     'holdup_details' => array_values(array_map(fn (array $holdup) => [

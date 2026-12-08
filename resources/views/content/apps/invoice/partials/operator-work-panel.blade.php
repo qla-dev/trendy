@@ -79,6 +79,10 @@
       var d = new Date(iso);
       return d.toLocaleString('bs-BA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     }
+    function qty(value) {
+      var number = parseFloat(value);
+      return isNaN(number) ? String(value) : number.toLocaleString('bs-BA', { maximumFractionDigits: 3 });
+    }
     function uuid() {
       if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
       return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
@@ -114,7 +118,8 @@
       var current = el('current');
       if (mine) {
         var holdup = (mine.holdups || []).filter(function (h) { return !h.ended_at; })[0];
-        current.innerHTML = '<div><strong>RN ' + esc(mine.work_order_number) + '</strong> · ' + esc(mine.operation_code) + ' ' + esc(mine.operation_name)
+        current.innerHTML = '<div>' + (mine.kind === 'repair' ? '<span class="badge bg-warning me-50">Dorada</span>' : '')
+          + '<strong>RN ' + esc(mine.work_order_number) + '</strong> · ' + esc(mine.operation_code) + ' ' + esc(mine.operation_name)
           + (mine.position ? ' (poz. ' + esc(mine.position) + ')' : '') + '</div>'
           + '<div class="text-muted">Mašina: ' + esc(mine.machine ? mine.machine.name : '—') + ' · od ' + esc(time(mine.started_at)) + '</div>'
           + (holdup ? '<div class="text-warning">Zastoj od ' + esc(time(holdup.started_at)) + ': ' + esc(holdup.reason_name) + (holdup.note ? ' – ' + esc(holdup.note) : '') + '</div>' : '')
@@ -126,10 +131,19 @@
 
       var opSelect = el('operation');
       var selected = opSelect.value;
-      opSelect.innerHTML = state.operations.map(function (op) {
-        return '<option value="' + op.item_qid + '"' + (op.finished ? ' disabled' : '') + '>'
-          + esc((op.position ? op.position + ' · ' : '') + op.code + ' ' + op.name) + (op.finished ? ' (završena)' : '') + '</option>';
-      }).join('');
+      var repairs = state.repairs || [];
+      // Task 05: dorada se bira kao posebna stavka, i kad je operacija već zatvorena.
+      opSelect.innerHTML = (repairs.length
+          ? '<optgroup label="Dorada (nalaz kontrole)">' + repairs.map(function (repair) {
+              return '<option value="repair:' + esc(repair.id) + '">Dorada · ' + esc(repair.code + ' ' + repair.name)
+                + ' · ' + esc(qty(repair.quantity)) + ' kom</option>';
+            }).join('') + '</optgroup><optgroup label="Operacije">'
+          : '')
+        + state.operations.map(function (op) {
+          return '<option value="' + op.item_qid + '"' + (op.finished ? ' disabled' : '') + '>'
+            + esc((op.position ? op.position + ' · ' : '') + op.code + ' ' + op.name) + (op.finished ? ' (završena)' : '') + '</option>';
+        }).join('')
+        + (repairs.length ? '</optgroup>' : '');
       if (selected) opSelect.value = selected;
       if (!opSelect.value || (opSelect.selectedOptions[0] && opSelect.selectedOptions[0].disabled)) {
         var firstOpen = state.operations.filter(function (op) { return !op.finished; })[0];
@@ -157,8 +171,20 @@
         b.hidden = !show[b.getAttribute('data-action')];
         b.disabled = busy;
       });
+      var closeButton = panel.querySelector('[data-action="end_close"]');
+      closeButton.textContent = mine && mine.kind === 'repair' ? 'Kraj dorade (vrati na kontrolu)' : 'Kraj rada + zatvori operaciju';
 
-      el('ops').innerHTML = state.operations.map(function (op) {
+      el('ops').innerHTML = repairs.map(function (repair) {
+        var others = (repair.open || []).map(function (row) {
+          return esc(row.worker) + (row.status === 'held' ? ' – zastoj' : '');
+        });
+        return '<div class="wo-operator-op"><div><span class="badge bg-light-warning me-50">Dorada</span><strong>' + esc(repair.code) + '</strong> '
+          + esc(qty(repair.quantity)) + ' kom' + (repair.position ? ' <span class="text-muted">poz. ' + esc(repair.position) + '</span>' : '')
+          + '<small class="text-muted">Razlog: ' + esc(repair.reason) + '</small>'
+          + (others.length ? '<small class="text-muted">Radi: ' + others.join(', ') + '</small>' : '')
+          + '</div><span class="badge ' + (repair.status === 'in_progress' ? 'bg-light-info' : 'bg-light-secondary') + '">'
+          + (repair.status === 'in_progress' ? 'U toku' : 'Čeka doradu') + '</span></div>';
+      }).join('') + state.operations.map(function (op) {
         var others = (op.open || []).map(function (row) {
           return esc(row.worker) + (row.machine ? ' (' + esc(row.machine.name) + ')' : '') + (row.status === 'held' ? ' – zastoj' : '');
         });
@@ -235,9 +261,19 @@
       if (!button || busy || !state) return;
       var action = button.getAttribute('data-action');
       if (action === 'start') {
-        send('start', { item_qid: parseInt(el('operation').value, 10) || null, machine: el('machine').value || null });
+        var choice = el('operation').value || '';
+        if (choice.indexOf('repair:') === 0) {
+          send('start', { repair_id: choice.slice(7), machine: el('machine').value || null });
+        } else {
+          send('start', { item_qid: parseInt(choice, 10) || null, machine: el('machine').value || null });
+        }
       } else if (action === 'hold') {
         askHoldup();
+      } else if (action === 'end_close' && state.my_open && state.my_open.kind === 'repair') {
+        var confirmRepair = window.Swal
+          ? Swal.fire({ icon: 'question', text: 'Završiti doradu na ' + state.my_open.operation_code + ' i vratiti komade na kontrolu?', showCancelButton: true, confirmButtonText: 'Vrati na kontrolu', cancelButtonText: 'Odustani' })
+          : Promise.resolve({ isConfirmed: window.confirm('Završiti doradu i vratiti komade na kontrolu?') });
+        confirmRepair.then(function (r) { if (r.isConfirmed) send('end_close', { item_qid: state.my_open.item_qid, repair_id: state.my_open.repair_id }); });
       } else if (action === 'end_close') {
         var confirmClose = window.Swal
           ? Swal.fire({ icon: 'question', text: 'Završiti svoj rad i zatvoriti operaciju ' + state.my_open.operation_code + '? Nakon zatvaranja niko više ne može početi rad na njoj.', showCancelButton: true, confirmButtonText: 'Zatvori operaciju', cancelButtonText: 'Odustani' })
