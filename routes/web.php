@@ -50,7 +50,6 @@ use App\Http\Controllers\NfcCardController;
 |
 */
 
-require __DIR__ . '/cnc.php';
 
 Route::get('ponude/{any?}', function () {
     return \Illuminate\Support\Facades\File::get(public_path('ponude/index.html'));
@@ -60,7 +59,6 @@ Route::middleware('auth:web')->group(function () {
     Route::get('moj-profil', [AuthenticationController::class, 'profile'])->name('profile.show');
     Route::post('moj-profil/lozinka', [AuthenticationController::class, 'changePassword'])
         ->middleware('throttle:6,1')->name('profile.password');
-    Route::get('cnc-ulaz', fn () => redirect('/ponude/'))->name('cnc.entry');
     Route::get('supplier/procurement', [\App\Http\Controllers\SupplierProcurementController::class,'index'])->name('supplier.index');
     Route::get('supplier/procurement/{id}', [\App\Http\Controllers\SupplierProcurementController::class,'show'])->name('supplier.show');
     Route::post('supplier/procurement/{id}/event', [\App\Http\Controllers\SupplierProcurementController::class,'event'])->name('supplier.event');
