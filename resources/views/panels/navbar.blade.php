@@ -359,6 +359,12 @@
         </div>
         <h6 class="dropdown-header d-none d-sm-block">Upravljanje profilom</h6>
         <div class="dropdown-divider"></div>
+        @if (Auth::user()?->canAccessApplication('enalog'))
+          <a class="dropdown-item" href="{{ route('profile.show') }}">
+            <i class="me-50" data-feather="user"></i> Profil
+          </a>
+        @endif
+
         @if (Auth::check())
           <a class="dropdown-item" href="{{ route('auth.logout') }}"
             onclick="event.preventDefault(); document.getElementById('logout-form').submit();">

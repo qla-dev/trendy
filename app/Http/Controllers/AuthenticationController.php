@@ -11,10 +11,34 @@ use App\Models\Sanctum\PersonalAccessToken;
 
 class AuthenticationController extends Controller
 {
+    public function profile(Request $request)
+    {
+        $user = $request->user('web');
+        abort_unless($user->canAccessApplication('enalog'), 403);
+
+        return view('content.pages.my-profile', ['user' => $user]);
+    }
+
+    public function changeProfilePassword(Request $request)
+    {
+        $user = $request->user('web');
+        abort_unless($user->canAccessApplication('enalog'), 403);
+        $this->updateOwnPassword($request, $user);
+
+        return redirect()->route('profile.show')->with('status', 'Lozinka je promijenjena.');
+    }
+
     public function changePassword(Request $request)
     {
         $user = $request->user('web');
         abort_unless($user->isAdmin(), 403);
+        $this->updateOwnPassword($request, $user);
+
+        return response()->json(['success' => true]);
+    }
+
+    private function updateOwnPassword(Request $request, User $user): void
+    {
         $data = $request->validate([
             'current_password' => 'required|string|current_password:web',
             'password' => 'required|string|min:8|max:72|confirmed|different:current_password',
@@ -27,8 +51,6 @@ class AuthenticationController extends Controller
         $user->setRememberToken(\Illuminate\Support\Str::random(60));
         $user->save();
         $request->session()->regenerate();
-
-        return response()->json(['success' => true]);
     }
 
     // Login basic
