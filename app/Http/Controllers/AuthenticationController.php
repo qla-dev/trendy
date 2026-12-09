@@ -11,6 +11,31 @@ use App\Models\Sanctum\PersonalAccessToken;
 
 class AuthenticationController extends Controller
 {
+    public function profile(Request $request)
+    {
+        return view('content.pages.my-profile', ['user' => $request->user('web')]);
+    }
+
+    public function changePassword(Request $request)
+    {
+        $user = $request->user('web');
+        abort_unless($user->isAdmin(), 403);
+        $data = $request->validate([
+            'current_password' => 'required|string|current_password:web',
+            'password' => 'required|string|min:8|max:72|confirmed|different:current_password',
+        ], [
+            'current_password.current_password' => 'Trenutna lozinka nije ispravna.',
+            'password.confirmed' => 'Potvrda se ne podudara s novom lozinkom.',
+            'password.min' => 'Nova lozinka mora imati najmanje 8 znakova.',
+        ]);
+        $user->password = Hash::make($data['password']);
+        $user->setRememberToken(\Illuminate\Support\Str::random(60));
+        $user->save();
+        $request->session()->regenerate();
+
+        return redirect()->route('profile.show')->with('status', 'Lozinka je promijenjena.');
+    }
+
     // Login basic
     public function login_basic()
     {
@@ -141,7 +166,7 @@ class AuthenticationController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
         
-        return redirect()->route('auth-login-cover');
+        return $request->expectsJson() ? response()->json(['ok' => true]) : redirect()->route('auth-login-cover');
     }
 
     // Register basic
