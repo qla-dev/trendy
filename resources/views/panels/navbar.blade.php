@@ -359,10 +359,11 @@
         </div>
         <h6 class="dropdown-header d-none d-sm-block">Upravljanje profilom</h6>
         <div class="dropdown-divider"></div>
-        <a class="dropdown-item"
-          href="{{ route('profile.show') }}">
-          <i class="me-50" data-feather="user"></i> Moj profil
-        </a>
+        @if (Auth::user()?->canAccessApplication('enalog') && Auth::user()?->cncProfile?->aktivan)
+          <a class="dropdown-item" href="{{ url('/ponude/settings/account') }}">
+            <i class="me-50" data-feather="user"></i> Postavke računa
+          </a>
+        @endif
 
         @if (Auth::check())
           <a class="dropdown-item" href="{{ route('auth.logout') }}"

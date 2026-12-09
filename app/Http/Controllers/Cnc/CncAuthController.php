@@ -16,6 +16,7 @@ class CncAuthController extends Controller
             'id' => $user->id,
             'imePrezime' => $user->ime_prezime,
             'email' => $user->email,
+            'canChangePassword' => $request->user('web')->isAdmin(),
             'username' => $request->user('web')->username,
             'role' => $user->effectiveRole(),
             'aktivan' => $user->aktivan,

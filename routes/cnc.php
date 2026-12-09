@@ -8,6 +8,8 @@ Route::prefix('api/cnc')->group(function () {
 
     Route::middleware('cnc.auth')->group(function () {
         Route::post('/auth/logout', [\App\Http\Controllers\AuthenticationController::class, 'logout']);
+        Route::post('/auth/password', [\App\Http\Controllers\AuthenticationController::class, 'changePassword'])
+            ->middleware('throttle:6,1');
         Route::get('/auth/me', [CncAuthController::class, 'me']);
 
         // Customers

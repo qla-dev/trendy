@@ -34,6 +34,7 @@ import {
   type GeneralSettings,
 } from "../services/settings"
 
+import { Link } from "react-router-dom"
 import "./Settings.css"
 
 // ==========================================
@@ -1176,6 +1177,8 @@ function Settings() {
       </div>
 
       {/* ====================================== */}
+      <Link to="/settings/account" className="secondary-button">{t("Postavke računa")}</Link>
+
       {/* OPĆE KALKULACIJSKE POSTAVKE */}
       {/* ====================================== */}
 

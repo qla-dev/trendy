@@ -16,6 +16,7 @@ export type UserProfile = {
   uid: string
   imePrezime: string
   email: string
+  canChangePassword: boolean
   username?: string
   role: UserRole
   aktivan: boolean
@@ -50,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfile({
           uid: String(data.id),
           imePrezime: data.imePrezime || data.email || "Korisnik",
+          canChangePassword: data.canChangePassword === true,
           username: data.username,
           email: data.email || "",
           role,

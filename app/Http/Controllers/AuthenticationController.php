@@ -11,11 +11,6 @@ use App\Models\Sanctum\PersonalAccessToken;
 
 class AuthenticationController extends Controller
 {
-    public function profile(Request $request)
-    {
-        return view('content.pages.my-profile', ['user' => $request->user('web')]);
-    }
-
     public function changePassword(Request $request)
     {
         $user = $request->user('web');
@@ -33,7 +28,7 @@ class AuthenticationController extends Controller
         $user->save();
         $request->session()->regenerate();
 
-        return redirect()->route('profile.show')->with('status', 'Lozinka je promijenjena.');
+        return response()->json(['success' => true]);
     }
 
     // Login basic

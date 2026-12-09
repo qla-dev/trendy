@@ -3188,6 +3188,12 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
     "en": "Super administrator",
     "de": "Superadministrator"
   },
+  "Postavke računa": {"en": "Account settings", "de": "Kontoeinstellungen"},
+  "Trenutna lozinka": {"en": "Current password", "de": "Aktuelles Passwort"},
+  "Nova lozinka": {"en": "New password", "de": "Neues Passwort"},
+  "Potvrdi novu lozinku": {"en": "Confirm new password", "de": "Neues Passwort bestätigen"},
+  "Promijeni lozinku": {"en": "Change password", "de": "Passwort ändern"},
+  "Lozinka je promijenjena.": {"en": "Password changed.", "de": "Passwort geändert."},
   "Administrator": {
     "en": "Administrator",
     "de": "Administrator"
