@@ -57,7 +57,6 @@ Route::get('ponude/{any?}', function () {
 })->where('any', '.*');
 
 Route::middleware('auth:web')->group(function () {
-    Route::redirect('moj-profil', '/ponude/settings/account')->name('profile.show');
     Route::get('cnc-ulaz', fn () => redirect('/ponude/'))->name('cnc.entry');
     Route::get('supplier/procurement', [\App\Http\Controllers\SupplierProcurementController::class,'index'])->name('supplier.index');
     Route::get('supplier/procurement/{id}', [\App\Http\Controllers\SupplierProcurementController::class,'show'])->name('supplier.show');

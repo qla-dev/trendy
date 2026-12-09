@@ -170,7 +170,7 @@ function MainLayout() {
               <div className="header-avatar" aria-label={`Korisnik ${displayName}`}>
                 {avatar}
               </div>
-              <NavLink className="header-logout" to="/settings/account">{t("Postavke računa")}</NavLink>
+              <a className="header-logout" href="/moj-profil">{t("Moj profil")}</a>
               <button type="button" className="header-logout" onClick={handleLogout}>
                 {t("Odjava")}
               </button>

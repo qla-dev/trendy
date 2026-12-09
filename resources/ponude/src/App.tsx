@@ -13,7 +13,6 @@ import PositionHistory from './pages/PositionHistory'
 import Customers from './pages/Customers'
 import Materials from './pages/Materials'
 import Machines from './pages/Machines'
-import AccountSettings from './pages/AccountSettings'
 import Settings from './pages/Settings'
 import Treatments from './pages/Treatments'
 import UserManagement from './pages/UserManagement'
@@ -91,7 +90,6 @@ function App() {
             <Route path="/machines" element={<RequirePermission module="machines"><Machines /></RequirePermission>} />
             <Route path="/treatments" element={<RequirePermission module="treatments"><Treatments /></RequirePermission>} />
 
-            <Route path="/settings/account" element={<AccountSettings />} />
             <Route path="/settings" element={<RequireRole allowedRoles={['superadmin', 'admin']}><Settings /></RequireRole>} />
             <Route path="/users" element={<RequireRole allowedRoles={['superadmin', 'admin']}><UserManagement /></RequireRole>} />
             <Route path="/activity-log" element={<RequireRole allowedRoles={['superadmin', 'admin']}><ActivityLog /></RequireRole>} />
