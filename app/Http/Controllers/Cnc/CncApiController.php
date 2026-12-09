@@ -408,9 +408,31 @@ class CncApiController extends Controller
         return response()->json($quote);
     }
 
+    private function quoteData(Request $request): array
+    {
+        $request->validate([
+            'vrijeme_izrade_pocetak' => 'sometimes|nullable|date',
+            'vrijeme_izrade_kraj' => 'sometimes|nullable|date',
+        ]);
+
+        $data = $request->except('positions', 'historija_kontakata');
+        foreach (['vrijeme_izrade_pocetak', 'vrijeme_izrade_kraj'] as $field) {
+            $value = $data[$field] ?? null;
+            if (is_string($value) && preg_match('/(?:Z|[+-]\d{2}:?\d{2})$/i', $value)) {
+                // Format browser timestamps in the same time zone MySQL uses for the write.
+                $epoch = (new \DateTimeImmutable($value))->getTimestamp();
+                $data[$field] = (new CncQuote())->getConnection()->selectOne(
+                    'SELECT FROM_UNIXTIME(?) AS local_time', [$epoch], false
+                )->local_time;
+            }
+        }
+
+        return $data;
+    }
+
     public function storeQuote(Request $request): JsonResponse
     {
-        $data = $request->except('positions', 'historija_kontakata');
+        $data = $this->quoteData($request);
         $quote = CncQuote::create($data);
 
         if ($request->has('positions')) {
@@ -428,7 +450,7 @@ class CncApiController extends Controller
     public function updateQuote(Request $request, $id): JsonResponse
     {
         $quote = CncQuote::findOrFail($id);
-        $data = $request->except('positions', 'historija_kontakata');
+        $data = $this->quoteData($request);
         $quote->update($data);
 
         if ($request->has('positions')) {
