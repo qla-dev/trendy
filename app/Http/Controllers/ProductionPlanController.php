@@ -156,6 +156,10 @@ class ProductionPlanController extends Controller
                 'priorityOptions' => $priorityOptions,
                 'trendyGermanyNumberOptions' => $trendyGermanyNumberOptions,
                 'otherCustomerOptions' => $otherCustomerOptions,
+                'yearOptions' => DB::table(config('workorders.schema', 'dbo') . '.tHF_WOEx')
+                    ->whereNotNull('adSchedStartTime')
+                    ->selectRaw('DISTINCT YEAR(adSchedStartTime) AS plan_year')
+                    ->orderByDesc('plan_year')->pluck('plan_year'),
                 'statusOptions' => $statusOptions,
                 'creatorOptions' => $this->creatorOptions(),
             ],
@@ -237,17 +241,7 @@ class ProductionPlanController extends Controller
 
             $this->applyDeliveryRange($query, $deliveryDate, trim((string)($filters['isporuka_od'] ?? '')), trim((string)($filters['isporuka_do'] ?? '')));
 
-            $week = (int) ($filters['kw'] ?? 0);
-            $year = (int) ($filters['year'] ?? now()->year);
-            if ($year <= 0) {
-                $year = now()->year;
-            }
-
-            if ($week) {
-                $weekRange = $this->applyWeekFilter($query, $year, $week);
-            } else {
-                $query->whereYear('wo.adSchedStartTime', $year);
-            }
+            $weekRange = $this->applyPlanPeriod($query, $filters);
 
             $carryOverStart = $this->carryOverStart($weekRange ?? null);
 
@@ -307,6 +301,21 @@ class ProductionPlanController extends Controller
 
             return response()->json(['message' => 'Greška pri učitavanju plana proizvodnje.'], 500);
         }
+    }
+
+    private function applyPlanPeriod($query, array $filters): ?array
+    {
+        $year = (int) ($filters['year'] ?? 0);
+        $week = (int) ($filters['kw'] ?? 0);
+        if ($week && $year) {
+            return $this->applyWeekFilter($query, $year, $week);
+        }
+        if ($year) {
+            $query->whereYear('wo.adSchedStartTime', $year);
+        } elseif ($week) {
+            $query->whereRaw('DATEPART(ISO_WEEK, wo.adSchedStartTime) = ?', [$week]);
+        }
+        return null;
     }
 
     /**
@@ -640,17 +649,7 @@ class ProductionPlanController extends Controller
 
                 $this->applyDeliveryRange($query, $deliveryDate, trim((string)($filters['isporuka_od'] ?? '')), trim((string)($filters['isporuka_do'] ?? '')));
 
-                $year = (int) ($filters['year'] ?? now()->year);
-                if ($year <= 0) {
-                    $year = now()->year;
-                }
-
-                $week = (int) ($filters['kw'] ?? 0);
-                if ($week) {
-                    $weekRange = $this->applyWeekFilter($query, $year, $week);
-                } else {
-                    $query->whereYear('wo.adSchedStartTime', $year);
-                }
+                $weekRange = $this->applyPlanPeriod($query, $filters);
             }
 
             $sorts = ['sifra_crtez' => 'wo.acIdent', 'cijena_eur' => 'cijena_eur', 'ukupno_eur' => 'ukupno_eur',
