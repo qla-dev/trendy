@@ -27,7 +27,6 @@ function MainLayout() {
   async function handleLogout() {
     try {
       await logout()
-      navigate('/login', { replace: true })
     } catch (error) {
       console.error('Greška pri odjavi:', error)
       window.alert('Odjava nije uspjela. Pokušajte ponovo.')
@@ -165,12 +164,13 @@ function MainLayout() {
             <LanguageSwitcher />
             <div className="header-user">
               <div className="header-user-info">
-                <strong>{displayName}</strong>
+                <strong>{displayName}{profile?.username ? ` (${profile.username})` : ""}</strong>
                 <span>{roleLabel}</span>
               </div>
               <div className="header-avatar" aria-label={`Korisnik ${displayName}`}>
                 {avatar}
               </div>
+              <a className="header-logout" href="/moj-profil">{t("Moj profil")}</a>
               <button type="button" className="header-logout" onClick={handleLogout}>
                 {t("Odjava")}
               </button>

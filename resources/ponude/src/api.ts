@@ -1,21 +1,5 @@
 const API_BASE = '/api/cnc'
 
-function getToken(): string | null {
-  return localStorage.getItem('cnc_token')
-}
-
-export function setToken(token: string): void {
-  localStorage.setItem('cnc_token', token)
-}
-
-export function clearToken(): void {
-  localStorage.removeItem('cnc_token')
-}
-
-export function hasToken(): boolean {
-  return !!getToken()
-}
-
 async function request<T = any>(
   method: string,
   path: string,
@@ -26,9 +10,9 @@ async function request<T = any>(
     'Content-Type': 'application/json',
   }
 
-  const token = getToken()
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`
+  const csrf = document.cookie.split('; ').find(cookie => cookie.startsWith('XSRF-TOKEN='))
+  if (csrf && method !== 'GET') {
+    headers['X-XSRF-TOKEN'] = decodeURIComponent(csrf.slice('XSRF-TOKEN='.length))
   }
 
   const response = await fetch(`${API_BASE}${path}`, {
@@ -38,8 +22,7 @@ async function request<T = any>(
   })
 
   if (response.status === 401) {
-    clearToken()
-    window.location.href = '/ponude/login'
+    window.location.replace('/cnc-ulaz')
     throw new Error('Unauthorized')
   }
 

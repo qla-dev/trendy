@@ -12,7 +12,7 @@ import {
 import {
   createManagedUser,
   getManagedUsers,
-  sendManagedUserPasswordReset,
+  linkManagedUser,
   updateManagedUser,
   type ManagedUser,
 } from "../services/users"
@@ -21,7 +21,6 @@ import "./UserManagement.css"
 type UserFormState = {
   imePrezime: string
   email: string
-  password: string
   aktivan: boolean
   permissions: UserPermissions
 }
@@ -30,7 +29,6 @@ function createEmptyForm(): UserFormState {
   return {
     imePrezime: "",
     email: "",
-    password: "",
     aktivan: true,
     permissions: createDefaultPermissions(),
   }
@@ -48,7 +46,6 @@ function UserManagement() {
   const [users, setUsers] = useState<ManagedUser[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [sendingResetUid, setSendingResetUid] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingUid, setEditingUid] = useState<string | null>(null)
   const [form, setForm] = useState<UserFormState>(createEmptyForm)
@@ -95,7 +92,6 @@ function UserManagement() {
     setForm({
       imePrezime: user.imePrezime,
       email: user.email,
-      password: "",
       aktivan: user.aktivan,
       permissions: user.permissions,
     })
@@ -143,20 +139,10 @@ function UserManagement() {
     setMessage("")
 
     const name = form.imePrezime.trim()
-    const email = form.email.trim().toLowerCase()
-    if (name.length < 2) {
+    if (editingUid && name.length < 2) {
       setError("Unesi ime i prezime korisnika.")
       return
     }
-    if (!editingUid && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError("Unesi ispravnu e-mail adresu.")
-      return
-    }
-    if (!editingUid && form.password.length < 8) {
-      setError("Početna lozinka mora imati najmanje 8 znakova.")
-      return
-    }
-
     const dependencyError = validatePermissionDependencies(form.permissions)
     if (dependencyError) {
       setError(dependencyError)
@@ -175,12 +161,10 @@ function UserManagement() {
         setMessage("Korisnički podaci i privilegije su sačuvani.")
       } else {
         await createManagedUser({
-          imePrezime: name,
-          email,
-          password: form.password,
+          login: form.email.trim(),
           permissions: form.permissions,
         })
-        setMessage("Korisnički račun je uspješno kreiran.")
+        setMessage("CNC pristup je dodijeljen.")
       }
 
       setModalOpen(false)
@@ -208,22 +192,15 @@ function UserManagement() {
     }
   }
 
-  async function handlePasswordReset(user: ManagedUser) {
-    const confirmed = window.confirm(
-      `Poslati e-mail za promjenu lozinke na adresu ${user.email}?`,
-    )
-    if (!confirmed) return
-
+  async function linkAccount(user: ManagedUser) {
+    const login = window.prompt(`eNalog korisničko ime ili e-mail za CNC profil ${user.imePrezime} (${user.email})`)
+    if (!login?.trim()) return
     try {
-      setSendingResetUid(user.uid)
-      await sendManagedUserPasswordReset(user.email)
-      setMessage(`E-mail za promjenu lozinke poslan je na ${user.email}.`)
-      setError("")
-    } catch (resetError) {
-      console.error("Greška pri slanju e-maila za promjenu lozinke:", resetError)
-      setError("Lozinku nije moguće promijeniti. Provjeri prava pristupa.")
-    } finally {
-      setSendingResetUid(null)
+      await linkManagedUser(user.uid, login.trim())
+      await loadUsers()
+      setMessage("CNC profil je povezan.")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Povezivanje nije uspjelo.")
     }
   }
 
@@ -233,10 +210,10 @@ function UserManagement() {
         <div>
           <p className="user-management-eyebrow">{t("ADMINISTRACIJA SISTEMA")}</p>
           <h1>{t("Korisnici i privilegije")}</h1>
-          <p>{t("Dodavanje korisničkih računa, dodjela pristupa i deaktiviranje naloga.")}</p>
+          <p>{t("CNC pristup i privilegije postojećih eNalog korisnika.")}</p>
         </div>
         <button type="button" className="user-management-primary" onClick={openCreateForm}>
-          {t("＋ Novi korisnik")}</button>
+          {t("Dodijeli CNC pristup")}</button>
       </div>
 
       {message && <div className="user-management-alert is-success" role="status">{message}</div>}
@@ -277,7 +254,7 @@ function UserManagement() {
               <tbody>
                 {filteredUsers.map((user) => (
                   <tr key={user.uid}>
-                    <td><strong>{user.imePrezime || "Bez imena"}</strong></td>
+                    <td><strong>{user.imePrezime || "Bez imena"}</strong>{user.username && <small> ({user.username})</small>}</td>
                     <td>{user.email}</td>
                     <td>{user.role === "admin" ? t("Administrator") : t("Kalkulant")}</td>
                     <td>
@@ -288,17 +265,11 @@ function UserManagement() {
                     <td>{user.role === "admin" ? t("Sva prava") : `${getEnabledPermissionCount(user.permissions)} ${t("privilegija")}`}</td>
                     <td>
                       <div className="user-table-actions">
+                        {!user.linked && <button className="user-action-button" onClick={() => void linkAccount(user)}>Poveži eNalog račun</button>}
                         {user.role !== "admin" && (
                           <>
                             <button type="button" className="user-action-button" onClick={() => openEditForm(user)}>{t("Uredi")}</button>
-                            <button
-                              type="button"
-                              className="user-action-button"
-                              onClick={() => void handlePasswordReset(user)}
-                              disabled={sendingResetUid === user.uid}
-                            >
-                              {sendingResetUid === user.uid ? "Slanje..." : t("Reset lozinke")}
-                            </button>
+
                           </>
                         )}
                         {user.role === "admin" && <span className="user-admin-lock">{t("Zaštićen račun")}</span>}
@@ -331,36 +302,9 @@ function UserManagement() {
 
             <form onSubmit={handleSave}>
               <div className="user-form-grid">
-                <label>
-                  {t("Ime i prezime")}<input
-                    type="text"
-                    maxLength={100}
-                    value={form.imePrezime}
-                    onChange={(event) => setForm((current) => ({ ...current, imePrezime: event.target.value }))}
-                    required
-                  />
-                </label>
-                <label>
-                  {t("E-mail adresa")}<input
-                    type="email"
-                    value={form.email}
-                    onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
-                    disabled={Boolean(editingUid)}
-                    required
-                  />
-                </label>
-                {!editingUid && (
-                  <label>
-                    {t("Početna lozinka")}<input
-                      type="password"
-                      minLength={8}
-                      maxLength={128}
-                      autoComplete="new-password"
-                      value={form.password}
-                      onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
-                      required
-                    />
-                    <small>{t("Najmanje 8 znakova. Korisnik kasnije može zatražiti novu lozinku putem e-maila.")}</small>
+                {editingUid ? <strong>{form.imePrezime}</strong> : (
+                  <label>eNalog korisničko ime ili e-mail
+                    <input value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} required />
                   </label>
                 )}
                 {editingUid && (
@@ -414,7 +358,7 @@ function UserManagement() {
               <div className="user-modal-footer">
                 <button type="button" className="user-management-secondary" onClick={closeForm} disabled={saving}>{t("Odustani")}</button>
                 <button type="submit" className="user-management-primary" disabled={saving}>
-                  {saving ? t("Spremanje...") : editingUid ? t("Sačuvaj izmjene") : t("Kreiraj korisnika")}
+                  {saving ? t("Spremanje...") : editingUid ? t("Sačuvaj izmjene") : t("Dodijeli pristup")}
                 </button>
               </div>
             </form>

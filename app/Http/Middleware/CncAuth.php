@@ -2,8 +2,6 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\Cnc\CncPersonalAccessToken;
-use App\Models\Cnc\CncUser;
 use Closure;
 use Illuminate\Http\Request;
 
@@ -11,30 +9,16 @@ class CncAuth
 {
     public function handle(Request $request, Closure $next)
     {
-        $token = $request->bearerToken();
-
-        if (!$token) {
-            return response()->json(['error' => 'Unauthorized'], 401);
+        $account = $request->user('web');
+        if (!$account) {
+            return response()->json(['message' => 'Potrebna je prijava u eNalog.'], 401);
         }
-
-        $hashedToken = hash('sha256', $token);
-        $accessToken = CncPersonalAccessToken::where('token', $hashedToken)->first();
-
-        if (!$accessToken) {
-            return response()->json(['error' => 'Invalid token'], 401);
-        }
-
-        $user = CncUser::find($accessToken->cnc_user_id);
-
-        if (!$user || !$user->aktivan) {
-            return response()->json(['error' => 'Account inactive'], 403);
-        }
-
-        $accessToken->update(['last_used_at' => now()]);
-
-        $request->attributes->set('cnc_user', $user);
-        $request->attributes->set('cnc_token', $accessToken);
-
+        abort_unless($account->canAccessApplication('enalog'), 403);
+        $profile = $account->cncProfile;
+        abort_unless($profile && $profile->aktivan, 403, 'Ovom eNalog računu nije dodijeljen aktivan CNC pristup.');
+        $profile->ime_prezime = $account->name ?: $account->username;
+        $profile->email = $account->email ?? '';
+        $request->attributes->set('cnc_user', $profile);
         return $next($request);
     }
 }

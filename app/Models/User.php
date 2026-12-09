@@ -61,6 +61,11 @@ class User extends Authenticatable
         return $this->belongsTo(Company::class);
     }
 
+    public function cncProfile()
+    {
+        return $this->hasOne(\App\Models\Cnc\CncUser::class, 'enalog_user_id');
+    }
+
     public function canAccessApplication(string $application): bool
     {
         // Existing accounts continue to work while the company rollout is pending.

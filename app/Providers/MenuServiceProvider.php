@@ -107,6 +107,21 @@ class MenuServiceProvider extends ServiceProvider
                     fn ($item) => ($item->slug ?? '') !== 'app-role-list'));
             }
 
+            $account = Auth::user();
+            $hasCnc = $account && $account->canAccessApplication('enalog') && !$account->hasRole(\App\Models\User::ROLE_SUPPLIER)
+                && $account->cncProfile?->aktivan;
+            $cncSlug = 'app-cnc-ponude';
+            if (!$hasCnc) {
+                $verticalMenuCopy->menu = array_values(array_filter($verticalMenuCopy->menu, fn ($item) => ($item->slug ?? '') !== $cncSlug));
+            } elseif (!in_array($cncSlug, array_column($verticalMenuCopy->menu, 'slug'), true)) {
+                foreach ($verticalMenuData->menu as $item) {
+                    if (($item->slug ?? '') === $cncSlug) {
+                        $verticalMenuCopy->menu[] = $item;
+                        break;
+                    }
+                }
+            }
+
             $view->with([
                 'menuData' => [$verticalMenuCopy, Auth::check() && Auth::user()->getRole() === \App\Models\User::ROLE_SUPPLIER ? $verticalMenuCopy : $horizontalMenuData],
                 'aiTokenNavbarCount' => $aiTokenNavbarCount,
@@ -231,7 +246,7 @@ class MenuServiceProvider extends ServiceProvider
             return $menuData;
         }
 
-        $qlaDevOnlySlugs = Auth::user()?->isAdmin() ? [] : ['app-cnc-ponude'];
+        $qlaDevOnlySlugs = [];
         // FAZA 3 probni rad: Rad operatera vidi samo qla.dev (i lokalni test korisnici).
         if (!(Auth::check() && method_exists(Auth::user(), 'canSeeFaza3Preview') && Auth::user()->canSeeFaza3Preview())) {
             $qlaDevOnlySlugs[] = 'app-operator-work';
