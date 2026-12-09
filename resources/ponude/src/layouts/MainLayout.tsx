@@ -170,7 +170,6 @@ function MainLayout() {
               <div className="header-avatar" aria-label={`Korisnik ${displayName}`}>
                 {avatar}
               </div>
-              <a className="header-logout" href="/moj-profil">{t("Moj profil")}</a>
               <button type="button" className="header-logout" onClick={handleLogout}>
                 {t("Odjava")}
               </button>

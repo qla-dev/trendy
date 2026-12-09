@@ -359,11 +359,6 @@
         </div>
         <h6 class="dropdown-header d-none d-sm-block">Upravljanje profilom</h6>
         <div class="dropdown-divider"></div>
-        <a class="dropdown-item"
-          href="{{ Route::has('profile.show') ? route('profile.show') : 'javascript:void(0)' }}">
-          <i class="me-50" data-feather="user"></i> Profil
-        </a>
-
         @if (Auth::check())
           <a class="dropdown-item" href="{{ route('auth.logout') }}"
             onclick="event.preventDefault(); document.getElementById('logout-form').submit();">
