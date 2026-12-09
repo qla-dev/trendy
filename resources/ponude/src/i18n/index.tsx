@@ -3184,6 +3184,10 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
     "en": "TG-2026-001",
     "de": "TG-2026-001"
   },
+  "Superadministrator": {
+    "en": "Super administrator",
+    "de": "Superadministrator"
+  },
   "Administrator": {
     "en": "Administrator",
     "de": "Administrator"

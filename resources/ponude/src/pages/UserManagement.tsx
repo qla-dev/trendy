@@ -2,6 +2,8 @@ import { useLanguage } from "../i18n"
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import {
   ACTION_LABELS,
+  isAdministrator,
+  roleLabels,
   createDefaultPermissions,
   PERMISSION_GROUPS,
   validatePermissionDependencies,
@@ -87,7 +89,7 @@ function UserManagement() {
   }
 
   function openEditForm(user: ManagedUser) {
-    if (user.role === "admin") return
+    if (isAdministrator(user.role)) return
     setEditingUid(user.uid)
     setForm({
       imePrezime: user.imePrezime,
@@ -256,23 +258,23 @@ function UserManagement() {
                   <tr key={user.uid}>
                     <td><strong>{user.imePrezime || "Bez imena"}</strong>{user.username && <small> ({user.username})</small>}</td>
                     <td>{user.email}</td>
-                    <td>{user.role === "admin" ? t("Administrator") : t("Kalkulant")}</td>
+                    <td>{t(roleLabels[user.role])}</td>
                     <td>
                       <span className={`user-status ${user.aktivan ? "is-active" : "is-inactive"}`}>
                         {user.aktivan ? t("Aktivan") : t("Neaktivan")}
                       </span>
                     </td>
-                    <td>{user.role === "admin" ? t("Sva prava") : `${getEnabledPermissionCount(user.permissions)} ${t("privilegija")}`}</td>
+                    <td>{isAdministrator(user.role) ? t("Sva prava") : `${getEnabledPermissionCount(user.permissions)} ${t("privilegija")}`}</td>
                     <td>
                       <div className="user-table-actions">
                         {!user.linked && <button className="user-action-button" onClick={() => void linkAccount(user)}>Poveži eNalog račun</button>}
-                        {user.role !== "admin" && (
+                        {!isAdministrator(user.role) && (
                           <>
                             <button type="button" className="user-action-button" onClick={() => openEditForm(user)}>{t("Uredi")}</button>
 
                           </>
                         )}
-                        {user.role === "admin" && <span className="user-admin-lock">{t("Zaštićen račun")}</span>}
+                        {isAdministrator(user.role) && <span className="user-admin-lock">{t("Zaštićen račun")}</span>}
                       </div>
                     </td>
                   </tr>

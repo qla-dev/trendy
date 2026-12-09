@@ -578,7 +578,7 @@ class CncApiController extends Controller
                 'linked' => $u->enalog_user_id !== null,
                 'username' => $u->account?->username,
                 'email' => $u->account ? ($u->account->email ?: $u->account->username) : $u->email,
-                'role' => $u->role,
+                'role' => $u->effectiveRole(),
                 'aktivan' => $u->aktivan,
                 'permissions' => $u->permissions ?? [],
             ]);
@@ -617,6 +617,7 @@ class CncApiController extends Controller
     public function updateUser(Request $request, $id): JsonResponse
     {
         $user = CncUser::findOrFail($id);
+        abort_if($user->effectiveRole() === 'superadmin', 403, 'Zaštićen superadministratorski račun.');
         $data = $request->validate([
             'ime_prezime' => 'sometimes|string|min:2|max:100',
             'aktivan' => 'boolean',

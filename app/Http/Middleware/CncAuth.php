@@ -16,6 +16,7 @@ class CncAuth
         abort_unless($account->canAccessApplication('enalog'), 403);
         $profile = $account->cncProfile;
         abort_unless($profile && $profile->aktivan, 403, 'Ovom eNalog računu nije dodijeljen aktivan CNC pristup.');
+        $profile->setRelation('account', $account);
         $profile->ime_prezime = $account->name ?: $account->username;
         $profile->email = $account->email ?? '';
         $request->attributes->set('cnc_user', $profile);

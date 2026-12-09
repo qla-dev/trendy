@@ -1,4 +1,14 @@
-export type UserRole = "admin" | "kalkulant"
+export type UserRole = "superadmin" | "admin" | "kalkulant"
+
+export const roleLabels: Record<UserRole, string> = {
+  superadmin: "Superadministrator",
+  admin: "Administrator",
+  kalkulant: "Kalkulant",
+}
+
+export function isAdministrator(role?: UserRole): boolean {
+  return role === "superadmin" || role === "admin"
+}
 
 export type PermissionAction = "view" | "create" | "update" | "delete"
 
@@ -126,7 +136,7 @@ export function hasPermission(
   action: PermissionAction,
 ): boolean {
   if (!profile) return false
-  if (profile.role === "admin") return true
+  if (isAdministrator(profile.role)) return true
   return profile.permissions?.[module]?.[action] === true
 }
 

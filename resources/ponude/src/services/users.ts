@@ -28,19 +28,20 @@ interface UpdateManagedUserInput {
 
 export async function getManagedUsers(): Promise<ManagedUser[]> {
   const data = await api.get<any[]>('/users')
-  return data.map((u) => ({
+  return data.map<ManagedUser>((u) => ({
     uid: String(u.id),
     linked: u.linked,
     username: u.username,
     imePrezime: u.imePrezime ?? u.ime_prezime ?? "",
     email: u.email ?? "",
-    role: u.role === "admin" ? "admin" : "kalkulant" as UserRole,
+    role: u.role === "admin" || u.role === "superadmin" ? u.role : "kalkulant",
     aktivan: u.aktivan === true,
     permissions: normalizePermissions(u.permissions),
     createdAt: u.created_at,
     updatedAt: u.updated_at,
   })).sort((a, b) => {
-    if (a.role !== b.role) return a.role === "admin" ? -1 : 1
+    const rank = { superadmin: 0, admin: 1, kalkulant: 2 }
+    if (a.role !== b.role) return rank[a.role] - rank[b.role]
     if (a.aktivan !== b.aktivan) return a.aktivan ? -1 : 1
     return a.imePrezime.localeCompare(b.imePrezime, "bs")
   })

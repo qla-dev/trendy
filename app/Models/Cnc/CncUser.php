@@ -33,6 +33,14 @@ class CncUser extends Model
         'permissions' => 'array',
     ];
 
+    public function effectiveRole(): string
+    {
+        if ($this->role === 'admin' && $this->account?->username === 'qla.dev') {
+            return 'superadmin';
+        }
+        return $this->role;
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === 'admin';

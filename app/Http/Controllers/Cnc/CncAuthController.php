@@ -17,7 +17,7 @@ class CncAuthController extends Controller
             'imePrezime' => $user->ime_prezime,
             'email' => $user->email,
             'username' => $request->user('web')->username,
-            'role' => $user->role,
+            'role' => $user->effectiveRole(),
             'aktivan' => $user->aktivan,
             'permissions' => $user->permissions ?? [],
         ]);

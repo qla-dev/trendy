@@ -2,7 +2,7 @@ import { useLanguage } from "../i18n"
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { LanguageSwitcher } from "../i18n"
 import { useAuth } from '../auth/AuthContext'
-import { hasPermission } from '../auth/permissions'
+import { hasPermission, isAdministrator, roleLabels } from '../auth/permissions'
 import './MainLayout.css'
 import './AuthHeader.css'
 
@@ -11,11 +11,11 @@ function MainLayout() {
 
   const { profile, logout } = useAuth()
   const navigate = useNavigate()
-  const isAdmin = profile?.role === 'admin'
+  const isAdmin = isAdministrator(profile?.role)
   const can = (module: Parameters<typeof hasPermission>[1], action: Parameters<typeof hasPermission>[2] = 'view') =>
     hasPermission(profile, module, action)
   const displayName = profile?.imePrezime || profile?.email || 'Korisnik'
-  const roleLabel = isAdmin ? t('Administrator') : t('Kalkulant')
+  const roleLabel = t(roleLabels[profile?.role ?? 'kalkulant'])
   const avatar = displayName
     .split(/\s+/)
     .filter(Boolean)

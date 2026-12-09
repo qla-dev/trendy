@@ -41,7 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api.get('/auth/me')
       .then((data) => {
         const role = data.role
-        if (role !== "admin" && role !== "kalkulant") {
+        if (role !== "superadmin" && role !== "admin" && role !== "kalkulant") {
           setError("Korisnički nalog nema važeću ulogu.")
           setLoading(false)
           return

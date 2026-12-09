@@ -90,10 +90,10 @@ function App() {
             <Route path="/machines" element={<RequirePermission module="machines"><Machines /></RequirePermission>} />
             <Route path="/treatments" element={<RequirePermission module="treatments"><Treatments /></RequirePermission>} />
 
-            <Route path="/settings" element={<RequireRole allowedRoles={['admin']}><Settings /></RequireRole>} />
-            <Route path="/users" element={<RequireRole allowedRoles={['admin']}><UserManagement /></RequireRole>} />
-            <Route path="/activity-log" element={<RequireRole allowedRoles={['admin']}><ActivityLog /></RequireRole>} />
-            <Route path="/pdf-designer" element={<RequireRole allowedRoles={['admin']}><PdfDesigner /></RequireRole>} />
+            <Route path="/settings" element={<RequireRole allowedRoles={['superadmin', 'admin']}><Settings /></RequireRole>} />
+            <Route path="/users" element={<RequireRole allowedRoles={['superadmin', 'admin']}><UserManagement /></RequireRole>} />
+            <Route path="/activity-log" element={<RequireRole allowedRoles={['superadmin', 'admin']}><ActivityLog /></RequireRole>} />
+            <Route path="/pdf-designer" element={<RequireRole allowedRoles={['superadmin', 'admin']}><PdfDesigner /></RequireRole>} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />
