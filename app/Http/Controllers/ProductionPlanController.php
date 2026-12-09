@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Log;
 
 class ProductionPlanController extends Controller
 {
+    private const PLAN_START_DATE = '20260101';
+
     private function applyCreatorFilter($query, array $filters): void
     {
         $id = trim((string) ($filters['kreirao'] ?? ''));
@@ -157,7 +159,7 @@ class ProductionPlanController extends Controller
                 'trendyGermanyNumberOptions' => $trendyGermanyNumberOptions,
                 'otherCustomerOptions' => $otherCustomerOptions,
                 'yearOptions' => DB::table(config('workorders.schema', 'dbo') . '.tHF_WOEx')
-                    ->whereNotNull('adSchedStartTime')
+                    ->where('adSchedStartTime', '>=', self::PLAN_START_DATE)
                     ->selectRaw('DISTINCT YEAR(adSchedStartTime) AS plan_year')
                     ->orderByDesc('plan_year')->pluck('plan_year'),
                 'statusOptions' => $statusOptions,
@@ -175,6 +177,10 @@ class ProductionPlanController extends Controller
             $deliveryDate = $this->deliveryDateExpression();
 
             $query = DB::table($schema . '.tHF_WOEx as wo')
+                ->where(function ($period) {
+                    $period->where('wo.adSchedStartTime', '>=', self::PLAN_START_DATE)
+                        ->orWhereNull('wo.adSchedStartTime');
+                })
                 ->leftJoin($schema . '.tHE_SetDeliveryPriority as priority', 'priority.anPriority', '=', 'wo.anPriority')
                 ->leftJoin($schema . '.tHE_Order as sales_order', 'sales_order.acKey', '=', 'wo.acLnkKey')
                 ->leftJoin($schema . '.tHE_OrderItem as order_item', function ($join) {
@@ -608,6 +614,10 @@ class ProductionPlanController extends Controller
             $deliveryDate = $this->deliveryDateExpression();
 
             $query = DB::table($schema . '.tHF_WOEx as wo')
+                ->where(function ($period) {
+                    $period->where('wo.adSchedStartTime', '>=', self::PLAN_START_DATE)
+                        ->orWhereNull('wo.adSchedStartTime');
+                })
                 ->leftJoin($schema . '.tHE_SetDeliveryPriority as priority', 'priority.anPriority', '=', 'wo.anPriority')
                 ->leftJoin($schema . '.tHE_Order as sales_order', 'sales_order.acKey', '=', 'wo.acLnkKey')
                 ->leftJoin($schema . '.tHE_OrderItem as order_item', function ($join) {
