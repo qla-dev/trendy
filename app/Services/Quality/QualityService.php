@@ -295,6 +295,46 @@ class QualityService
         return $blockers;
     }
 
+    /**
+     * Nalaz kontrole za zaključivanje RN-a. Null znači da RN nema nijedan
+     * nalaz, pa zaključivanje ostaje na ručno unesenim prijemima.
+     * Inače: odobreno ide u 6100 (vp), škart u 7100 (scrap), a nepregledani
+     * komadi i neriješena dorada blokiraju zaključivanje.
+     */
+    public function closingQuantities(string $workOrderKey, mixed $planQuantity): ?array
+    {
+        $key = trim($workOrderKey);
+        $data = $this->store->read();
+        $hasFindings = false;
+        foreach ($data['findings'] as $finding) {
+            if ($finding['work_order_key'] === $key) {
+                $hasFindings = true;
+                break;
+            }
+        }
+        if (!$hasFindings) {
+            return null;
+        }
+
+        $summary = $this->summarize($data, $key, $this->safeQuantity($planQuantity));
+        $blocking = [];
+        if (bccomp($summary['remaining'], '0', self::SCALE) > 0) {
+            $blocking[] = 'Kontrola nije pregledala ' . self::display($summary['remaining']) . ' kom (pregledano '
+                . self::display($summary['inspected']) . ' od ' . self::display($summary['plan']) . ').';
+        }
+        $blocking = array_merge($blocking, $this->closingBlockers($key));
+
+        $receipts = [];
+        if (bccomp($summary['approved'], '0', self::SCALE) > 0) {
+            $receipts[] = ['target' => 'vp', 'quantity' => $summary['approved']];
+        }
+        if (bccomp($summary['scrap'], '0', self::SCALE) > 0) {
+            $receipts[] = ['target' => 'scrap', 'quantity' => $summary['scrap']];
+        }
+
+        return ['summary' => $summary, 'receipts' => $receipts, 'blocking' => $blocking];
+    }
+
     public function summarize(array $data, string $key, string $plan): array
     {
         $inspected = bcadd('0', '0', self::SCALE);

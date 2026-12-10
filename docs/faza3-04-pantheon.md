@@ -73,6 +73,24 @@ Vedin kod nije na `main` (necommitan na `D:\trendy`). Zato je integracija samo i
 - `ProtectionExecutionService::publishQuality($locator, ['request_id' => $finding['id'], 'source_reference' => 'quality:' . $finding['id'], 'revision' => $summary['revision'], 'approved_quantity' => $summary['approved']], $user)`. `revision` strogo raste, a `approved_quantity` je kumulativna.
 - `WorkOrderScrapService::act($locator, 'report', ['request_id' => <uuid iz finding id>, 'quantity' => $finding['scrap'], 'reason' => $finding['reason'], 'operation_qid' => checkpoint, 'source_reference' => 'quality:' . $finding['id']])` kad je škart > 0. Tek tada škart iz kontrole ide u 7100 (Vedin 06).
 
+## Zaključivanje RN-a iz nalaza kontrole (10. 12. 2026.)
+
+Dogovor s Vedom: kontrola unosi škart, a zaključivanje ne smije proći prije završene kontrole. Dok Vedin kod ne bude na `main`, veza je privremeno u našem kodu:
+
+- `QualityService::closingQuantities($key, $plan)` vraća `null` kad RN nema nalaz kontrole. Tada sve ostaje kao prije.
+- Kad nalaz postoji:
+  - odobreno ide u 6100 (`vp`), a škart u 7100 (`scrap`);
+  - nepregledani komadi i neriješena dorada blokiraju zaključivanje za svakog korisnika, i ručno i iz intervala.
+- `WorkOrderClosingService::close()` zamjenjuje prijeme iz modala količinama iz kontrole. Razlika se loguje.
+- Modal Zaključi RN popunjava i zaključava polja prijema i piše odakle su količine.
+- Na TESTNA (RN 5050, rollback): 6100 = 8 kom, a 7100 = 1 kom, s istom cijenom po komadu.
+
+**Kad Vedo pusha 06–09:** njegov `WorkOrderScrapService::closingReceipts` i `WorkOrderReadinessService` preuzimaju 7100 i blokadu. Tada treba:
+
+1. vezati `QualityEvents` na njegove servise (gore);
+2. ukloniti zamjenu prijema u `close()`;
+3. paziti da škart ne uđe dvaput, jednom iz kontrole i jednom iz njegove evidencije.
+
 ## Testovi
 
 - `QualityServiceTest`, 6 testova:

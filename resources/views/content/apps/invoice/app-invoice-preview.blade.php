@@ -4888,10 +4888,43 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
       return pad(date.getDate()) + '.' + pad(date.getMonth() + 1) + '. ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
     }
 
+    // Task 04/05: kad RN ima nalaz kontrole, prijemi su iz kontrole i ne mijenjaju se ručno.
+    function applyClosingQualityReceipts(quality) {
+      var table = document.getElementById('close-work-order-receipts-table');
+      var addButton = document.getElementById('wo-close-add-scrap-receipt-btn');
+      var note = document.getElementById('wo-close-quality-receipts-note');
+      if (!table || !quality) return;
+      var quantities = { vp: '', scrap: '' };
+      (quality.receipts || []).forEach(function (receipt) {
+        quantities[receipt.target] = String(Number(receipt.quantity));
+      });
+      if (quantities.scrap !== '') addScrapReceiptRow();
+      ['vp', 'scrap'].forEach(function (target) {
+        var row = table.querySelector('tr[data-receipt-target="' + target + '"]');
+        if (!row) return;
+        if (target === 'scrap' && quantities.scrap === '') { row.remove(); return; }
+        var input = row.querySelector('.wo-close-receipt-quantity');
+        if (input) { input.value = quantities[target] || '0'; input.readOnly = true; }
+        var remove = row.querySelector('.wo-close-remove-scrap-receipt-btn');
+        if (remove) remove.remove();
+      });
+      if (addButton) addButton.disabled = true;
+      if (!note) {
+        note = document.createElement('div');
+        note.id = 'wo-close-quality-receipts-note';
+        note.className = 'border border-info rounded p-1 mb-1 small';
+        table.closest('.table-responsive').before(note);
+      }
+      var summary = quality.summary || {};
+      note.textContent = 'Količine su iz kontrole kvaliteta: odobreno ' + Number(summary.approved || 0)
+        + ' kom ide u 6100, škart ' + Number(summary.scrap || 0) + ' kom ide u 7100. Ispravka se radi na kontroli, ne ovdje.';
+    }
+
     function renderClosingMeasuredWork(data) {
       var container = document.getElementById('wo-close-measured-work');
       var manual = document.getElementById('wo-close-manual-operations');
       if (!container || !manual) return;
+      applyClosingQualityReceipts(data && data.quality);
 
       var measured = data && data.mode === 'intervals';
       closeMeasuredWork.mode = measured ? 'intervals' : 'manual';

@@ -182,6 +182,30 @@ class QualityServiceTest extends TestCase
         $this->assertSame([1, 2, 3], array_column($this->events, 'revision'));
     }
 
+    public function test_closing_quantities_take_approved_to_6100_and_scrap_to_7100_and_block_until_done(): void
+    {
+        $this->assertNull($this->service->closingQuantities('2660000999001', '100'));
+
+        $result = $this->inspect(['inspected' => '60', 'accepted' => '57', 'repair' => '2', 'scrap' => '1', 'reason' => 'Ogrebotina', 'repair_item_qid' => 920]);
+        $partial = $this->service->closingQuantities('2660000999001', '100');
+        $this->assertCount(2, $partial['blocking']);
+        $this->assertStringContainsString('nije pregledala 40 kom', $partial['blocking'][0]);
+        $this->assertStringContainsString('Dorada 2 kom na OP20', $partial['blocking'][1]);
+
+        $this->inspect(['inspected' => '40', 'accepted' => '39', 'scrap' => '1', 'reason' => 'Pukotina']);
+        $repairId = $result['finding']['opened_repair_id'];
+        $this->service->completeRepairWork('2660000999001', $repairId, ['user_name' => 'Operater']);
+        $this->assertCount(1, $this->service->closingQuantities('2660000999001', '100')['blocking']);
+        $this->inspect(['repair_id' => $repairId, 'inspected' => '2', 'accepted' => '1', 'scrap' => '1', 'reason' => 'Ne može se popraviti']);
+
+        $done = $this->service->closingQuantities('2660000999001', '100');
+        $this->assertSame([], $done['blocking']);
+        $this->assertSame([
+            ['target' => 'vp', 'quantity' => '97.000000'],
+            ['target' => 'scrap', 'quantity' => '3.000000'],
+        ], $done['receipts']);
+    }
+
     public function test_display_formats_quantities_for_messages(): void
     {
         $this->assertSame('95', QualityService::display('95.000000'));

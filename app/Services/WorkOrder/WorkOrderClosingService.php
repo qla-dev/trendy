@@ -74,6 +74,20 @@ class WorkOrderClosingService
                 throw new RuntimeException('Planirana količina mora biti veća od nule.');
             }
 
+            // Task 04/05: kad RN ima nalaz kontrole, prijemi dolaze iz njega
+            // (odobreno → 6100, škart → 7100), a nepregledani komadi i
+            // neriješena dorada blokiraju zaključivanje za svakog korisnika.
+            $quality = $this->quality?->closingQuantities((string) $workOrder['acKey'], $producedQuantity);
+            if ($quality !== null) {
+                if ($quality['blocking'] !== []) {
+                    throw new RuntimeException('Radni nalog se ne može zaključiti dok kontrola nije završena. ' . implode(' ', $quality['blocking']));
+                }
+                if ($submittedReceipts !== null && !$this->sameReceipts($submittedReceipts, $quality['receipts'], $producedQuantity)) {
+                    Log::info('Closing receipts replaced by quality findings.', ['work_order_key' => $workOrder['acKey'], 'submitted' => $submittedReceipts, 'quality' => $quality['receipts']]);
+                }
+                $submittedReceipts = $quality['receipts'];
+            }
+
             // FAZA 3 probni rad: iz intervala zatvara samo korisnik koji ih vidi.
             $measuredWork = $useMeasuredWork
                 ? $this->measuredWork((string) $workOrder['acKey'])
@@ -449,13 +463,15 @@ class WorkOrderClosingService
     {
         $workOrder = $this->findWorkOrder($locator);
         $measured = $this->measuredWork((string) $workOrder['acKey']);
+        $quality = $this->closingQuality($workOrder);
         $format = fn (float $minutes): float => round($minutes, 2);
 
         return [
             'mode' => $measured['measured'] ? 'intervals' : 'manual',
             'work_order_key' => (string) $workOrder['acKey'],
             'net_minutes' => $format($measured['net_minutes']),
-            'blocking' => $measured['blocking'],
+            'blocking' => array_values(array_unique(array_merge($quality['blocking'] ?? [], $measured['blocking']))),
+            'quality' => $quality,
             'missing' => $measured['missing'],
             'notices' => $measured['notices'],
             'operations' => array_map(fn (array $operation) => [
@@ -485,6 +501,29 @@ class WorkOrderClosingService
                 ], $operation['entries']),
             ], $measured['operations']),
         ];
+    }
+
+    /**
+     * Nalaz kontrole za modal Zaključi RN (task 04/05), za svakog korisnika:
+     * količine prijema i razlozi blokade. Null kad RN nema nalaz kontrole.
+     */
+    public function closingQualitySummary(string $locator): ?array
+    {
+        return $this->closingQuality($this->findWorkOrder($locator));
+    }
+
+    private function closingQuality(array $workOrder): ?array
+    {
+        return $this->quality?->closingQuantities((string) $workOrder['acKey'], $workOrder['anPlanQty'] ?? 0);
+    }
+
+    private function sameReceipts(array $submitted, array $quality, string $producedQuantity): bool
+    {
+        try {
+            return $this->prepareReceipts($submitted, $producedQuantity) == $this->prepareReceipts($quality, $producedQuantity);
+        } catch (RuntimeException) {
+            return false;
+        }
     }
 
     private function measuredWork(string $workOrderKey): array
