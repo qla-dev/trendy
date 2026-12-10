@@ -206,7 +206,7 @@ class User extends Authenticatable
 
     public function canAccessSaraAi(): bool
     {
-        return $this->username === 'qla.dev';
+        return $this->isAdmin() || $this->username === 'qla.dev';
     }
 
     public function isQlaDevUser(): bool
