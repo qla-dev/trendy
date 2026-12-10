@@ -17,7 +17,9 @@ import Settings from './pages/Settings'
 import Treatments from './pages/Treatments'
 import UserManagement from './pages/UserManagement'
 import ActivityLog from './pages/ActivityLog'
+import PdfDesigner from './pages/PdfDesigner'
 import Login from './pages/Login'
+import { LanguageProvider } from './i18n'
 
 // Give the quote form a new identity for each explicit new-quote request.
 // Changes to other location state (for example, clearing a history prefill)
@@ -63,7 +65,8 @@ function NewQuoteRoute() {
 function App() {
   return (
     <AuthProvider>
-      <BrowserRouter basename="/ponude">
+      <LanguageProvider>
+        <BrowserRouter basename="/ponude">
         <Routes>
           <Route path="/login" element={<Login />} />
 
@@ -87,14 +90,16 @@ function App() {
             <Route path="/machines" element={<RequirePermission module="machines"><Machines /></RequirePermission>} />
             <Route path="/treatments" element={<RequirePermission module="treatments"><Treatments /></RequirePermission>} />
 
-            <Route path="/settings" element={<RequireRole allowedRoles={['admin']}><Settings /></RequireRole>} />
-            <Route path="/users" element={<RequireRole allowedRoles={['admin']}><UserManagement /></RequireRole>} />
-            <Route path="/activity-log" element={<RequireRole allowedRoles={['admin']}><ActivityLog /></RequireRole>} />
+            <Route path="/settings" element={<RequireRole allowedRoles={['superadmin', 'admin']}><Settings /></RequireRole>} />
+            <Route path="/users" element={<RequireRole allowedRoles={['superadmin', 'admin']}><UserManagement /></RequireRole>} />
+            <Route path="/activity-log" element={<RequireRole allowedRoles={['superadmin', 'admin']}><ActivityLog /></RequireRole>} />
+            <Route path="/pdf-designer" element={<RequireRole allowedRoles={['superadmin', 'admin']}><PdfDesigner /></RequireRole>} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </BrowserRouter>
+        </BrowserRouter>
+      </LanguageProvider>
     </AuthProvider>
   )
 }

@@ -11,6 +11,48 @@ use App\Models\Sanctum\PersonalAccessToken;
 
 class AuthenticationController extends Controller
 {
+    public function profile(Request $request)
+    {
+        $user = $request->user('web');
+        abort_unless($user->canAccessApplication('enalog'), 403);
+
+        return view('content.pages.my-profile', ['user' => $user]);
+    }
+
+    public function changeProfilePassword(Request $request)
+    {
+        $user = $request->user('web');
+        abort_unless($user->canAccessApplication('enalog'), 403);
+        $this->updateOwnPassword($request, $user);
+
+        return redirect()->route('profile.show')->with('status', 'Lozinka je promijenjena.');
+    }
+
+    public function changePassword(Request $request)
+    {
+        $user = $request->user('web');
+        abort_unless($user->isAdmin(), 403);
+        $this->updateOwnPassword($request, $user);
+
+        return response()->json(['success' => true]);
+    }
+
+    private function updateOwnPassword(Request $request, User $user): void
+    {
+        $data = $request->validate([
+            'current_password' => 'required|string|current_password:web',
+            'password' => 'required|string|min:8|max:72|confirmed|different:current_password',
+        ], [
+            'current_password.current_password' => 'Trenutna lozinka nije ispravna.',
+            'password.confirmed' => 'Potvrda se ne podudara s novom lozinkom.',
+            'password.min' => 'Nova lozinka mora imati najmanje 8 znakova.',
+        ]);
+        $user->password = Hash::make($data['password']);
+        $user->setRememberToken(\Illuminate\Support\Str::random(60));
+        $user->save();
+        $request->session()->regenerate();
+    }
+
     // Login basic
     public function login_basic()
     {
@@ -141,7 +183,7 @@ class AuthenticationController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
         
-        return redirect()->route('auth-login-cover');
+        return $request->expectsJson() ? response()->json(['ok' => true]) : redirect()->route('auth-login-cover');
     }
 
     // Register basic

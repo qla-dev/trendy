@@ -1809,6 +1809,8 @@
   font-weight: 700;
 }
 
+.quote-tg-delivery-field { margin-top: 14px; }
+
 .quote-tg-margin-field input {
   box-sizing: border-box;
   width: 100%;

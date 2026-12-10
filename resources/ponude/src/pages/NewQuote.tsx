@@ -1,3 +1,4 @@
+import { useLanguage, translateHtmlContent, translateText, type AppLanguage } from "../i18n"
 import {
   useEffect,
   useMemo,
@@ -17,6 +18,8 @@ import { LocalizedNumberInput } from "../components/LocalizedNumberInput"
 import { formatLocalizedNumber, parseLocalizedNumber } from "../utils/numericInput"
 import { getQuoteExportCostBreakdown } from "../utils/quoteExportCosts"
 import { extractUniversalPdfInquiry } from "../utils/universalPdfInquiryParser"
+import { getPdfTemplate, buildPdfTemplateCss } from "../services/pdfTemplates"
+import { formatDeliveryTerm, parseDeliveryDays } from "../utils/deliveryTerm"
 
 import "./NewQuote.css"
 
@@ -255,8 +258,8 @@ type Material = {
 }
 
 // Vrijednosti iz starog kalkulatora ostaju sigurnosni fallback dok se
-// početni materijali ne prenesu u Firestore. Nakon unosa u bazu, cijene i
-// gustine iz Firestorea imaju prednost.
+// početni materijali ne prenesu u bazu. Nakon unosa u bazu, cijene i
+// gustine iz baze imaju prednost.
 const defaultMaterials: Record<string, Material> = Object.fromEntries(
   INITIAL_MATERIALS.map((item) => [
     item.oznaka,
@@ -275,7 +278,7 @@ type MachineRate = {
   machiningHourlyRate: number
 }
 
-// Kompatibilni fallback dok se početne mašine ne unesu u Firestore.
+// Kompatibilni fallback dok se početne mašine ne unesu u bazu.
 // Oznake su iste kao u ranije spremljenim pozicijama, tako da postojeće
 // ponude i dalje mogu pronaći odgovarajuću mašinu.
 const defaultMachines: Record<string, MachineRate> = Object.fromEntries(
@@ -387,56 +390,56 @@ function getShapeDimensionWarning(position: ShapeDimensions): string {
   const webThickness = Number(position.webThickness) || 0
   const customCrossSectionArea = Number(position.customCrossSectionArea) || 0
 
-  if (length <= 0) return "Unesi dužinu komada/profila veću od 0 mm."
+  if (length <= 0) return translateText("Unesi dužinu komada/profila veću od 0 mm.")
 
   switch (position.shape) {
     case "rectangular":
-      if (width <= 0 || height <= 0) return "Za pravougaoni komad unesi širinu i visinu veću od 0 mm."
+      if (width <= 0 || height <= 0) return translateText("Za pravougaoni komad unesi širinu i visinu veću od 0 mm.")
       break
     case "cylinder":
-      if (diameter <= 0) return "Unesi vanjski prečnik veći od 0 mm."
+      if (diameter <= 0) return translateText("Unesi vanjski prečnik veći od 0 mm.")
       break
     case "hexagon":
     case "octagon":
-      if (width <= 0) return "Unesi širinu preko ravnih strana veću od 0 mm."
+      if (width <= 0) return translateText("Unesi širinu preko ravnih strana veću od 0 mm.")
       break
     case "l-profile":
-      if (width <= 0 || height <= 0 || thickness <= 0) return "Za L-profil unesi širinu, visinu i debljinu krakova."
-      if (thickness >= Math.min(width, height)) return "Debljina L-profila mora biti manja od širine i visine krakova."
+      if (width <= 0 || height <= 0 || thickness <= 0) return translateText("Za L-profil unesi širinu, visinu i debljinu krakova.")
+      if (thickness >= Math.min(width, height)) return translateText("Debljina L-profila mora biti manja od širine i visine krakova.")
       break
     case "i-profile":
     case "h-profile":
     case "u-profile":
       if (width <= 0 || height <= 0 || flangeThickness <= 0 || webThickness <= 0) {
-        return "Unesi širinu, ukupnu visinu, debljinu prirubnice i debljinu rebra."
+        return translateText("Unesi širinu, ukupnu visinu, debljinu prirubnice i debljinu rebra.")
       }
-      if (2 * flangeThickness >= height) return "Dvije prirubnice moraju biti tanje od ukupne visine profila."
-      if (webThickness >= width) return "Debljina rebra mora biti manja od širine profila."
+      if (2 * flangeThickness >= height) return translateText("Dvije prirubnice moraju biti tanje od ukupne visine profila.")
+      if (webThickness >= width) return translateText("Debljina rebra mora biti manja od širine profila.")
       break
     case "t-profile":
       if (width <= 0 || height <= 0 || flangeThickness <= 0 || webThickness <= 0) {
-        return "Za T-profil unesi širinu, ukupnu visinu, debljinu prirubnice i debljinu rebra."
+        return translateText("Za T-profil unesi širinu, ukupnu visinu, debljinu prirubnice i debljinu rebra.")
       }
-      if (flangeThickness >= height) return "Debljina prirubnice mora biti manja od ukupne visine T-profila."
-      if (webThickness >= width) return "Debljina rebra mora biti manja od širine profila."
+      if (flangeThickness >= height) return translateText("Debljina prirubnice mora biti manja od ukupne visine T-profila.")
+      if (webThickness >= width) return translateText("Debljina rebra mora biti manja od širine profila.")
       break
     case "square-tube":
-      if (width <= 0 || thickness <= 0) return "Za kvadratnu cijev unesi vanjsku stranicu i debljinu stijenke."
-      if (2 * thickness >= width) return "Debljina stijenke mora biti manja od polovine vanjske stranice."
+      if (width <= 0 || thickness <= 0) return translateText("Za kvadratnu cijev unesi vanjsku stranicu i debljinu stijenke.")
+      if (2 * thickness >= width) return translateText("Debljina stijenke mora biti manja od polovine vanjske stranice.")
       break
     case "rectangular-tube":
-      if (width <= 0 || height <= 0 || thickness <= 0) return "Za pravougaonu cijev unesi vanjsku širinu, visinu i debljinu stijenke."
-      if (2 * thickness >= Math.min(width, height)) return "Debljina stijenke mora biti manja od polovine manje vanjske dimenzije."
+      if (width <= 0 || height <= 0 || thickness <= 0) return translateText("Za pravougaonu cijev unesi vanjsku širinu, visinu i debljinu stijenke.")
+      if (2 * thickness >= Math.min(width, height)) return translateText("Debljina stijenke mora biti manja od polovine manje vanjske dimenzije.")
       break
     case "round-tube":
-      if (diameter <= 0 || thickness <= 0) return "Za okruglu cijev unesi vanjski prečnik i debljinu stijenke."
-      if (2 * thickness >= diameter) return "Debljina stijenke mora biti manja od polovine vanjskog prečnika."
+      if (diameter <= 0 || thickness <= 0) return translateText("Za okruglu cijev unesi vanjski prečnik i debljinu stijenke.")
+      if (2 * thickness >= diameter) return translateText("Debljina stijenke mora biti manja od polovine vanjskog prečnika.")
       break
     case "custom-profile":
-      if (customCrossSectionArea <= 0) return "Unesi površinu poprečnog presjeka iz crteža ili kataloga, veću od 0 mm²."
+      if (customCrossSectionArea <= 0) return translateText("Unesi površinu poprečnog presjeka iz crteža ili kataloga, veću od 0 mm².")
       break
     default:
-      return "Odabrani oblik nije podržan za obračun materijala."
+      return translateText("Odabrani oblik nije podržan za obračun materijala.")
   }
 
   return ""
@@ -1479,7 +1482,16 @@ function applyAdditionalMarkupForPdfTg(quote: Quote, markupPercent: number): Quo
 }
 
 /** Popunjava unaprijed otvoren prozor za štampu kako blokada pop-up prozora ne bi spriječila PDF izvoz. */
-function writeQuotePdf(printWindow: Window, quote: Quote, documentHeading = "PONUDA"): void {
+function writeQuotePdf(
+  printWindow: Window,
+  quote: Quote,
+  documentHeading: string,
+  templateCss: string,
+  footerText: string,
+  deliveryDays: number,
+  language: AppLanguage,
+): void {
+  const deliveryTerm = formatDeliveryTerm(deliveryDays, language)
   const hasStaffelPrices = Boolean(
     (quote as any).staffelpreiseAktivno ||
     (quote.positions || []).some((position: any) => Array.isArray(position.staffelpreise) && position.staffelpreise.length > 0),
@@ -1532,6 +1544,7 @@ function writeQuotePdf(printWindow: Window, quote: Quote, documentHeading = "PON
     .meta-block { min-width: 220px; }
     .label { color: #64748b; font-size: 8.5pt; text-transform: uppercase; margin-bottom: 5px; }
     .value { font-size: 11pt; font-weight: 600; }
+    .delivery-term { margin: 0 0 12px; font-size: 10pt; font-weight: 700; color: #172033; }
     table { border-collapse: collapse; width: 100%; margin-top: 12px; }
     thead { display: table-header-group; }
     tr { page-break-inside: avoid; }
@@ -1543,6 +1556,7 @@ function writeQuotePdf(printWindow: Window, quote: Quote, documentHeading = "PON
     .total-row { display: flex; justify-content: space-between; gap: 20px; font-size: 13pt; font-weight: 700; }
     .footer { margin-top: 32px; color: #64748b; font-size: 8pt; border-top: 1px solid #cbd5e1; padding-top: 8px; }
     @media screen { body { padding: 20px; } }
+    ${templateCss}
   </style>
 </head>
 <body>
@@ -1556,20 +1570,21 @@ function writeQuotePdf(printWindow: Window, quote: Quote, documentHeading = "PON
     <div class="meta-block"><div class="label">Datum ponude</div><div class="value">${escapeExportHtml(formatExportDate(quote.datum))}</div></div>
     <div class="meta-block"><div class="label">Broj pozicija</div><div class="value">${(quote.positions || []).length}</div></div>
   </div>
-  <table>
+  <p class="delivery-term">${escapeExportHtml(deliveryTerm)}</p>
+  <table class="quote-table">
     <thead><tr><th>Br.</th><th>Šifra</th><th>Naziv</th><th>Required Qty</th><th>Price Scale Qty</th><th>Cijena / kom (€)</th><th>Ukupno za količinu (€)</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="7">Ponuda nema pozicija.</td></tr>'}</tbody>
   </table>
   ${hasStaffelPrices
     ? '<div class="footer"><strong>Napomena:</strong> Navedene količine su alternativni cjenovni nivoi za isti artikal. Ukupne vrijednosti različitih količina se ne sabiraju.</div>'
     : `<div class="totals"><div class="total-row"><span>Ukupna vrijednost</span><span>${escapeExportHtml(formatExportMoney(Number(quote.totalSellingPrice) || 0))} €</span></div></div>`}
-  <div class="footer">Cijene su izražene u EUR.</div>
+  <div class="footer pdf-footer">${escapeExportHtml(footerText)}</div>
   <script>window.addEventListener('load', function () { window.focus(); setTimeout(function () { window.print(); }, 250); });</script>
 </body>
 </html>`
 
   printWindow.document.open()
-  printWindow.document.write(html)
+  printWindow.document.write(translateHtmlContent(html, language))
   printWindow.document.close()
 }
 
@@ -1580,8 +1595,11 @@ function writeQuotePdf(printWindow: Window, quote: Quote, documentHeading = "PON
 function writeTgQuotePdf(
   printWindow: Window,
   quote: Quote,
-  customer?: Customer,
+  customer: Customer | undefined,
+  templateCss: string,
+  deliveryDays: number,
 ): void {
+  const deliveryTerm = formatDeliveryTerm(deliveryDays, "de")
   const hasStaffelPrices = Boolean(
     (quote as any).staffelpreiseAktivno ||
     (quote.positions || []).some((position: any) =>
@@ -1718,6 +1736,7 @@ function writeTgQuotePdf(
       letter-spacing: -0.25pt;
     }
     .offer-title span { margin-left: 3mm; }
+    .delivery-term { margin: -12mm 0 12mm 1mm; font-size: 9.5pt; font-weight: 700; }
     table {
       width: 100%;
       border-collapse: collapse;
@@ -1778,6 +1797,7 @@ function writeTgQuotePdf(
       body { padding: 14mm; }
       .document { max-width: 190mm; margin: 0 auto; }
     }
+    ${templateCss}
   </style>
 </head>
 <body>
@@ -1801,6 +1821,7 @@ function writeTgQuotePdf(
     </section>
 
     <h1 class="offer-title">Angebot:<span>${escapeExportHtml(offerReference)}</span></h1>
+    <p class="delivery-term">${escapeExportHtml(deliveryTerm)}</p>
 
     <table aria-label="Angebotspositionen">
       <colgroup>
@@ -1854,6 +1875,8 @@ function writeTgQuotePdf(
 
 function NewQuote() {
   const { profile: authProfile } = useAuth()
+  const { t, language } = useLanguage()
+
   const location = useLocation()
   const navigate = useNavigate()
   const routeState = location.state as {
@@ -2107,8 +2130,12 @@ const [
   // na Sačuvaj / Izvezi ažuriraju istu ponudu umjesto da prave duplikate.
   const [savedQuoteId, setSavedQuoteId] = useState<string | null>(editQuoteId)
   const [exportingFormat, setExportingFormat] = useState<"pdf" | "excel" | null>(null)
+  const [showPdfDeliveryModal, setShowPdfDeliveryModal] = useState(false)
+  const [pdfDeliveryDaysText, setPdfDeliveryDaysText] = useState("")
+  const [pdfDeliveryError, setPdfDeliveryError] = useState("")
   const [showTgExportModal, setShowTgExportModal] = useState(false)
   const [tgMarkupPercentText, setTgMarkupPercentText] = useState("")
+  const [tgDeliveryDaysText, setTgDeliveryDaysText] = useState("")
   const [tgExportError, setTgExportError] = useState("")
 
 
@@ -2353,13 +2380,13 @@ const [
     ensatPricePerPiece: 0,
   })
 
-  // Materijali se učitavaju iz Firestorea; stare vrijednosti služe samo
+  // Materijali se učitavaju iz baze; stare vrijednosti služe samo
   // kao privremena kompatibilnost dok se ne popuni nova baza materijala.
   const [databaseMaterials, setDatabaseMaterials] = useState<MaterialRecord[]>([])
   const [materialsLoading, setMaterialsLoading] = useState(true)
   const [materialsLoadError, setMaterialsLoadError] = useState(false)
 
-  // Mašine i satnice dolaze iz Firestorea. Stare satnice služe kao
+  // Mašine i satnice dolaze iz baze. Stare satnice služe kao
   // privremeni fallback dok se početni zapisi ne unesu u novu bazu.
   const [databaseMachines, setDatabaseMachines] = useState<MachineRecord[]>([])
   const [machinesLoading, setMachinesLoading] = useState(true)
@@ -3045,7 +3072,7 @@ const [
         remoteCurrent = await getQuoteDraft(currentUserUid, quoteDraftId)
       } catch (error) {
         cloudAvailable = false
-        console.warn("Radna ponuda nije dostupna iz Firestorea; koristim lokalnu kopiju:", error)
+        console.warn("Radna ponuda nije dostupna iz baze; koristim lokalnu kopiju:", error)
       }
 
       if (!active) return
@@ -3098,7 +3125,7 @@ const [
           try {
             remoteList = await listQuoteDrafts(currentUserUid)
           } catch (error) {
-            console.warn("Lista radnih ponuda nije dostupna iz Firestorea:", error)
+            console.warn("Lista radnih ponuda nije dostupna iz baze:", error)
           }
         }
         if (!active) return
@@ -3127,7 +3154,7 @@ const [
 
       setDraftHydrated(true)
       setDraftSyncStatus(cloudAvailable ? "idle" : "local")
-      if (!cloudAvailable) setDraftSyncMessage("Cloud kopija nije dostupna. Provjeri internet vezu i Firestore pravila; lokalno čuvanje ostaje aktivno.")
+      if (!cloudAvailable) setDraftSyncMessage("Cloud kopija nije dostupna. Provjeri internet vezu i prava pristupa; lokalno čuvanje ostaje aktivno.")
     }
 
     void initializeDraft()
@@ -3155,7 +3182,7 @@ const [
   }
 
   const discardRecoveryDraft = async (draft: QuoteDraftRecord) => {
-    if (!window.confirm(`Obrisati radnu ponudu "${draft.label || "Nedovršena ponuda"}"?`)) return
+    if (!window.confirm(`Obrisati radnu ponudu „${draft.label || "Nedovršena ponuda"}“?`)) return
 
     try {
       await deleteQuoteDraft(currentUserUid, draft.draftId)
@@ -3239,7 +3266,7 @@ const [
     }
     latestDraftEnvelopeRef.current = envelope
 
-    // Lokalna kopija se upisuje odmah, prije debounce-a prema Firestoreu.
+    // Lokalna kopija se upisuje odmah, prije debounce-a prema serveru.
     try {
       window.localStorage.setItem(localDraftStorageKey, JSON.stringify({
         ...envelope,
@@ -3269,7 +3296,7 @@ const [
         .then(() => {
           if (latestDraftEnvelopeRef.current?.updatedAtMs === pending.updatedAtMs) {
             setDraftSyncStatus("saved")
-            setDraftSyncMessage("Automatski sačuvano u Firestore.")
+            setDraftSyncMessage("Automatski sačuvano u bazu.")
           }
         })
         .catch((error) => {
@@ -3277,7 +3304,7 @@ const [
           if (latestDraftEnvelopeRef.current?.updatedAtMs === pending.updatedAtMs) {
             setDraftSyncStatus("error")
             setDraftSyncMessage(navigator.onLine
-              ? "Lokalna kopija je sačuvana, ali sinhronizacija s Firestoreom nije uspjela."
+              ? "Lokalna kopija je sačuvana, ali sinhronizacija sa serverom nije uspjela."
               : "Nema interneta. Radna ponuda je sačuvana lokalno i čeka vezu.")
           }
         })
@@ -3513,6 +3540,8 @@ const [
         min="0"
         step="any"
         value={position[field] || ""}
+        allowFormula
+        placeholder={t("npr. 100+50")}
         onValueChange={(value) => updatePosition({
           [field]: Math.max(0, value),
         } as Partial<Position>)}
@@ -3590,7 +3619,7 @@ const [
 
         setPositionLookupStatus(normalizedCode, "error")
         alert(
-          "Greška pri učitavanju pozicije iz Firebase-a.",
+          "Greška pri učitavanju pozicije iz baze.",
         )
 
         return false
@@ -3672,14 +3701,14 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
       if (selectedCustomerId && selectedCustomerId !== matchedCustomer.id) {
         const currentlySelected = customers.find((customer) => customer.id === selectedCustomerId)
         const shouldSwitch = window.confirm(
-          `Dokument najvjerovatnije pripada kupcu "${matchedCustomer.naziv}".\n\n` +
-          `Trenutno je odabran kupac "${currentlySelected?.naziv || "nepoznat kupac"}".\n\n` +
-          `Želiš li promijeniti kupca na "${matchedCustomer.naziv}"?`,
+          `Dokument najvjerovatnije pripada kupcu „${matchedCustomer.naziv}“.\n\n` +
+          `Trenutno je odabran kupac „${currentlySelected?.naziv || "nepoznat kupac"}“.\n\n` +
+          `Želiš li promijeniti kupca na „${matchedCustomer.naziv}“?`,
         )
 
         if (!shouldSwitch) {
           setCustomerRecognitionMessage(
-            `Dokument najvjerovatnije pripada kupcu "${matchedCustomer.naziv}", ali je zadržan već odabrani kupac "${currentlySelected?.naziv || "nepoznat kupac"}". Provjeri kupca prije uvoza.`,
+            `Dokument najvjerovatnije pripada kupcu „${matchedCustomer.naziv}“, ali je zadržan već odabrani kupac „${currentlySelected?.naziv || "nepoznat kupac"}“. Provjeri kupca prije uvoza.`,
           )
           setCustomerRecognitionSuggestions([matchedCustomer])
           return selectedCustomerId
@@ -3689,7 +3718,7 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
       setSelectedCustomerId(matchedCustomer.id)
       setCustomerRecognitionSuggestions([])
       setCustomerRecognitionMessage(
-        `Kupac je automatski prepoznat: "${matchedCustomer.naziv}" (prema ${result.reason}). Ipak provjeri da je kupac ispravan prije snimanja ponude.`,
+        `Kupac je automatski prepoznat: „${matchedCustomer.naziv}“ (prema ${result.reason}). Ipak provjeri da je kupac ispravan prije snimanja ponude.`,
       )
       return matchedCustomer.id
     }
@@ -3701,11 +3730,11 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
     } else if (selectedCustomerId) {
       const currentCustomer = customers.find((customer) => customer.id === selectedCustomerId)
       setCustomerRecognitionMessage(
-        `Kupac nije pouzdano prepoznat iz dokumenta. Zadržan je ručno odabrani kupac "${currentCustomer?.naziv || ""}"; provjeri da odgovara upitu.`,
+        `Kupac nije pouzdano prepoznat iz dokumenta. Zadržan je ručno odabrani kupac „${currentCustomer?.naziv || ""}“; provjeri da odgovara upitu.`,
       )
     } else {
       setCustomerRecognitionMessage(
-        "Kupac nije automatski prepoznat iz dokumenta. Odaberi ga ručno u polju 'Kupac' prije snimanja ponude.",
+        "Kupac nije automatski prepoznat iz dokumenta. Odaberi ga ručno u polju „Kupac“ prije snimanja ponude.",
       )
     }
 
@@ -3717,7 +3746,7 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
     setSelectedCustomerId(customer.id)
     setCustomerRecognitionSuggestions([])
     setCustomerRecognitionMessage(
-      `Ručno je odabran predloženi kupac "${customer.naziv}". Provjeri da odgovara upitu prije snimanja ponude.`,
+      `Ručno je odabran predloženi kupac „${customer.naziv}“. Provjeri da odgovara upitu prije snimanja ponude.`,
     )
   }
 
@@ -3815,7 +3844,7 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
               profileApplied = true
               excelHeaderDetected = true
               setImportInfoMessage(
-                `Automatski je primijenjen spremljeni Excel format za kupca "${savedProfile.customerName}". Provjeri podatke prije uvoza.`,
+                `Automatski je primijenjen spremljeni Excel format za kupca „${savedProfile.customerName}“. Provjeri podatke prije uvoza.`,
               )
             }
           } else if (savedProfile) {
@@ -3953,7 +3982,7 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
     setImportInfoMessage("")
 
     // Lokalna kopija je sigurnosni fallback. Kada administratorska prava
-    // dozvoljavaju, kopija u Firestore-u sinhronizuje se sa drugim računarima.
+    // dozvoljavaju, kopija u bazu-u sinhronizuje se sa drugim računarima.
     try {
       window.localStorage.setItem(
         `${IMPORT_PROFILE_STORAGE_PREFIX}${selectedCustomerId}`,
@@ -3966,12 +3995,12 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
     try {
       await api.put(`/settings/${getImportProfileDocumentId(selectedCustomerId)}`, { value: profile })
       setImportInfoMessage(
-        `Excel format je sačuvan za kupca "${customerName}". Sljedeći put će se automatski primijeniti i bit će dostupan na drugim računarima.`,
+        `Excel format je sačuvan za kupca „${customerName}“ u eNalogu. Sljedeći put će se automatski primijeniti i bit će dostupan na drugim računarima.`,
       )
     } catch (error) {
       console.warn("Zajedničko spremanje Excel profila nije uspjelo; korištena je lokalna kopija:", error)
       setImportInfoMessage(
-        `Format je sačuvan lokalno za kupca "${customerName}". Dijeljeno spremanje nije uspjelo; na ovom računaru će se automatski primjenjivati.`,
+        `Format je sačuvan lokalno za kupca „${customerName}“. Zbog prava pristupa nije potvrđeno dijeljeno spremanje; na ovom računaru će se automatski primjenjivati, ali za dijeljenje s drugim računarima profil treba sačuvati korisnik s administratorskim pravima.`,
       )
     } finally {
       setSavingImportProfile(false)
@@ -5552,7 +5581,7 @@ if (
 
             if (!createdBy) {
               alert(
-                "Nije pronađeno ime prijavljenog korisnika. Provjerite korisnički profil.",
+                "Nije pronađeno ime prijavljenog korisnika. Provjerite korisnički profil u bazu kolekciji users.",
               )
               return null
             }
@@ -5692,7 +5721,7 @@ if (
             try {
               window.sessionStorage.removeItem(QUOTE_PREPARATION_TIMER_STORAGE_KEY)
             } catch {
-              // Čuvanje u Firestoreu je već uspješno; čišćenje sessionStorage nije obavezno.
+              // Čuvanje u bazi je već uspješno; čišćenje sessionStorage nije obavezno.
             }
           }
 
@@ -5812,19 +5841,33 @@ if (
     }
   }
 
-  const handleExportPdf = async () => {
+  const openPdfDeliveryModal = () => {
+    if (exportingFormat) return
+    setPdfDeliveryDaysText("")
+    setPdfDeliveryError("")
+    setShowPdfDeliveryModal(true)
+  }
+
+  const handleExportPdf = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
     if (exportingFormat) return
 
-    // Prozor otvaramo direktno na klik kako pregled PDF-a ne bi blokirao browser.
-    const printWindow = window.open("", "_blank", "width=1050,height=800")
-    if (!printWindow) {
-      alert("Pregled za PDF je blokiran. Dozvoli iskačuće prozore za ovu aplikaciju i pokušaj ponovo.")
+    const deliveryDays = parseDeliveryDays(pdfDeliveryDaysText)
+    if (deliveryDays === null) {
+      setPdfDeliveryError(t("Unesi cijeli broj dana veći od 0."))
       return
     }
 
-    printWindow.document.write("<!doctype html><html lang='bs'><body style='font-family:Arial;padding:24px'>Spremanje ponude prije izvoza...</body></html>")
-    printWindow.document.close()
+    // Prozor se otvara direktno iz submit događaja kako ga browser ne bi blokirao.
+    const printWindow = window.open("", "_blank", "width=1050,height=800")
+    if (!printWindow) {
+      setPdfDeliveryError(t("Pregled za PDF je blokiran. Dozvoli iskačuće prozore za ovu aplikaciju i pokušaj ponovo."))
+      return
+    }
 
+    printWindow.document.write("<!doctype html><html><body style='font-family:Arial;padding:24px'>Priprema PDF dokumenta...</body></html>")
+    printWindow.document.close()
+    setShowPdfDeliveryModal(false)
     setExportingFormat("pdf")
     try {
       const savedQuote = await saveQuote(true)
@@ -5833,11 +5876,12 @@ if (
         return
       }
 
-      writeQuotePdf(printWindow, savedQuote)
+      const pdfTemplate = await getPdfTemplate()
+      writeQuotePdf(printWindow, savedQuote, "PONUDA", buildPdfTemplateCss(pdfTemplate), pdfTemplate.footerText, deliveryDays, language)
     } catch (error) {
       console.error("Greška pri izvozu ponude u PDF:", error)
       printWindow.close()
-      alert("Ponuda je sačuvana, ali izvoz u PDF nije uspio.")
+      alert(t("Ponuda je sačuvana, ali izvoz u PDF nije uspio."))
     } finally {
       setExportingFormat(null)
     }
@@ -5846,6 +5890,7 @@ if (
   const openTgExportModal = () => {
     if (exportingFormat) return
     setTgMarkupPercentText("")
+    setTgDeliveryDaysText("")
     setTgExportError("")
     setShowTgExportModal(true)
   }
@@ -5857,14 +5902,20 @@ if (
     const trimmedMarkup = tgMarkupPercentText.trim()
     const markupPercent = trimmedMarkup === "" ? null : parseLocalizedNumber(trimmedMarkup)
     if (markupPercent === null || !Number.isFinite(markupPercent) || markupPercent < 0) {
-      setTgExportError("Unesi ispravnu maržu od 0% ili više. Možeš koristiti decimalni zarez.")
+      setTgExportError(t("Unesi ispravnu maržu od 0% ili više. Možeš koristiti decimalni zarez."))
+      return
+    }
+
+    const deliveryDays = parseDeliveryDays(tgDeliveryDaysText)
+    if (deliveryDays === null) {
+      setTgExportError(t("Unesi cijeli broj dana veći od 0."))
       return
     }
 
     // Prozor otvaramo prije prvog await-a kako pregled PDF-a ne bi blokirao browser.
     const printWindow = window.open("", "_blank", "width=1050,height=800")
     if (!printWindow) {
-      setTgExportError("Pregled PDF-a je blokiran. Dozvoli iskačuće prozore za ovu aplikaciju i pokušaj ponovo.")
+      setTgExportError(t("Pregled PDF-a je blokiran. Dozvoli iskačuće prozore za ovu aplikaciju i pokušaj ponovo."))
       return
     }
 
@@ -5884,7 +5935,8 @@ if (
 
       const tgQuote = applyAdditionalMarkupForPdfTg(savedQuote, markupPercent)
       const tgCustomer = customers.find((customer) => customer.id === selectedCustomerId)
-      writeTgQuotePdf(printWindow, tgQuote, tgCustomer)
+      const pdfTemplate = await getPdfTemplate()
+      writeTgQuotePdf(printWindow, tgQuote, tgCustomer, buildPdfTemplateCss(pdfTemplate), deliveryDays)
     } catch (error) {
       console.error("Greška pri izvozu ponude u PDF TG:", error)
       printWindow.close()
@@ -5901,8 +5953,8 @@ if (
         <div className="quote-draft-loading-backdrop" role="status">
           <div className="quote-draft-loading-card">
             <span className="quote-draft-loading-icon" aria-hidden="true">⟳</span>
-            <strong>Provjeravam radnu ponudu...</strong>
-            <span>Vraćam posljednje automatski sačuvane podatke.</span>
+            <strong>{t("Provjeravam radnu ponudu...")}</strong>
+            <span>{t("Vraćam posljednje automatski sačuvane podatke.")}</span>
           </div>
         </div>
       )}
@@ -5913,8 +5965,8 @@ if (
             <div className="quote-draft-recovery-heading">
               <span className="quote-draft-recovery-icon" aria-hidden="true">↶</span>
               <div>
-                <h2 id="quote-draft-recovery-title">Pronađene su nedovršene ponude</h2>
-                <p>Možeš nastaviti neku raniju kalkulaciju ili započeti novu. Trenutni unos još nije započet.</p>
+                <h2 id="quote-draft-recovery-title">{t("Pronađene su nedovršene ponude")}</h2>
+                <p>{t("Možeš nastaviti neku raniju kalkulaciju ili započeti novu. Trenutni unos još nije započet.")}</p>
               </div>
             </div>
             <div className="quote-draft-recovery-list">
@@ -5922,24 +5974,61 @@ if (
                 <article className="quote-draft-recovery-item" key={draft.draftId}>
                   <div>
                     <strong>{draft.label || "Nedovršena ponuda"}</strong>
-                    <span>{draft.positionCount} pozicija · {new Date(draft.updatedAtMs).toLocaleString("bs-BA")}</span>
+                    <span>{draft.positionCount} {t("pozicija ·")}{" "}{new Date(draft.updatedAtMs).toLocaleString("bs-BA")}</span>
                   </div>
                   <div className="quote-draft-recovery-item-actions">
                     <button type="button" className="primary-button" onClick={() => resumeQuoteDraft(draft)}>
-                      Nastavi
-                    </button>
+                      {t("Nastavi")}</button>
                     <button type="button" className="secondary-button" onClick={() => void discardRecoveryDraft(draft)}>
-                      Obriši
-                    </button>
+                      {t("Obriši")}</button>
                   </div>
                 </article>
               ))}
             </div>
             <div className="quote-draft-recovery-actions">
               <button type="button" className="secondary-button" onClick={startAnotherQuoteDraft}>
-                Započni novu ponudu
-              </button>
+                {t("Započni novu ponudu")}</button>
             </div>
+          </section>
+        </div>
+      )}
+
+      {showPdfDeliveryModal && (
+        <div
+          className="quote-tg-modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowPdfDeliveryModal(false)
+          }}
+        >
+          <section className="quote-tg-modal" role="dialog" aria-modal="true" aria-labelledby="quote-pdf-delivery-title">
+            <div className="quote-tg-modal-heading">
+              <span className="quote-tg-modal-icon" aria-hidden="true">▣</span>
+              <div>
+                <h2 id="quote-pdf-delivery-title">{t("Izvoz PDF")}</h2>
+                <p>{t("Unesi rok isporuke za ponudu.")}</p>
+              </div>
+            </div>
+            <form onSubmit={(event) => void handleExportPdf(event)}>
+              <label className="quote-tg-margin-field">
+                {t("Rok isporuke (dana)")}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoFocus
+                  value={pdfDeliveryDaysText}
+                  onChange={(event) => { setPdfDeliveryDaysText(event.target.value); if (pdfDeliveryError) setPdfDeliveryError("") }}
+                  placeholder={t("npr. 30")}
+                  aria-label={t("Rok isporuke (dana)")}
+                  aria-invalid={Boolean(pdfDeliveryError)}
+                />
+              </label>
+              {pdfDeliveryError && <p className="quote-tg-modal-error" role="alert">{pdfDeliveryError}</p>}
+              <div className="quote-tg-modal-actions">
+                <button type="button" className="secondary-button" onClick={() => setShowPdfDeliveryModal(false)}>{t("Odustani")}</button>
+                <button type="submit" className="primary-button" disabled={exportingFormat !== null}>{t("Generiši PDF")}</button>
+              </div>
+            </form>
           </section>
         </div>
       )}
@@ -5961,15 +6050,14 @@ if (
             <div className="quote-tg-modal-heading">
               <span className="quote-tg-modal-icon" aria-hidden="true">%</span>
               <div>
-                <h2 id="quote-tg-modal-title">Izvoz PDF TG</h2>
-                <p>Unesi dodatnu maržu koja će se dodati na postojeće prodajne cijene.</p>
+                <h2 id="quote-tg-modal-title">{t("Izvoz PDF TG")}</h2>
+                <p>{t("Unesi dodatnu maržu koja će se dodati na postojeće prodajne cijene.")}</p>
               </div>
             </div>
 
             <form onSubmit={(event) => void handleExportPdfTg(event)}>
               <label className="quote-tg-margin-field">
-                Dodatna marža (%)
-                <input
+                {t("Dodatna marža (%)")}<input
                   type="text"
                   inputMode="decimal"
                   autoFocus
@@ -5978,17 +6066,29 @@ if (
                     setTgMarkupPercentText(event.target.value)
                     if (tgExportError) setTgExportError("")
                   }}
-                  placeholder="npr. 15"
-                  aria-label="Dodatna marža u procentima"
+                  placeholder={t("npr. 15")}
+                  aria-label={t("Dodatna marža u procentima")}
                   aria-invalid={Boolean(tgExportError)}
                 />
               </label>
-              <p className="quote-tg-modal-example">Primjer: postojeća cijena 100,00 € uz dodatnu maržu od 15% postaje 115,00 €.</p>
-              <p className="quote-tg-modal-note">Ovaj dodatak važi samo za PDF TG. Standardna ponuda i cijene spremljene u bazi ostaju nepromijenjene.</p>
+              <label className="quote-tg-margin-field quote-tg-delivery-field">
+                {t("Rok isporuke (dana)")}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={tgDeliveryDaysText}
+                  onChange={(event) => { setTgDeliveryDaysText(event.target.value); if (tgExportError) setTgExportError("") }}
+                  placeholder={t("npr. 30")}
+                  aria-label={t("Rok isporuke (dana)")}
+                  aria-invalid={Boolean(tgExportError)}
+                />
+              </label>
+              <p className="quote-tg-modal-example">{t("Primjer: postojeća cijena 100,00 € uz dodatnu maržu od 15% postaje 115,00 €.")}</p>
+              <p className="quote-tg-modal-note">{t("Ovaj dodatak važi samo za PDF TG. Standardna ponuda i cijene spremljene u bazi ostaju nepromijenjene.")}</p>
               {tgExportError && <p className="quote-tg-modal-error" role="alert">{tgExportError}</p>}
               <div className="quote-tg-modal-actions">
-                <button type="button" className="secondary-button" onClick={() => setShowTgExportModal(false)}>Odustani</button>
-                <button type="submit" className="primary-button">Generiši PDF TG</button>
+                <button type="button" className="secondary-button" onClick={() => setShowTgExportModal(false)}>{t("Odustani")}</button>
+                <button type="submit" className="primary-button">{t("Generiši PDF TG")}</button>
               </div>
             </form>
           </section>
@@ -5997,7 +6097,7 @@ if (
 
       {historyPrefillNotice && (
         <div role="status" style={{ marginBottom: 16, padding: "12px 15px", border: "1px solid #bfdbfe", borderRadius: 10, background: "#eff6ff", color: "#1e40af", fontSize: 13, lineHeight: 1.55 }}>
-          <strong>Historijska kalkulacija je učitana.</strong> {historyPrefillNotice}
+          <strong>{t("Historijska kalkulacija je učitana.")}</strong> {historyPrefillNotice}
         </div>
       )}
 
@@ -6011,12 +6111,11 @@ if (
           >
             <div className="inquiry-preview-header">
               <div>
-                <h2 id="inquiry-preview-title">Provjera uvezenog upita</h2>
-                <p>Datoteka: <strong>{importSourceName}</strong>. Provjeri šifre, nazive i količine prije primjene.</p>
+                <h2 id="inquiry-preview-title">{t("Provjera uvezenog upita")}</h2>
+                <p>{t("Datoteka:")}{" "}<strong>{importSourceName}</strong>{t(". Provjeri šifre, nazive i količine prije primjene.")}</p>
               </div>
               <button type="button" className="secondary-button" onClick={() => setImportPreview(null)} disabled={importingInquiry}>
-                Zatvori
-              </button>
+                {t("Zatvori")}</button>
             </div>
 
             {importInfoMessage && (
@@ -6038,7 +6137,7 @@ if (
                         onClick={() => chooseRecognizedCustomer(customer)}
                         disabled={!customer.id}
                       >
-                        Odaberi: {customer.naziv}
+                        {t("Odaberi:")}{" "}{customer.naziv}
                       </button>
                     ))}
                   </div>
@@ -6060,15 +6159,14 @@ if (
                   ? "Ispravi obavezne greške prije uvoza."
                   : "Provjeri označena upozorenja. Duplikati nisu automatski uklonjeni jer mogu biti namjerne pozicije."}
               </>}
-              {" "}Uvoz zamjenjuje trenutni spisak pozicija tek nakon potvrde. Za PDF je obavezna ručna potvrda; skenirani PDF bez tekstualnog sloja zahtijeva OCR.
-            </div>
+              {" "}{t("Uvoz zamjenjuje trenutni spisak pozicija tek nakon potvrde. Za PDF je obavezna ručna potvrda; skenirani PDF bez tekstualnog sloja zahtijeva OCR.")}</div>
 
             {importPreview.length > 0 && (
               <section className="inquiry-position-check-panel">
                 <div className="inquiry-position-check-heading">
                   <div>
-                    <strong>Provjera postojećih pozicija</strong>
-                    <p>Provjeri šifre u bazi prije nastavka. Kod razlike u nazivu tehnički podaci se neće automatski preuzeti dok to ne potvrdiš.</p>
+                    <strong>{t("Provjera postojećih pozicija")}</strong>
+                    <p>{t("Provjeri šifre u bazi prije nastavka. Kod razlike u nazivu tehnički podaci se neće automatski preuzeti dok to ne potvrdiš.")}</p>
                   </div>
                   <button
                     type="button"
@@ -6081,8 +6179,7 @@ if (
                 </div>
                 {importPositionCheckSummary.checked > 0 && (
                   <div className="inquiry-position-check-summary" role="status">
-                    Provjereno {importPositionCheckSummary.checked} od {importPreview.length}: {importPositionCheckSummary.found} poznatih, {importPositionCheckSummary.newPositions} novih, {importPositionCheckSummary.nameMismatches} razlika u nazivu, {importPositionCheckSummary.errors} grešaka.
-                    {importPositionCheckSummary.checked < importPreview.length ? " Promijenjene šifre/nazive treba ponovo provjeriti." : ""}
+                    {t("Provjereno")}{" "}{importPositionCheckSummary.checked} {t("od")}{" "}{importPreview.length}: {importPositionCheckSummary.found} {t("poznatih,")}{" "}{importPositionCheckSummary.newPositions} {t("novih,")}{" "}{importPositionCheckSummary.nameMismatches} {t("razlika u nazivu,")}{" "}{importPositionCheckSummary.errors} {t("grešaka.")}{importPositionCheckSummary.checked < importPreview.length ? " Promijenjene šifre/nazive treba ponovo provjeriti." : ""}
                   </div>
                 )}
               </section>
@@ -6092,8 +6189,8 @@ if (
               <section className="inquiry-manual-mapping">
                 <div className="inquiry-manual-mapping-heading">
                   <div>
-                    <strong>Prepoznavanje Excel kolona</strong>
-                    <p>Ako nazivi ili količine nisu prepoznati pravilno, odaberi kolone ručno. Ovo ne mijenja originalnu datoteku.</p>
+                    <strong>{t("Prepoznavanje Excel kolona")}</strong>
+                    <p>{t("Ako nazivi ili količine nisu prepoznati pravilno, odaberi kolone ručno. Ovo ne mijenja originalnu datoteku.")}</p>
                   </div>
                   <div className="inquiry-manual-mapping-heading-actions">
                     <button
@@ -6119,8 +6216,7 @@ if (
                 {showExcelColumnMapping && (
                   <div className="inquiry-manual-mapping-controls">
                     <label>
-                      Prvi red podataka
-                      <select value={excelDataStartRow} onChange={(event) => setExcelDataStartRow(Number(event.target.value))}>
+                      {t("Prvi red podataka")}<select value={excelDataStartRow} onChange={(event) => setExcelDataStartRow(Number(event.target.value))}>
                         {excelImportGrid.slice(0, Math.min(excelImportGrid.length, 80)).map((row, index) => (
                           <option key={index} value={index}>
                             {`Red ${index + 1}: ${row.filter((cell) => String(cell ?? "").trim()).join(" | ").slice(0, 110) || "prazan red"}`}
@@ -6142,7 +6238,7 @@ if (
                           value={excelColumnMapping[key]}
                           onChange={(event) => setExcelColumnMapping((current) => ({ ...current, [key]: Number(event.target.value) }))}
                         >
-                          <option value={-1}>— Ne koristi —</option>
+                          <option value={-1}>{t("— Ne koristi —")}</option>
                           {Array.from({ length: excelColumnCount }, (_, columnIndex) => {
                             const candidateHeader = String(excelImportGrid[Math.max(0, excelDataStartRow - 1)]?.[columnIndex] ?? "").trim()
                             const firstValue = String(excelImportGrid.find((row) => String(row[columnIndex] ?? "").trim())?.[columnIndex] ?? "").trim()
@@ -6159,8 +6255,7 @@ if (
 
                     <div className="inquiry-manual-mapping-actions">
                       <button type="button" className="primary-button" onClick={applyManualExcelMapping}>
-                        Primijeni mapiranje
-                      </button>
+                        {t("Primijeni mapiranje")}</button>
                     </div>
                   </div>
                 )}
@@ -6170,7 +6265,7 @@ if (
             <div className="inquiry-preview-table-wrap">
               <table className="inquiry-preview-table">
                 <thead>
-                  <tr><th>Br.</th><th>Šifra</th><th>Naziv</th><th>Required Qty</th><th>Price Scale / Dodatne količine</th><th>Provjera</th></tr>
+                  <tr><th>{t("Br.")}</th><th>{t("Šifra")}</th><th>{t("Naziv")}</th><th>{t("Required Qty")}</th><th>{t("Price Scale / Dodatne količine")}</th><th>{t("Provjera")}</th></tr>
                 </thead>
                 <tbody>
                   {importPreview.map((row, index) => {
@@ -6226,7 +6321,7 @@ if (
                             type="text"
                             className={validation?.issues.some((issue) => issue.includes("Price Scale")) ? "inquiry-input-error" : ""}
                             value={row.staffelQuantityText || ""}
-                            placeholder="npr. 1; 2; 4"
+                            placeholder={t("npr. 1; 2; 4")}
                             disabled={checkingImportPositions || importingInquiry}
                             onChange={(event) => updateImportPreviewRow(index, { staffelQuantityText: event.target.value })}
                           />
@@ -6254,15 +6349,14 @@ if (
                           )}
                           {importPositionChecks[index]?.status === "found" && importPositionChecks[index].databaseName && (
                             <div className="inquiry-db-existing-name">
-                              <span>Naziv u bazi: {importPositionChecks[index].databaseName}</span>
+                              <span>{t("Naziv u bazi:")}{" "}{importPositionChecks[index].databaseName}</span>
                               <label className="inquiry-use-db-data">
                                 <input
                                   type="checkbox"
                                   checked={importPositionChecks[index].useDatabaseData}
                                   onChange={(event) => setUseImportDatabaseData(index, event.target.checked)}
                                 />
-                                Koristi tehničke podatke iz baze
-                              </label>
+                                {t("Koristi tehničke podatke iz baze")}</label>
                             </div>
                           )}
                         </td>
@@ -6303,9 +6397,8 @@ if (
                   style={{ marginTop: 3, flex: "0 0 auto" }}
                 />
                 <span>
-                  <strong>Potvrđujem da sam pregledao podatke iz PDF-a.</strong>
-                  {" "}Provjerio sam brojeve pozicija, šifre artikala, nazive i količine te ispravio sve uočene greške.
-                </span>
+                  <strong>{t("Potvrđujem da sam pregledao podatke iz PDF-a.")}</strong>
+                  {" "}{t("Provjerio sam brojeve pozicija, šifre artikala, nazive i količine te ispravio sve uočene greške.")}</span>
               </label>
             )}
 
@@ -6319,8 +6412,7 @@ if (
                 }}
                 disabled={importingInquiry}
               >
-                Odustani
-              </button>
+                {t("Odustani")}</button>
               <button
                 type="button"
                 className="primary-button"
@@ -6358,16 +6450,16 @@ if (
       {/* ====================================== */}
       <div className="page-header quote-page-header">
         <div className="page-title-block">
-          <span className="page-title-eyebrow">CNC QUOTING SYSTEM</span>
-          <h1>{isEditing ? "Uredi ponudu" : "Nova ponuda"}</h1>
-          <p>Kalkulacija CNC pozicija i priprema ponude.</p>
+          <span className="page-title-eyebrow">{t("CNC QUOTING SYSTEM")}</span>
+          <h1>{isEditing ? "Uredi ponudu" : t("Nova ponuda")}</h1>
+          <p>{t("Kalkulacija CNC pozicija i priprema ponude.")}</p>
         </div>
 
         {isNewQuoteTimerSessionRef.current && (
           <div className={`quote-preparation-timer ${quotePreparationTimerFinished ? "is-finished" : "is-running"}`}>
             <span className="quote-preparation-timer-icon" aria-hidden="true">◷</span>
             <div className="quote-preparation-timer-copy">
-              <span>Vrijeme izrade ponude</span>
+              <span>{t("Vrijeme izrade ponude")}</span>
               <strong>{formatQuotePreparationClock(quotePreparationElapsedMs)}</strong>
               <small>{quotePreparationTimerFinished ? "Vrijeme sačuvano" : "Mjerenje je u toku"}</small>
             </div>
@@ -6394,10 +6486,10 @@ if (
           <button
             type="button"
             className="secondary-button export-button"
-            onClick={handleExportPdf}
+            onClick={openPdfDeliveryModal}
             disabled={editingQuoteLoading || exportingFormat !== null}
           >
-            {exportingFormat === "pdf" ? "⏳ Priprema PDF-a..." : "📄 Izvezi PDF"}
+            {exportingFormat === "pdf" ? "⏳ Priprema PDF-a..." : t("📄 Izvezi PDF")}
           </button>
 
           <button
@@ -6406,8 +6498,7 @@ if (
             onClick={openTgExportModal}
             disabled={editingQuoteLoading || exportingFormat !== null}
           >
-            📄 Izvezi PDF TG
-          </button>
+            {t("📄 Izvezi PDF TG")}</button>
 
           <button
             type="button"
@@ -6415,7 +6506,7 @@ if (
             onClick={handleExportExcel}
             disabled={editingQuoteLoading || exportingFormat !== null}
           >
-            {exportingFormat === "excel" ? "⏳ Priprema Excela..." : "📊 Izvezi Excel"}
+            {exportingFormat === "excel" ? "⏳ Priprema Excela..." : t("📊 Izvezi Excel")}
           </button>
 
           <button
@@ -6434,24 +6525,23 @@ if (
       </div>
 
       <div className="quote-tools-grid">
-        <section className="quote-customer-section" aria-label="Kupac ponude">
+        <section className="quote-customer-section" aria-label={t("Kupac ponude")}>
           <div className="form-card quote-customer-card">
             <div className="quote-tool-heading">
               <span className="quote-tool-icon" aria-hidden="true">♙</span>
               <div>
-                <h3>Kupac</h3>
-                <p>Odaberi firmu za koju pripremaš ponudu.</p>
+                <h3>{t("Kupac")}</h3>
+                <p>{t("Odaberi firmu za koju pripremaš ponudu.")}</p>
               </div>
             </div>
 
             <label className="quote-customer-label">
-              Odaberi kupca
-              <select
+              {t("Odaberi kupca")}<select
                 value={selectedCustomerId}
                 disabled={customersLoading}
                 onChange={(event) => setSelectedCustomerId(event.target.value)}
               >
-                <option value="">-- Odaberi kupca --</option>
+                <option value="">{t("-- Odaberi kupca --")}</option>
                 {customers.map((customer) => (
                   <option key={customer.id} value={customer.id}>
                     {customer.naziv}
@@ -6459,41 +6549,40 @@ if (
                 ))}
               </select>
             </label>
-            {customersLoading && <span className="quote-tool-help">Učitavanje kupaca...</span>}
+            {customersLoading && <span className="quote-tool-help">{t("Učitavanje kupaca...")}</span>}
           </div>
         </section>
 
-        <section className="quote-inquiry-number-section" aria-label="Broj upita kupca">
+        <section className="quote-inquiry-number-section" aria-label={t("Broj upita kupca")}>
           <div className="form-card quote-inquiry-number-card">
             <div className="quote-tool-heading">
               <span className="quote-tool-icon" aria-hidden="true">#</span>
               <div>
-                <h3>Broj upita</h3>
-                <p>Opcionalni broj upita kupca.</p>
+                <h3>{t("Broj upita")}</h3>
+                <p>{t("Opcionalni broj upita kupca.")}</p>
               </div>
             </div>
 
             <label className="quote-inquiry-number-label" htmlFor="customer-inquiry-number">
-              Broj upita kupca (nije obavezno)
-              <input
+              {t("Broj upita kupca (nije obavezno)")}<input
                 id="customer-inquiry-number"
                 type="text"
                 value={customerInquiryNumber}
                 onChange={(event) => setCustomerInquiryNumber(event.target.value)}
-                placeholder="npr. 61045570"
+                placeholder={t("npr. 61045570")}
                 maxLength={100}
                 autoComplete="off"
               />
             </label>
-            <span className="quote-tool-help">Ako kupac nije naveo broj upita, ostavi prazno.</span>
+            <span className="quote-tool-help">{t("Ako kupac nije naveo broj upita, ostavi prazno.")}</span>
           </div>
         </section>
 
-        <section className="inquiry-import-toolbar" aria-label="Uvoz upita kupca">
+        <section className="inquiry-import-toolbar" aria-label={t("Uvoz upita kupca")}>
           <div className="inquiry-import-heading">
-            <span className="quote-tool-kicker">UVOZ DOKUMENTACIJE</span>
-            <strong>Uvoz upita kupca</strong>
-            <span>Uvezi Excel ili tekstualni PDF upit. Prije uvoza možeš provjeriti i urediti prepoznate pozicije.</span>
+            <span className="quote-tool-kicker">{t("UVOZ DOKUMENTACIJE")}</span>
+            <strong>{t("Uvoz upita kupca")}</strong>
+            <span>{t("Uvezi Excel ili tekstualni PDF upit. Prije uvoza možeš provjeriti i urediti prepoznate pozicije.")}</span>
           </div>
 
           <div className="inquiry-import-actions">
@@ -6502,7 +6591,7 @@ if (
               type="file"
               accept=".xlsx,.xls,.xlsm,.csv,.ods"
               className="inquiry-file-input"
-              aria-label="Odaberi Excel datoteku upita"
+              aria-label={t("Odaberi Excel datoteku upita")}
               onChange={(event) => void handleInquiryFileSelect(event)}
             />
             <input
@@ -6510,7 +6599,7 @@ if (
               type="file"
               accept=".pdf,application/pdf"
               className="inquiry-file-input"
-              aria-label="Odaberi PDF datoteku upita"
+              aria-label={t("Odaberi PDF datoteku upita")}
               onChange={(event) => void handleInquiryFileSelect(event)}
             />
             <button
@@ -6545,7 +6634,7 @@ if (
                       onClick={() => chooseRecognizedCustomer(customer)}
                       disabled={!customer.id}
                     >
-                      Odaberi: {customer.naziv}
+                      {t("Odaberi:")}{" "}{customer.naziv}
                     </button>
                   ))}
                 </div>
@@ -6555,12 +6644,12 @@ if (
         </section>
       </div>
 
-      <section className="staffel-settings-panel" aria-label="Količinske cijene">
+      <section className="staffel-settings-panel" aria-label={t("Količinske cijene")}>
         <div className="staffel-settings-heading">
           <div className="staffel-settings-icon" aria-hidden="true">≋</div>
           <div>
-            <h2>Količinske cijene (Staffelpreise)</h2>
-            <p>Uključi kada kupac traži prodajnu cijenu za više različitih količina. Cijene se izračunavaju zasebno za svaku količinu i svaku poziciju.</p>
+            <h2>{t("Količinske cijene (Staffelpreise)")}</h2>
+            <p>{t("Uključi kada kupac traži prodajnu cijenu za više različitih količina. Cijene se izračunavaju zasebno za svaku količinu i svaku poziciju.")}</p>
           </div>
           <label className="staffel-enable-toggle">
             <input
@@ -6568,13 +6657,13 @@ if (
               checked={staffelPricesEnabled}
               onChange={(event) => setStaffelPricesEnabled(event.target.checked)}
             />
-            <span>Uključi Staffelpreise</span>
+            <span>{t("Uključi Staffelpreise")}</span>
           </label>
         </div>
 
         {staffelPricesEnabled && (
           <div className="staffel-settings-body">
-            <div className="staffel-mode-options" role="radiogroup" aria-label="Način unosa dodatnih količina">
+            <div className="staffel-mode-options" role="radiogroup" aria-label={t("Način unosa dodatnih količina")}>
               <label>
                 <input
                   type="radio"
@@ -6582,8 +6671,7 @@ if (
                   checked={staffelMode === "shared"}
                   onChange={() => changeStaffelMode("shared")}
                 />
-                Iste količine za sve pozicije
-              </label>
+                {t("Iste količine za sve pozicije")}</label>
               <label>
                 <input
                   type="radio"
@@ -6591,38 +6679,36 @@ if (
                   checked={staffelMode === "per-position"}
                   onChange={() => changeStaffelMode("per-position")}
                 />
-                Posebne količine za svaku poziciju
-              </label>
+                {t("Posebne količine za svaku poziciju")}</label>
             </div>
 
             {staffelMode === "shared" ? (
               <>
                 <label className="staffel-quantity-label">
-                  Tražene količine za sve pozicije (komadi; zarez ili tačka-zarez)
-                  <input
+                  {t("Tražene količine za sve pozicije (komadi; zarez ili tačka-zarez)")}<input
                     type="text"
                     value={staffelQuantityText}
                     onChange={(event) => setStaffelQuantityText(event.target.value)}
-                    placeholder="1, 2, 3, 5, 10, 15, 20"
+                    placeholder={t("1, 2, 3, 5, 10, 15, 20")}
                     aria-invalid={staffelQuantityInputInvalid}
                   />
                 </label>
                 <div className="staffel-quantity-summary">
                   {staffelQuantities.length > 0
-                    ? staffelQuantities.map((quantity) => <span key={quantity}>{quantity} kom.</span>)
-                    : <span className="staffel-error">Unesi barem jednu pozitivnu količinu.</span>}
+                    ? staffelQuantities.map((quantity) => <span key={quantity}>{quantity} {t("kom.")}</span>)
+                    : <span className="staffel-error">{t("Unesi barem jednu pozitivnu količinu.")}</span>}
                 </div>
                 {staffelQuantityInputInvalid && (
-                  <p className="staffel-error" role="alert">Koristi pozitivne cijele brojeve, razdvojene zarezom ili tačka-zarezom. Primjer: 1; 2; 4.</p>
+                  <p className="staffel-error" role="alert">{t("Koristi pozitivne cijele brojeve, razdvojene zarezom ili tačka-zarezom. Primjer: 1; 2; 4.")}</p>
                 )}
                 {staffelQuantities.length > 30 && (
-                  <p className="staffel-error" role="alert">Maksimalno je dozvoljeno 30 različitih količina po ponudi.</p>
+                  <p className="staffel-error" role="alert">{t("Maksimalno je dozvoljeno 30 različitih količina po ponudi.")}</p>
                 )}
               </>
             ) : (
-              <p className="staffel-help">Unesi količine odvojene tačka-zarezom ili zarezom u novoj koloni "Price Scale / Dodatne količine" u tabeli pozicija. Svaka pozicija može imati različite količine. Kod prelaska iz zajedničkog načina, postojeća lista je kopirana u prazne pozicije.</p>
+              <p className="staffel-help">{t("Unesi količine odvojene tačka-zarezom ili zarezom u novoj koloni „Price Scale / Dodatne količine” u tabeli pozicija. Svaka pozicija može imati različite količine. Kod prelaska iz zajedničkog načina, postojeća lista je kopirana u prazne pozicije.")}</p>
             )}
-            <p className="staffel-help">Programiranje, priprema i trošak kontrole za seriju raspoređuju se prema svakoj količini. PDF i Excel prikazuju alternativne količine, a ne zbir narudžbi. Osnovna "Required Qty" ostaje odvojena od cjenovnih nivoa.</p>
+            <p className="staffel-help">{t("Programiranje, priprema i trošak kontrole za seriju raspoređuju se prema svakoj količini. PDF i Excel prikazuju alternativne količine, a ne zbir narudžbi. Osnovna „Required Qty” ostaje odvojena od cjenovnih nivoa.")}</p>
           </div>
         )}
       </section>
@@ -6635,7 +6721,7 @@ if (
 
         <div
           className="paste-area"
-          title="Klikni bilo gdje u ovom polju i pritisni Ctrl+V da zalijepiš pozicije iz Excela."
+          title={t("Klikni bilo gdje u ovom polju i pritisni Ctrl+V da zalijepiš pozicije iz Excela.")}
           style={{
             position: "relative",
             display: "flex",
@@ -6648,8 +6734,7 @@ if (
         >
 
           <strong>
-            Paste iz Excela
-          </strong>
+            {t("Paste iz Excela")}</strong>
 
           {/*
             Ne prikazujemo zasebni textarea kontrolni okvir.
@@ -6658,8 +6743,8 @@ if (
             onPaste i handlePaste ostaju aktivni.
           */}
           <textarea
-            aria-label="Paste pozicija iz Excela"
-            title="Zalijepi pozicije iz Excela ovdje (Ctrl+V)"
+            aria-label={t("Paste pozicija iz Excela")}
+            title={t("Zalijepi pozicije iz Excela ovdje (Ctrl+V)")}
             placeholder=""
             onPaste={handlePaste}
             rows={1}
@@ -6682,17 +6767,14 @@ if (
           />
 
           <span style={{ marginLeft: "auto", textAlign: "right" }}>
-            Podržani formati uključuju Br., Šifra, Naziv, Količina ili kupčev SAP No. / Text / Required Qty / ... / Price Scale.
-            Klikni bilo gdje u ovom polju i pritisni Ctrl+V.
-          </span>
+            {t("Podržani formati uključuju Br., Šifra, Naziv, Količina ili kupčev SAP No. / Text / Required Qty / ... / Price Scale. Klikni bilo gdje u ovom polju i pritisni Ctrl+V.")}</span>
 
         </div>
 
         <div className="section-header">
 
           <h2>
-            Pozicije
-          </h2>
+            {t("Pozicije")}</h2>
 
           <div className="section-actions">
 
@@ -6702,8 +6784,7 @@ if (
                 addPosition
               }
             >
-              + Dodaj poziciju
-            </button>
+              {t("+ Dodaj poziciju")}</button>
 
             <button
               className="danger-button"
@@ -6711,8 +6792,7 @@ if (
                 removePosition
               }
             >
-              Obriši
-            </button>
+              {t("Obriši")}</button>
 
           </div>
 
@@ -6725,13 +6805,13 @@ if (
             <thead>
 
               <tr>
-                <th>Br.</th>
-                <th>Šifra</th>
-                <th>Naziv</th>
-                <th>Količina</th>
-                {staffelPricesEnabled && staffelMode === "per-position" && <th>Price Scale / Dodatne količine</th>}
-                <th>Status u bazi</th>
-                <th>Preporučena akcija</th>
+                <th>{t("Br.")}</th>
+                <th>{t("Šifra")}</th>
+                <th>{t("Naziv")}</th>
+                <th>{t("Količina")}</th>
+                {staffelPricesEnabled && staffelMode === "per-position" && <th>{t("Price Scale / Dodatne količine")}</th>}
+                <th>{t("Status u bazi")}</th>
+                <th>{t("Preporučena akcija")}</th>
               </tr>
 
             </thead>
@@ -6799,7 +6879,7 @@ if (
                         ) =>
                           event.stopPropagation()
                         }
-                        placeholder="Šifra"
+                        placeholder={t("Šifra")}
                       />
 
                     </td>
@@ -6836,7 +6916,7 @@ if (
                         ) =>
                           event.stopPropagation()
                         }
-                        placeholder="Naziv pozicije"
+                        placeholder={t("Naziv pozicije")}
                       />
 
                     </td>
@@ -6857,14 +6937,14 @@ if (
                         <input
                           type="text"
                           value={item.staffelQuantityText || ""}
-                          placeholder="npr. 1; 2; 4"
+                          placeholder={t("npr. 1; 2; 4")}
                           aria-label={`Dodatne količine za poziciju ${item.positionNumber}`}
                           aria-invalid={Boolean(String(item.staffelQuantityText || "").trim() && hasInvalidStaffelQuantity(item.staffelQuantityText))}
                           onChange={(event) => updatePositionAtIndex(index, { staffelQuantityText: event.target.value })}
                           onClick={(event) => event.stopPropagation()}
                         />
                         {String(item.staffelQuantityText || "").trim() && hasInvalidStaffelQuantity(item.staffelQuantityText) && (
-                          <small className="staffel-error">Koristi pozitivne cijele brojeve.</small>
+                          <small className="staffel-error">{t("Koristi pozitivne cijele brojeve.")}</small>
                         )}
                       </td>
                     )}
@@ -6955,11 +7035,11 @@ if (
             <div className="copy-position-modal" role="dialog" aria-modal="true" aria-labelledby="copy-position-title">
               <div className="copy-position-modal-header">
                 <div>
-                  <span className="copy-position-eyebrow">BRZI PRENOS PODATAKA</span>
-                  <h3 id="copy-position-title">Kopiraj podatke sa pozicije</h3>
-                  <p>Odaberi poziciju iz ove ponude čije tehničke podatke želiš prenijeti.</p>
+                  <span className="copy-position-eyebrow">{t("BRZI PRENOS PODATAKA")}</span>
+                  <h3 id="copy-position-title">{t("Kopiraj podatke sa pozicije")}</h3>
+                  <p>{t("Odaberi poziciju iz ove ponude čije tehničke podatke želiš prenijeti.")}</p>
                 </div>
-                <button type="button" className="copy-position-close" aria-label="Zatvori" onClick={() => setCopyPositionSourceIndex(null)}>×</button>
+                <button type="button" className="copy-position-close" aria-label={t("Zatvori")} onClick={() => setCopyPositionSourceIndex(null)}>×</button>
               </div>
               <div className="copy-position-list">
                 {positions.map((item, index) => index === selectedIndex ? null : (
@@ -6974,14 +7054,14 @@ if (
                       <strong>{item.code || "Bez šifre"}{item.name ? ` — ${item.name}` : ""}</strong>
                       <small>{item.material || "Materijal nije odabran"} · {item.machine || "Mašina nije odabrana"}</small>
                     </span>
-                    <span className="copy-position-option-action">Kopiraj →</span>
+                    <span className="copy-position-option-action">{t("Kopiraj →")}</span>
                   </button>
                 ))}
-                {positions.length <= 1 && <p className="copy-position-empty">U ponudi nema drugih pozicija iz kojih se mogu kopirati podaci.</p>}
+                {positions.length <= 1 && <p className="copy-position-empty">{t("U ponudi nema drugih pozicija iz kojih se mogu kopirati podaci.")}</p>}
               </div>
               <div className="copy-position-modal-footer">
-                <span>Šifra, naziv, količina, marža, transport i prodajna cijena ostaju nepromijenjeni.</span>
-                <button type="button" className="secondary-button" onClick={() => setCopyPositionSourceIndex(null)}>Odustani</button>
+                <span>{t("Šifra, naziv, količina, marža, transport i prodajna cijena ostaju nepromijenjeni.")}</span>
+                <button type="button" className="secondary-button" onClick={() => setCopyPositionSourceIndex(null)}>{t("Odustani")}</button>
               </div>
             </div>
           </div>
@@ -7004,7 +7084,7 @@ if (
 
             <span className="position-counter">
 
-              Pozicija{" "}
+              {t("Pozicija")}{" "}
               {selectedIndex + 1}{" "}
               /{" "}
               {positions.length}
@@ -7042,8 +7122,7 @@ if (
             disabled={positions.length <= 1}
             title={positions.length <= 1 ? "Dodaj još jednu poziciju da bi mogao kopirati podatke." : "Kopiraj tehničke i kalkulacijske podatke s druge pozicije"}
           >
-            ⧉ Kopiraj podatke s druge pozicije
-          </button>
+            {t("⧉ Kopiraj podatke s druge pozicije")}</button>
         </div>
 
         {/* ====================================== */}
@@ -7052,7 +7131,7 @@ if (
 
         <div
           className="form-grid"
-          onKeyDown={(event) => {
+          onKeyDownCapture={(event) => {
             const target = event.target
             if (!(target instanceof HTMLElement)) return
             if (event.defaultPrevented || event.nativeEvent.isComposing) return
@@ -7082,7 +7161,11 @@ if (
             const currentIndex = fields.indexOf(target)
             if (currentIndex < 0) return
 
+            // Capture ENTER before LocalizedNumberInput can treat it as a
+            // standalone commit-and-blur action. Focusing the next field
+            // triggers the normal blur commit, so typed/formula values are saved.
             event.preventDefault()
+            event.stopPropagation()
             const nextIndex = currentIndex + direction
             if (nextIndex >= 0 && nextIndex < fields.length) {
               fields[nextIndex].focus()
@@ -7105,14 +7188,11 @@ if (
           <div className="form-card">
 
             <h3>
-              Osnovni podaci
-            </h3>
+              {t("Osnovni podaci")}</h3>
 
             <label>
 
-              Šifra
-
-              <input
+              {t("Šifra")}<input
                 value={
                   position.code
                 }
@@ -7161,19 +7241,16 @@ if (
             {position.code.trim() && (
               <div className="previous-quote-price" role="status" aria-live="polite">
                 <div className="previous-quote-price-heading">
-                  Posljednja cijena iz ranije ponude
-                </div>
+                  {t("Posljednja cijena iz ranije ponude")}</div>
 
                 {quoteHistoryLoading && (
                   <p className="previous-quote-price-message">
-                    Provjeravam ranije ponude...
-                  </p>
+                    {t("Provjeravam ranije ponude...")}</p>
                 )}
 
                 {!quoteHistoryLoading && quoteHistoryError && (
                   <p className="previous-quote-price-message error">
-                    Historiju cijena trenutno nije moguće učitati.
-                  </p>
+                    {t("Historiju cijena trenutno nije moguće učitati.")}</p>
                 )}
 
                 {!quoteHistoryLoading && !quoteHistoryError && previousQuotePrice && (
@@ -7182,23 +7259,21 @@ if (
                       {formatPreviousPriceMoney(previousQuotePrice.pricePerPiece)} / kom
                     </div>
                     <div className="previous-quote-price-details">
-                      Ponuda {previousQuotePrice.quoteNumber} · {formatPreviousPriceDate(previousQuotePrice.dateValue)}
+                      {t("Ponuda")}{" "}{previousQuotePrice.quoteNumber} · {formatPreviousPriceDate(previousQuotePrice.dateValue)}
                       <br />
-                      Kupac: {previousQuotePrice.customerName} · Količina: {previousQuotePrice.quantity}
+                      {t("Kupac:")}{" "}{previousQuotePrice.customerName} · Količina: {previousQuotePrice.quantity}
                     </div>
                     <div className="previous-quote-price-note">
-                      Informativni podatak. Cijena se ne preuzima automatski u novu kalkulaciju.
-                    </div>
+                      {t("Informativni podatak. Cijena se ne preuzima automatski u novu kalkulaciju.")}</div>
                     {previousPriceComparison && (
                       <div
                         className={`previous-price-comparison ${previousPriceComparison.direction}`}
                         aria-live="polite"
                       >
                         <div className="previous-price-comparison-heading">
-                          Poređenje s trenutnom kalkulacijom
-                        </div>
+                          {t("Poređenje s trenutnom kalkulacijom")}</div>
                         <div className="previous-price-comparison-current">
-                          Trenutna cijena: <strong>{formatPreviousPriceMoney(previousPriceComparison.currentPrice)} / kom</strong>
+                          {t("Trenutna cijena:")}{" "}<strong>{formatPreviousPriceMoney(previousPriceComparison.currentPrice)} / kom</strong>
                         </div>
                         <div className="previous-price-comparison-delta">
                           {previousPriceComparison.direction === "higher" && "Nova cijena je viša za "}
@@ -7213,24 +7288,23 @@ if (
                               maximumFractionDigits: 1,
                             })}%)
                           </strong>
-                          {" "}u odnosu na posljednju ponudu.
-                        </div>
+                          {" "}{t("u odnosu na posljednju ponudu.")}</div>
                       </div>
                     )}
                     {previousQuotePrices.length > 1 && (
                       <details className="previous-quote-history">
                         <summary>
-                          Prikaži historiju cijena ({previousQuotePrices.length} ponuda)
+                          {t("Prikaži historiju cijena (")}{previousQuotePrices.length} ponuda)
                         </summary>
                         <div className="previous-quote-history-table-wrapper">
                           <table className="previous-quote-history-table">
                             <thead>
                               <tr>
-                                <th>Datum</th>
-                                <th>Broj ponude</th>
-                                <th>Kupac</th>
-                                <th>Količina</th>
-                                <th>Cijena / kom</th>
+                                <th>{t("Datum")}</th>
+                                <th>{t("Broj ponude")}</th>
+                                <th>{t("Kupac")}</th>
+                                <th>{t("Količina")}</th>
+                                <th>{t("Cijena / kom")}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -7256,17 +7330,14 @@ if (
 
                 {!quoteHistoryLoading && !quoteHistoryError && !previousQuotePrice && (
                   <p className="previous-quote-price-message">
-                    Nema ranije sačuvane cijene za ovu šifru.
-                  </p>
+                    {t("Nema ranije sačuvane cijene za ovu šifru.")}</p>
                 )}
               </div>
             )}
 
             <label>
 
-              Naziv
-
-              <input
+              {t("Naziv")}<input
                 value={
                   position.name
                 }
@@ -7285,9 +7356,7 @@ if (
 
             <label>
 
-              Količina
-
-              <LocalizedNumberInput
+              {t("Količina")}<LocalizedNumberInput
                 min="1"
                 value={position.quantity}
                 onValueChange={(value) => updatePosition({ quantity: value || 1 })}
@@ -7297,17 +7366,17 @@ if (
 
             <div className="shape-field">
               <div className="shape-field-heading">
-                <span className="shape-field-label">Oblik</span>
-                <span className="shape-field-hint">Odaberi oblik sirovine</span>
+                <span className="shape-field-label">{t("Oblik")}</span>
+                <span className="shape-field-hint">{t("Odaberi oblik sirovine")}</span>
               </div>
 
-              <div className="shape-selector" role="group" aria-label="Odabir oblika sirovine">
+              <div className="shape-selector" role="group" aria-label={t("Odabir oblika sirovine")}>
                 <button
                   type="button"
                   className={`shape-option ${position.shape === "rectangular" ? "selected" : ""}`}
-                  aria-label="Pravougaoni komad"
+                  aria-label={t("Pravougaoni komad")}
                   aria-pressed={position.shape === "rectangular"}
-                  title="Pravougaoni komad"
+                  title={t("Pravougaoni komad")}
                   onClick={() => handleShapeChange("rectangular")}
                 >
                   <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -7318,9 +7387,9 @@ if (
                 <button
                   type="button"
                   className={`shape-option ${position.shape === "cylinder" ? "selected" : ""}`}
-                  aria-label="Okrugli puni materijal"
+                  aria-label={t("Okrugli puni materijal")}
                   aria-pressed={position.shape === "cylinder"}
-                  title="Okrugli puni materijal (valjak)"
+                  title={t("Okrugli puni materijal (valjak)")}
                   onClick={() => handleShapeChange("cylinder")}
                 >
                   <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -7331,9 +7400,9 @@ if (
                 <button
                   type="button"
                   className={`shape-option ${position.shape === "l-profile" ? "selected" : ""}`}
-                  aria-label="L-profil"
+                  aria-label={t("L-profil")}
                   aria-pressed={position.shape === "l-profile"}
-                  title="L-profil"
+                  title={t("L-profil")}
                   onClick={() => handleShapeChange("l-profile")}
                 >
                   <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -7344,9 +7413,9 @@ if (
                 <button
                   type="button"
                   className={`shape-option ${position.shape === "square-tube" ? "selected" : ""}`}
-                  aria-label="Kvadratna cijev, šuplji profil"
+                  aria-label={t("Kvadratna cijev, šuplji profil")}
                   aria-pressed={position.shape === "square-tube"}
-                  title="Kvadratna cijev / šuplji profil"
+                  title={t("Kvadratna cijev / šuplji profil")}
                   onClick={() => handleShapeChange("square-tube")}
                 >
                   <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -7357,9 +7426,9 @@ if (
                 <button
                   type="button"
                   className={`shape-option ${position.shape === "round-tube" ? "selected" : ""}`}
-                  aria-label="Okrugla cijev"
+                  aria-label={t("Okrugla cijev")}
                   aria-pressed={position.shape === "round-tube"}
-                  title="Okrugla cijev"
+                  title={t("Okrugla cijev")}
                   onClick={() => handleShapeChange("round-tube")}
                 >
                   <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -7381,8 +7450,8 @@ if (
                   "custom-profile",
                 ].includes(position.shape)}
               >
-                <summary>Ostali oblici i profili</summary>
-                <div className="additional-shape-options" role="group" aria-label="Ostali oblici i profili">
+                <summary>{t("Ostali oblici i profili")}</summary>
+                <div className="additional-shape-options" role="group" aria-label={t("Ostali oblici i profili")}>
                   {([
                     ["hexagon", "Šestkant"],
                     ["octagon", "Osmokant"],
@@ -7412,7 +7481,9 @@ if (
           {/* DIMENZIJE I PRESJEK SIROVINE */}
 
           <div className="form-card">
-            <h3>Dimenzije</h3>
+            <h3>{t("Dimenzije")}</h3>
+            <small className="number-input-hint">
+              {t("Dimenzije možeš unijeti i kao formulu, npr. 100+50, (200/2)+25 ili 12,5*4. Pritisni Enter za izračun. Decimalni zarez je podržan.")}</small>
 
             {position.shape === "rectangular" && <>
               {renderDimensionInput("Dužina [mm]", "length")}
@@ -7421,7 +7492,7 @@ if (
             </>}
 
             {(position.shape === "cylinder" || position.shape === "round-tube") && <>
-              {renderDimensionInput(position.shape === "round-tube" ? "Vanjski prečnik [mm]" : "Prečnik [mm]", "diameter")}
+              {renderDimensionInput(position.shape === "round-tube" ? "Vanjski prečnik [mm]" : t("Prečnik [mm]"), "diameter")}
               {renderDimensionInput("Dužina [mm]", "length")}
               {position.shape === "round-tube" && renderDimensionInput("Debljina stijenke [mm]", "thickness")}
             </>}
@@ -7463,13 +7534,11 @@ if (
               {renderDimensionInput("Dužina profila [mm]", "length")}
               {renderDimensionInput("Površina poprečnog presjeka [mm²]", "customCrossSectionArea")}
               <p className="dimension-note">
-                Koristi ovu opciju za presjeke koji nisu navedeni u meniju. Unesi površinu presjeka iz crteža ili tehničkog kataloga; težina se računa kao površina × dužina × gustina materijala.
-              </p>
+                {t("Koristi ovu opciju za presjeke koji nisu navedeni u meniju. Unesi površinu presjeka iz crteža ili tehničkog kataloga; težina se računa kao površina × dužina × gustina materijala.")}</p>
             </>}
 
             <label className="weight-input-field raw-weight-field">
-              Težina sirovog komada [kg]
-              <LocalizedNumberInput
+              {t("Težina sirovog komada [kg]")}<LocalizedNumberInput
                 min="0"
                 step="0.001"
                 value={position.rawWeightInput}
@@ -7480,20 +7549,17 @@ if (
                 })}
               />
               <small>
-                Unesi težinu ako ne želiš unositi dimenzije. Ako je unesena, ova težina ima prednost u obračunu sirovog materijala; u suprotnom se računa iz dimenzija.
-              </small>
+                {t("Unesi težinu ako ne želiš unositi dimenzije. Ako je unesena, ova težina ima prednost u obračunu sirovog materijala; u suprotnom se računa iz dimenzija.")}</small>
             </label>
 
             {calculations.geometryWarning && (
               <p className="dimension-warning" role="status">
-                {calculations.geometryWarning} Trošak materijala i težina bit će 0 dok ne uneseš ispravne dimenzije ili težinu sirovog komada.
-              </p>
+                {calculations.geometryWarning} {t("Trošak materijala i težina bit će 0 dok ne uneseš ispravne dimenzije ili težinu sirovog komada.")}</p>
             )}
 
             {(position.shape === "l-profile" || position.shape === "i-profile" || position.shape === "h-profile" || position.shape === "u-profile" || position.shape === "t-profile" || position.shape === "square-tube" || position.shape === "rectangular-tube" || position.shape === "round-tube") && (
               <p className="dimension-note">
-                Obračun koristi idealizirani presjek i ne uključuje radijuse zaobljenja, kosine ni odstupanja standardnih profila. Za preciznu nabavnu kalkulaciju provjeri masu po metru iz kataloga dobavljača.
-              </p>
+                {t("Obračun koristi idealizirani presjek i ne uključuje radijuse zaobljenja, kosine ni odstupanja standardnih profila. Za preciznu nabavnu kalkulaciju provjeri masu po metru iz kataloga dobavljača.")}</p>
             )}
           </div>
 
@@ -7502,14 +7568,11 @@ if (
           <div className="form-card">
 
             <h3>
-              Materijal
-            </h3>
+              {t("Materijal")}</h3>
 
             <label>
 
-              Materijal
-
-              <select
+              {t("Materijal")}<select
                 value={
                   position.material
                 }
@@ -7539,18 +7602,17 @@ if (
             </label>
 
             {materialsLoading ? (
-              <p style={{ color: "#64748b", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>Učitavanje baze materijala...</p>
+              <p style={{ color: "#64748b", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>{t("Učitavanje baze materijala...")}</p>
             ) : materialsLoadError ? (
-              <p style={{ color: "#b45309", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>Baza materijala nije dostupna. Privremeno se koriste postojeće početne vrijednosti; provjeri Firebase i prava pristupa.</p>
+              <p style={{ color: "#b45309", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>{t("Baza materijala nije dostupna. Privremeno se koriste postojeće početne vrijednosti; provjeri vezu i prava pristupa.")}</p>
             ) : databaseMaterials.length === 0 ? (
-              <p style={{ color: "#b45309", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>Baza materijala je prazna. Privremeno se koriste početne vrijednosti iz starog kalkulatora. U stranici "Materijali" dodaj početne materijale da bi cijene dolazile iz baze.</p>
+              <p style={{ color: "#b45309", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>{t("Baza materijala je prazna. Privremeno se koriste početne vrijednosti iz starog kalkulatora. U stranici „Materijali“ dodaj početne materijale da bi cijene dolazile iz baze.")}</p>
             ) : null}
 
             <div className="calculation-row">
 
               <span>
-                Gustina
-              </span>
+                {t("Gustina")}</span>
 
               <strong>
                 {
@@ -7564,8 +7626,7 @@ if (
             <div className="calculation-row">
 
               <span>
-                Cijena materijala
-              </span>
+                {t("Cijena materijala")}</span>
 
               <strong>
                 {
@@ -7577,7 +7638,7 @@ if (
             </div>
 
             <div className="calculation-row">
-              <span>Površina presjeka</span>
+              <span>{t("Površina presjeka")}</span>
               <strong>{calculations.crossSectionAreaMm2 > 0
                 ? `${calculations.crossSectionAreaMm2.toLocaleString("bs-BA", { maximumFractionDigits: 2 })} mm²`
                 : "—"}</strong>
@@ -7586,8 +7647,7 @@ if (
             <div className="calculation-row highlight">
 
               <span>
-                Ulazna težina sirovine
-              </span>
+                {t("Ulazna težina sirovine")}</span>
 
               <strong>
                 {
@@ -7603,8 +7663,7 @@ if (
             <div className="calculation-row highlight">
 
               <span>
-                Materijal / komad
-              </span>
+                {t("Materijal / komad")}</span>
 
               <strong>
                 {
@@ -7618,8 +7677,7 @@ if (
             </div>
 
             <label className="weight-input-field output-weight-field">
-              Stvarna težina nakon obrade [kg]
-              <LocalizedNumberInput
+              {t("Stvarna težina nakon obrade [kg]")}<LocalizedNumberInput
                 min="0"
                 step="0.001"
                 value={position.outputWeightInput}
@@ -7643,14 +7701,11 @@ if (
           <div className="form-card">
 
             <h3>
-              Mašina i vrijeme
-            </h3>
+              {t("Mašina i vrijeme")}</h3>
 
             <label>
 
-              Mašina
-
-              <select
+              {t("Mašina")}<select
                 value={
                   position.machine
                 }
@@ -7681,37 +7736,35 @@ if (
             </label>
 
             {machinesLoading ? (
-              <p style={{ color: "#64748b", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>Učitavanje baze mašina i satnica...</p>
+              <p style={{ color: "#64748b", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>{t("Učitavanje baze mašina i satnica...")}</p>
             ) : machinesLoadError ? (
-              <p style={{ color: "#b45309", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>Baza mašina nije dostupna. Privremeno se koriste početne satnice; provjeri Firebase i Firestore pravila.</p>
+              <p style={{ color: "#b45309", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>{t("Baza mašina nije dostupna. Privremeno se koriste početne satnice; provjeri vezu i prava pristupa.")}</p>
             ) : databaseMachines.length === 0 ? (
-              <p style={{ color: "#b45309", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>Baza mašina je prazna. Privremeno se koriste stare satnice. U stranici "Mašine i satnice" dodaj početne mašine da bi se cijene učitavale iz baze.</p>
+              <p style={{ color: "#b45309", fontSize: 12, lineHeight: 1.4, margin: "8px 0" }}>{t("Baza mašina je prazna. Privremeno se koriste stare satnice. U stranici „Mašine i satnice“ dodaj početne mašine da bi se cijene učitavale iz baze.")}</p>
             ) : null}
 
             <div className="calculation-row">
-              <span>Satnica programiranja</span>
+              <span>{t("Satnica programiranja")}</span>
               <strong>{calculations.machineProgrammingRate.toFixed(2)} €/h</strong>
             </div>
 
             <div className="calculation-row">
-              <span>Satnica pripreme</span>
+              <span>{t("Satnica pripreme")}</span>
               <strong>{calculations.machineSetupRate.toFixed(2)} €/h</strong>
             </div>
 
             <div className="calculation-row">
-              <span>Satnica obrade</span>
+              <span>{t("Satnica obrade")}</span>
               <strong>{calculations.machineMachiningRate.toFixed(2)} €/h</strong>
             </div>
 
             <label>
 
-              Programiranje [min]
-
-              <LocalizedNumberInput
+              {t("Programiranje [min]")}<LocalizedNumberInput
                 min="0"
                 value={position.programmingMinutes}
                 allowFormula
-                placeholder="npr. 15+20"
+                placeholder={t("npr. 15+20")}
                 onValueChange={(value) => updatePosition({ programmingMinutes: value })}
               />
 
@@ -7719,13 +7772,11 @@ if (
 
             <label>
 
-              Priprema [min]
-
-              <LocalizedNumberInput
+              {t("Priprema [min]")}<LocalizedNumberInput
                 min="0"
                 value={position.setupMinutes}
                 allowFormula
-                placeholder="npr. 15+20"
+                placeholder={t("npr. 15+20")}
                 onValueChange={(value) => updatePosition({ setupMinutes: value })}
               />
 
@@ -7733,21 +7784,18 @@ if (
 
             <label>
 
-              Izrada [min]
-
-              <LocalizedNumberInput
+              {t("Izrada [min]")}<LocalizedNumberInput
                 min="0"
                 value={position.machiningMinutes}
                 allowFormula
-                placeholder="npr. 15+20"
+                placeholder={t("npr. 15+20")}
                 onValueChange={(value) => updatePosition({ machiningMinutes: value })}
               />
 
             </label>
 
             <small className="number-input-hint">
-              Vrijeme možeš unijeti i kao formulu, npr. 15+20 ili (60/4)+5. Pritisni Enter za izračun. Decimalni zarez je podržan.
-            </small>
+              {t("Vrijeme možeš unijeti i kao formulu, npr. 15+20 ili (60/4)+5. Pritisni Enter za izračun. Decimalni zarez je podržan.")}</small>
 
           </div>
 
@@ -7758,14 +7806,11 @@ if (
           <div className="form-card">
 
             <h3>
-              Površinska, termička i ostala obrada
-            </h3>
+              {t("Površinska, termička i ostala obrada")}</h3>
 
             <label>
 
-              Površinska zaštita
-
-              <select
+              {t("Površinska zaštita")}<select
                 value={
                   position.surfaceProtectionId
                 }
@@ -7782,8 +7827,7 @@ if (
               >
 
                 <option value="">
-                  Bez površinske zaštite
-                </option>
+                  {t("Bez površinske zaštite")}</option>
 
                 {surfaceProtections.map(
                   (item) => (
@@ -7807,8 +7851,7 @@ if (
                 <div className="calculation-row">
 
                   <span>
-                    Odabrana zaštita
-                  </span>
+                    {t("Odabrana zaštita")}</span>
 
                   <strong>
                     {
@@ -7821,8 +7864,7 @@ if (
                 <div className="calculation-row highlight">
 
                   <span>
-                    Cijena zaštite / komad
-                  </span>
+                    {t("Cijena zaštite / komad")}</span>
 
                   <strong>
                     {calculations.surfaceProtectionCost.toFixed(2)}{" "}
@@ -7835,9 +7877,7 @@ if (
 
             <label>
 
-              Termička obrada
-
-              <select
+              {t("Termička obrada")}<select
                 value={
                   position.heatTreatmentId
                 }
@@ -7854,8 +7894,7 @@ if (
               >
 
                 <option value="">
-                  Bez termičke obrade
-                </option>
+                  {t("Bez termičke obrade")}</option>
 
                 {heatTreatments.map(
                   (item) => (
@@ -7879,8 +7918,7 @@ if (
                 <div className="calculation-row">
 
                   <span>
-                    Odabrana obrada
-                  </span>
+                    {t("Odabrana obrada")}</span>
 
                   <strong>
                     {
@@ -7893,8 +7931,7 @@ if (
                 <div className="calculation-row highlight">
 
                   <span>
-                    Cijena obrade / komad
-                  </span>
+                    {t("Cijena obrade / komad")}</span>
 
                   <strong>
                     {calculations.heatTreatmentCost.toFixed(2)}{" "}
@@ -7906,13 +7943,12 @@ if (
             )}
 
             <label>
-              Ostali zahvati
-              <select
+              {t("Ostali zahvati")}<select
                 value={position.otherOperationId}
                 disabled={treatmentsLoading}
                 onChange={(event) => handleOtherOperationChange(event.target.value)}
               >
-                <option value="">Bez dodatnog zahvata</option>
+                <option value="">{t("Bez dodatnog zahvata")}</option>
                 {otherOperations.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.naziv}
@@ -7923,7 +7959,7 @@ if (
 
             {position.otherOperationName && (
               <div className="calculation-row highlight">
-                <span>Cijena zahvata / komad</span>
+                <span>{t("Cijena zahvata / komad")}</span>
                 <strong>{calculations.otherOperationCost.toFixed(2)} €</strong>
               </div>
             )}
@@ -7936,8 +7972,7 @@ if (
                   marginTop: "10px",
                 }}
               >
-                Učitavanje zaštita, termičkih obrada i ostalih zahvata...
-              </p>
+                {t("Učitavanje zaštita, termičkih obrada i ostalih zahvata...")}</p>
             )}
 
           </div>
@@ -7949,17 +7984,14 @@ if (
           <div className="form-card">
 
             <h3>
-              Marža i prodajna cijena
-            </h3>
+              {t("Marža i prodajna cijena")}</h3>
             <p style={{ fontSize: "12px", color: "#64748b", marginTop: "-8px" }}>
-              Marža se primjenjuje samo na poziciju {position.positionNumber || selectedIndex + 1}.
+              {t("Marža se primjenjuje samo na poziciju")}{" "}{position.positionNumber || selectedIndex + 1}.
             </p>
 
             <label>
 
-              Marža [%]
-
-              <LocalizedNumberInput
+              {t("Marža [%]")}<LocalizedNumberInput
                 min="0"
                 max="200"
                 step="0.5"
@@ -7984,8 +8016,7 @@ if (
                   marginBottom: "8px",
                 }}
               >
-                Brzi izbor:
-              </span>
+                {t("Brzi izbor:")}</span>
 
               <div
                 style={{
@@ -8024,8 +8055,7 @@ if (
             <div className="calculation-row">
 
               <span>
-                Trošak kontrole za seriju
-              </span>
+                {t("Trošak kontrole za seriju")}</span>
 
               <LocalizedNumberInput
                 min="0"
@@ -8045,8 +8075,7 @@ if (
             <div className="calculation-row">
 
               <span>
-                Trošak / komad
-              </span>
+                {t("Trošak / komad")}</span>
 
               <strong>
                 {
@@ -8062,8 +8091,7 @@ if (
             <div className="calculation-row">
 
               <span>
-                Marža / komad
-              </span>
+                {t("Marža / komad")}</span>
 
               <strong>
                 {
@@ -8079,8 +8107,7 @@ if (
             <div className="calculation-row highlight">
 
               <span>
-                Prodajna cijena / komad
-              </span>
+                {t("Prodajna cijena / komad")}</span>
 
               <strong>
                 {
@@ -8096,8 +8123,7 @@ if (
             <div className="calculation-row highlight">
 
               <span>
-                Količina
-              </span>
+                {t("Količina")}</span>
 
               <strong>
                 {position.quantity}
@@ -8108,8 +8134,7 @@ if (
             <div className="calculation-row highlight">
 
               <span>
-                Ukupna prodajna vrijednost
-              </span>
+                {t("Ukupna prodajna vrijednost")}</span>
 
               <strong>
                 {
@@ -8129,23 +8154,20 @@ if (
           {/* ====================================== */}
 
           <div className="form-card other-costs-card">
-            <h3>Ostali troškovi</h3>
+            <h3>{t("Ostali troškovi")}</h3>
             <p style={{ fontSize: "12px", color: "#64748b", marginTop: "-8px" }}>
-              Iznosi se unose po komadu.
-            </p>
+              {t("Iznosi se unose po komadu.")}</p>
 
             <label>
-              Ostali trošak 1 — opis
-              <input
+              {t("Ostali trošak 1 — opis")}<input
                 type="text"
                 value={position.otherCost1Description}
-                placeholder="npr. Dodatna obrada"
+                placeholder={t("npr. Dodatna obrada")}
                 onChange={(event) => updatePosition({ otherCost1Description: event.target.value })}
               />
             </label>
             <label>
-              Ostali trošak 1 — iznos / komad (€)
-              <LocalizedNumberInput
+              {t("Ostali trošak 1 — iznos / komad (€)")}<LocalizedNumberInput
                 min="0"
                 step="0.01"
                 value={position.otherCost1Amount}
@@ -8154,17 +8176,15 @@ if (
             </label>
 
             <label>
-              Ostali trošak 2 — opis
-              <input
+              {t("Ostali trošak 2 — opis")}<input
                 type="text"
                 value={position.otherCost2Description}
-                placeholder="npr. Pakovanje"
+                placeholder={t("npr. Pakovanje")}
                 onChange={(event) => updatePosition({ otherCost2Description: event.target.value })}
               />
             </label>
             <label>
-              Ostali trošak 2 — iznos / komad (€)
-              <LocalizedNumberInput
+              {t("Ostali trošak 2 — iznos / komad (€)")}<LocalizedNumberInput
                 min="0"
                 step="0.01"
                 value={position.otherCost2Amount}
@@ -8173,8 +8193,7 @@ if (
             </label>
 
             <label>
-              Broj Ensata po komadu
-              <LocalizedNumberInput
+              {t("Broj Ensata po komadu")}<LocalizedNumberInput
                 min="0"
                 step="1"
                 value={position.ensatCount}
@@ -8183,38 +8202,36 @@ if (
             </label>
 
             <div className="calculation-row">
-              <span>Cijena Ensata</span>
+              <span>{t("Cijena Ensata")}</span>
               <strong>{(Number(generalSettings.ensatPricePerPiece) || 0).toFixed(2)} €/kom.</strong>
             </div>
             <div className="calculation-row highlight">
-              <span>Trošak Ensata / komad</span>
+              <span>{t("Trošak Ensata / komad")}</span>
               <strong>{calculations.ensatCostPerPiece.toFixed(2)} €</strong>
             </div>
             <div className="calculation-row">
-              <span>Ukupno ostali troškovi / komad</span>
+              <span>{t("Ukupno ostali troškovi / komad")}</span>
               <strong>{calculations.otherCostsTotal.toFixed(2)} €</strong>
             </div>
           </div>
 
           {/* TRANSPORT */}
           <div className="form-card transport-option-card">
-            <h3>Transport – ova pozicija</h3>
+            <h3>{t("Transport – ova pozicija")}</h3>
             <p style={{ fontSize: "12px", color: "#64748b", marginTop: "-8px" }}>
-              Postavke transporta važe samo za poziciju {position.positionNumber || selectedIndex + 1}.
+              {t("Postavke transporta važe samo za poziciju")}{" "}{position.positionNumber || selectedIndex + 1}.
             </p>
             <label>
-              Obračun transporta
-              <select
+              {t("Obračun transporta")}<select
                 value={(typeof position.transportIncluded === "boolean" ? position.transportIncluded : transportIncluded) ? "included" : "excluded"}
                 onChange={(event) => updatePosition({ transportIncluded: event.target.value === "included" })}
               >
-                <option value="included">Sa transportom</option>
-                <option value="excluded">Bez transporta</option>
+                <option value="included">{t("Sa transportom")}</option>
+                <option value="excluded">{t("Bez transporta")}</option>
               </select>
             </label>
             <label>
-              Cijena transporta (€/kg)
-              <LocalizedNumberInput
+              {t("Cijena transporta (€/kg)")}<LocalizedNumberInput
                 min="0"
                 step="0.01"
                 value={Number.isFinite(Number(position.transportPricePerKg))
@@ -8229,14 +8246,13 @@ if (
               style={{ marginTop: "6px" }}
               onClick={() => updatePosition({ transportPricePerKg: undefined })}
             >
-              Vrati cijenu iz općih postavki
-            </button>
+              {t("Vrati cijenu iz općih postavki")}</button>
             <div className="calculation-row highlight">
-              <span>Transport / komad</span>
+              <span>{t("Transport / komad")}</span>
               <strong>{calculations.transportCost.toFixed(2)} €</strong>
             </div>
             {!(typeof position.transportIncluded === "boolean" ? position.transportIncluded : transportIncluded) && (
-              <p className="transport-excluded-note" role="status">Transport nije uključen u trošak ni prodajnu cijenu ove pozicije.</p>
+              <p className="transport-excluded-note" role="status">{t("Transport nije uključen u trošak ni prodajnu cijenu ove pozicije.")}</p>
             )}
           </div>
 
@@ -8251,8 +8267,7 @@ if (
           <div>
 
             <span>
-              Materijal
-            </span>
+              {t("Materijal")}</span>
 
             <strong>
               {
@@ -8268,8 +8283,7 @@ if (
           <div>
 
             <span>
-              Programiranje – ukupno
-            </span>
+              {t("Programiranje – ukupno")}</span>
 
             <strong>
               {
@@ -8285,8 +8299,7 @@ if (
           <div>
 
             <span>
-              Priprema – ukupno
-            </span>
+              {t("Priprema – ukupno")}</span>
 
             <strong>
               {
@@ -8302,8 +8315,7 @@ if (
           <div>
 
             <span>
-              Kontrola / komad
-            </span>
+              {t("Kontrola / komad")}</span>
 
             <strong>
               {calculations.inspectionCost.toFixed(2)}{" "}
@@ -8315,8 +8327,7 @@ if (
           <div>
 
             <span>
-              Transport / komad
-            </span>
+              {t("Transport / komad")}</span>
 
             <strong>
               {calculations.transportCost.toFixed(2)}{" "}
@@ -8328,8 +8339,7 @@ if (
           <div>
 
             <span>
-              Izrada
-            </span>
+              {t("Izrada")}</span>
 
             <strong>
               {
@@ -8344,35 +8354,35 @@ if (
 
           {calculations.surfaceProtectionCost > 0 && (
             <div>
-              <span>Površinska zaštita / komad</span>
+              <span>{t("Površinska zaštita / komad")}</span>
               <strong>{calculations.surfaceProtectionCost.toFixed(2)} €</strong>
             </div>
           )}
 
           {calculations.heatTreatmentCost > 0 && (
             <div>
-              <span>Termička obrada / komad</span>
+              <span>{t("Termička obrada / komad")}</span>
               <strong>{calculations.heatTreatmentCost.toFixed(2)} €</strong>
             </div>
           )}
 
           {calculations.otherOperationCost > 0 && (
             <div>
-              <span>Ostali zahvat / komad</span>
+              <span>{t("Ostali zahvat / komad")}</span>
               <strong>{calculations.otherOperationCost.toFixed(2)} €</strong>
             </div>
           )}
 
           {calculations.ensatCostPerPiece > 0 && (
             <div>
-              <span>Ensati / komad</span>
+              <span>{t("Ensati / komad")}</span>
               <strong>{calculations.ensatCostPerPiece.toFixed(2)} €</strong>
             </div>
           )}
 
           {calculations.otherCostsTotal > 0 && (
             <div>
-              <span>Ostali troškovi / komad</span>
+              <span>{t("Ostali troškovi / komad")}</span>
               <strong>{calculations.otherCostsTotal.toFixed(2)} €</strong>
             </div>
           )}
@@ -8380,8 +8390,7 @@ if (
           <div className="total">
 
             <span>
-              Trošak / komad
-            </span>
+              {t("Trošak / komad")}</span>
 
             <strong>
               {
@@ -8410,8 +8419,7 @@ if (
           <div>
 
             <span>
-              Marža
-            </span>
+              {t("Marža")}</span>
 
             <strong>
               {
@@ -8427,8 +8435,7 @@ if (
           <div>
 
             <span>
-              Marža / komad
-            </span>
+              {t("Marža / komad")}</span>
 
             <strong>
               {
@@ -8444,8 +8451,7 @@ if (
           <div className="total">
 
             <span>
-              Prodajna cijena / komad
-            </span>
+              {t("Prodajna cijena / komad")}</span>
 
             <strong>
               {
@@ -8461,8 +8467,7 @@ if (
           <div>
 
             <span>
-              Količina
-            </span>
+              {t("Količina")}</span>
 
             <strong>
               {position.quantity}
@@ -8473,8 +8478,7 @@ if (
                     <div className="total">
 
             <span>
-              UKUPNA PRODAJNA VRIJEDNOST
-            </span>
+              {t("UKUPNA PRODAJNA VRIJEDNOST")}</span>
 
             <strong>
               {
@@ -8490,14 +8494,14 @@ if (
         </div>
 
         {staffelPricesEnabled && (
-          <section className="staffel-preview-panel" aria-label="Staffelpreise za odabranu poziciju">
+          <section className="staffel-preview-panel" aria-label={t("Staffelpreise za odabranu poziciju")}>
             <div className="staffel-preview-heading">
               <div>
-                <span className="staffel-kicker">PREGLED CIJENA</span>
-                <h3>Staffelpreise — pozicija {position.positionNumber} · {position.code || "bez šifre"}</h3>
-                <p>Ove količinske cijene će biti sačuvane uz ponudu i uključene u PDF i Excel.</p>
+                <span className="staffel-kicker">{t("PREGLED CIJENA")}</span>
+                <h3>{t("Staffelpreise — pozicija")}{" "}{position.positionNumber} · {position.code || "bez šifre"}</h3>
+                <p>{t("Ove količinske cijene će biti sačuvane uz ponudu i uključene u PDF i Excel.")}</p>
               </div>
-              <span className="staffel-preview-count">{positionStaffelPrices.length} količinskih nivoa</span>
+              <span className="staffel-preview-count">{positionStaffelPrices.length} {t("količinskih nivoa")}</span>
             </div>
 
             {activePositionStaffelInputInvalid || activePositionStaffelQuantities.length === 0 ? (
@@ -8507,16 +8511,16 @@ if (
                 <table className="staffel-prices-table">
                   <thead>
                     <tr>
-                      <th>Količina</th>
-                      <th>Trošak / kom. (interno)</th>
-                      <th>Prodajna cijena / kom.</th>
-                      <th>Ukupno za ovu količinu</th>
+                      <th>{t("Količina")}</th>
+                      <th>{t("Trošak / kom. (interno)")}</th>
+                      <th>{t("Prodajna cijena / kom.")}</th>
+                      <th>{t("Ukupno za ovu količinu")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {positionStaffelPrices.map((tier) => (
                       <tr key={tier.quantity}>
-                        <td><strong>{tier.quantity} kom.</strong></td>
+                        <td><strong>{tier.quantity} {t("kom.")}</strong></td>
                         <td>{formatProfitabilityMoney(tier.totalCostPerPiece)}</td>
                         <td className="staffel-price-value">{formatProfitabilityMoney(tier.sellingPricePerPiece)}</td>
                         <td><strong>{formatProfitabilityMoney(tier.totalSellingPrice)}</strong></td>
@@ -8536,72 +8540,70 @@ if (
         <section className="profitability-section" aria-labelledby="profitability-heading">
           <div className="profitability-section-header">
             <div>
-              <h3 id="profitability-heading">Kontrola profitabilnosti</h3>
+              <h3 id="profitability-heading">{t("Kontrola profitabilnosti")}</h3>
               <p>
-                Pregled rezultata prema troškovima i prodajnim cijenama iz trenutne kalkulacije.
-              </p>
+                {t("Pregled rezultata prema troškovima i prodajnim cijenama iz trenutne kalkulacije.")}</p>
             </div>
-            <span className="profitability-badge">Informativni pregled</span>
+            <span className="profitability-badge">{t("Informativni pregled")}</span>
           </div>
 
           <div className="profitability-grid">
             <article className="profitability-card">
-              <span>Zarada / komad – odabrana pozicija</span>
+              <span>{t("Zarada / komad – odabrana pozicija")}</span>
               <strong className={calculations.marginValuePerPiece >= 0 ? "profit-positive" : "profit-negative"}>
                 {formatProfitabilityMoney(calculations.sellingPricePerPiece - calculations.totalCostPerPiece)}
               </strong>
-              <small>Prodajna cijena umanjena za evidentirani trošak.</small>
+              <small>{t("Prodajna cijena umanjena za evidentirani trošak.")}</small>
             </article>
 
             <article className="profitability-card">
-              <span>Zarada za seriju – odabrana pozicija</span>
+              <span>{t("Zarada za seriju – odabrana pozicija")}</span>
               <strong className={calculations.marginValuePerPiece >= 0 ? "profit-positive" : "profit-negative"}>
                 {formatProfitabilityMoney((calculations.sellingPricePerPiece - calculations.totalCostPerPiece) * scenarioQuantity)}
               </strong>
-              <small>Količina: {scenarioQuantity} kom.</small>
+              <small>{t("Količina:")}{" "}{scenarioQuantity} {t("kom.")}</small>
             </article>
 
             <article className="profitability-card">
-              <span>Ukupni trošak ponude</span>
+              <span>{t("Ukupni trošak ponude")}</span>
               <strong>{formatProfitabilityMoney(liveQuoteProfitability.totalCost)}</strong>
-              <small>Zbir evidentiranih troškova svih pozicija.</small>
+              <small>{t("Zbir evidentiranih troškova svih pozicija.")}</small>
             </article>
 
             <article className="profitability-card">
-              <span>Ukupna prodajna vrijednost</span>
+              <span>{t("Ukupna prodajna vrijednost")}</span>
               <strong>{formatProfitabilityMoney(liveQuoteProfitability.totalSellingPrice)}</strong>
-              <small>Zbir prodajnih vrijednosti svih pozicija.</small>
+              <small>{t("Zbir prodajnih vrijednosti svih pozicija.")}</small>
             </article>
 
             <article className="profitability-card profitability-card-emphasis">
-              <span>Očekivana zarada cijele ponude</span>
+              <span>{t("Očekivana zarada cijele ponude")}</span>
               <strong className={liveQuoteProfitability.totalProfit >= 0 ? "profit-positive" : "profit-negative"}>
                 {formatProfitabilityMoney(liveQuoteProfitability.totalProfit)}
               </strong>
-              <small>Prodajna vrijednost minus evidentirani troškovi.</small>
+              <small>{t("Prodajna vrijednost minus evidentirani troškovi.")}</small>
             </article>
 
             <article className="profitability-card">
-              <span>Zarada kao dio prodajne vrijednosti</span>
+              <span>{t("Zarada kao dio prodajne vrijednosti")}</span>
               <strong className={liveQuoteProfitability.totalProfit >= 0 ? "profit-positive" : "profit-negative"}>
                 {liveQuoteProfitability.profitPercentOfSales.toLocaleString("bs-BA", {
                   minimumFractionDigits: 1,
                   maximumFractionDigits: 1,
                 })}%
               </strong>
-              <small>Ovo nije isto što i uvećanje troška odabrano kroz maržu.</small>
+              <small>{t("Ovo nije isto što i uvećanje troška odabrano kroz maržu.")}</small>
             </article>
           </div>
 
           <p className="profitability-disclaimer">
-            Ovaj rezultat obuhvata samo troškove unesene i izračunate u aplikaciji. Ne uključuje druge režijske troškove ili poreze koji nisu uneseni u kalkulaciju.
-          </p>
+            {t("Ovaj rezultat obuhvata samo troškove unesene i izračunate u aplikaciji. Ne uključuje druge režijske troškove ili poreze koji nisu uneseni u kalkulaciju.")}</p>
 
           <div className="profitability-simulation">
             <div className="profitability-simulation-header">
               <div>
-                <h4>Simulacija promjene prodajne cijene</h4>
-                <p>Promijeni probnu cijenu za trenutno odabranu poziciju i vidi uticaj na zaradu. Simulacija ne mijenja niti snima cijenu ponude.</p>
+                <h4>{t("Simulacija promjene prodajne cijene")}</h4>
+                <p>{t("Promijeni probnu cijenu za trenutno odabranu poziciju i vidi uticaj na zaradu. Simulacija ne mijenja niti snima cijenu ponude.")}</p>
               </div>
               <button
                 type="button"
@@ -8614,13 +8616,11 @@ if (
                   })
                 }}
               >
-                Vrati izračunatu cijenu
-              </button>
+                {t("Vrati izračunatu cijenu")}</button>
             </div>
 
             <label className="profitability-simulation-input">
-              Probna prodajna cijena / kom (€)
-              <LocalizedNumberInput
+              {t("Probna prodajna cijena / kom (€)")}<LocalizedNumberInput
                 min="0"
                 step="0.01"
                 value={scenarioSellingPriceText}
@@ -8630,40 +8630,40 @@ if (
                     [scenarioPriceKey]: formatLocalizedNumber(value),
                   }))
                 }
-                aria-label="Probna prodajna cijena po komadu za simulaciju"
+                aria-label={t("Probna prodajna cijena po komadu za simulaciju")}
               />
             </label>
 
             {scenarioSellingPriceIsValid ? (
               <div className="profitability-scenario-results" aria-live="polite">
                 <div>
-                  <span>Rezultat / komad</span>
+                  <span>{t("Rezultat / komad")}</span>
                   <strong className={scenarioProfitPerPiece >= 0 ? "profit-positive" : "profit-negative"}>
                     {formatProfitabilityMoney(scenarioProfitPerPiece)}
                   </strong>
                 </div>
                 <div>
-                  <span>Rezultat serije</span>
+                  <span>{t("Rezultat serije")}</span>
                   <strong className={scenarioProfitForSeries >= 0 ? "profit-positive" : "profit-negative"}>
                     {formatProfitabilityMoney(scenarioProfitForSeries)}
                   </strong>
                 </div>
                 <div>
-                  <span>Promjena zarade na seriji</span>
+                  <span>{t("Promjena zarade na seriji")}</span>
                   <strong className={scenarioPriceDeltaPerPiece >= 0 ? "profit-positive" : "profit-negative"}>
                     {scenarioPriceDeltaPerPiece > 0 ? "+" : scenarioPriceDeltaPerPiece < 0 ? "−" : ""}
                     {formatProfitabilityMoney(Math.abs(scenarioPriceDeltaPerPiece * scenarioQuantity))}
                   </strong>
                 </div>
                 <div className="profitability-scenario-total">
-                  <span>Rezultat cijele ponude s probnom cijenom</span>
+                  <span>{t("Rezultat cijele ponude s probnom cijenom")}</span>
                   <strong className={scenarioQuoteProfit >= 0 ? "profit-positive" : "profit-negative"}>
                     {formatProfitabilityMoney(scenarioQuoteProfit)}
                   </strong>
                 </div>
               </div>
             ) : (
-              <p className="profitability-input-hint">Unesi važeću cijenu od 0 € ili više da prikažeš simulaciju.</p>
+              <p className="profitability-input-hint">{t("Unesi važeću cijenu od 0 € ili više da prikažeš simulaciju.")}</p>
             )}
           </div>
         </section>

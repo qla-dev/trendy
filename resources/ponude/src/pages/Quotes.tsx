@@ -1,3 +1,4 @@
+import { useLanguage, translateHtmlContent, translateText, type AppLanguage } from "../i18n"
 import {
   useEffect,
   useMemo,
@@ -12,6 +13,8 @@ import { getQuoteExportCostBreakdown } from "../utils/quoteExportCosts"
 import { parseLocalizedNumber } from "../utils/numericInput"
 import { getCustomers, type Customer } from "../services/customers"
 import * as XLSX from "xlsx"
+import { getPdfTemplate, buildPdfTemplateCss } from "../services/pdfTemplates"
+import { formatDeliveryTerm, parseDeliveryDays } from "../utils/deliveryTerm"
 import "./QuotesDashboard.css"
 import "./QuoteTimeAnalysis.css"
 
@@ -383,7 +386,7 @@ function escapeHtml(value: unknown): string {
  * bira "Save as PDF / Sačuvaj kao PDF".
  * Interni troškovi i marža se ne prikazuju kupcu.
  */
-function exportQuoteToPdf(quote: QuoteWithCustomer) {
+async function exportQuoteToPdf(quote: QuoteWithCustomer, deliveryDays: number, language: AppLanguage) {
   const printWindow = window.open("", "_blank", "width=1050,height=800")
 
   if (!printWindow) {
@@ -392,6 +395,18 @@ function exportQuoteToPdf(quote: QuoteWithCustomer) {
     )
     return
   }
+
+  let footerText = "Cijene su izražene u EUR."
+  let templateCss = ""
+  try {
+    const template = await getPdfTemplate()
+    templateCss = buildPdfTemplateCss(template)
+    footerText = template.footerText
+  } catch (error) {
+    console.warn("PDF šablon nije učitan; koristi se standardni izgled.", error)
+  }
+
+  const deliveryTerm = formatDeliveryTerm(deliveryDays, language)
 
   const hasStaffelPrices = Boolean(
     (quote as any).staffelpreiseAktivno ||
@@ -445,6 +460,7 @@ function exportQuoteToPdf(quote: QuoteWithCustomer) {
     .meta-block { min-width: 220px; }
     .label { color: #64748b; font-size: 8.5pt; text-transform: uppercase; margin-bottom: 5px; }
     .value { font-size: 11pt; font-weight: 600; }
+    .delivery-term { margin: 0 0 12px; font-size: 10pt; font-weight: 700; color: #172033; }
     table { border-collapse: collapse; width: 100%; margin-top: 12px; }
     thead { display: table-header-group; }
     tr { page-break-inside: avoid; }
@@ -456,6 +472,7 @@ function exportQuoteToPdf(quote: QuoteWithCustomer) {
     .total-row { display: flex; justify-content: space-between; gap: 20px; font-size: 13pt; font-weight: 700; }
     .footer { margin-top: 32px; color: #64748b; font-size: 8pt; border-top: 1px solid #cbd5e1; padding-top: 8px; }
     @media screen { body { padding: 20px; } }
+    ${templateCss}
   </style>
 </head>
 <body>
@@ -478,7 +495,8 @@ function exportQuoteToPdf(quote: QuoteWithCustomer) {
       <div class="value">${(quote.positions || []).length}</div>
     </div>
   </div>
-  <table>
+  <p class="delivery-term">${escapeHtml(deliveryTerm)}</p>
+  <table class="quote-table">
     <thead><tr>
       <th>Br.</th><th>Šifra</th><th>Naziv</th><th>Required Qty</th><th>Price Scale Qty</th><th>Cijena / kom (€)</th><th>Ukupno za količinu (€)</th>
     </tr></thead>
@@ -487,13 +505,13 @@ function exportQuoteToPdf(quote: QuoteWithCustomer) {
   ${hasStaffelPrices
     ? '<div class="footer"><strong>Napomena:</strong> Navedene količine su alternativni cjenovni nivoi za isti artikal. Ukupne vrijednosti različitih količina se ne sabiraju.</div>'
     : `<div class="totals"><div class="total-row"><span>Ukupna vrijednost</span><span>${escapeHtml(formatMoney(Number(quote.totalSellingPrice) || 0))}</span></div></div>`}
-  <div class="footer">Cijene su izražene u EUR.</div>
+  <div class="footer pdf-footer">${escapeHtml(footerText)}</div>
   <script>window.addEventListener('load', function () { window.focus(); setTimeout(function () { window.print(); }, 250); });</script>
 </body>
 </html>`
 
   printWindow.document.open()
-  printWindow.document.write(html)
+  printWindow.document.write(translateHtmlContent(html, language))
   printWindow.document.close()
 }
 
@@ -508,7 +526,7 @@ function exportQuoteToPdf(quote: QuoteWithCustomer) {
 
 /**
  * Dodatna TG marža se obračunava samo na kopiji postojeće ponude.
- * Originalni zapis i cijene u Firestoreu ostaju nepromijenjeni.
+ * Originalni zapis i cijene u bazi ostaju nepromijenjeni.
  */
 function applyAdditionalMarkupForPdfTg(quote: Quote, markupPercent: number): Quote {
   const factor = 1 + markupPercent / 100
@@ -558,8 +576,11 @@ function formatTgMoney(value: number): string {
 function writeTgQuotePdf(
   printWindow: Window,
   quote: Quote,
-  customer?: Customer,
+  customer: Customer | undefined,
+  templateCss: string,
+  deliveryDays: number,
 ): void {
+  const deliveryTerm = formatDeliveryTerm(deliveryDays, "de")
   const hasStaffelPrices = Boolean(
     (quote as any).staffelpreiseAktivno ||
     (quote.positions || []).some((position: any) =>
@@ -656,6 +677,7 @@ function writeTgQuotePdf(
     .offer-date { min-width: 55mm; padding-top: 1mm; text-align: center; font-size: 11pt; font-weight: 700; white-space: nowrap; }
     .offer-title { margin: 0 0 18mm 1mm; font-size: 19pt; line-height: 1.2; font-weight: 700; letter-spacing: -0.25pt; }
     .offer-title span { margin-left: 3mm; }
+    .delivery-term { margin: -12mm 0 12mm 1mm; font-size: 9.5pt; font-weight: 700; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0; }
     thead { display: table-header-group; }
     tfoot { display: table-row-group; }
@@ -673,6 +695,7 @@ function writeTgQuotePdf(
     .closing { margin-top: 22mm; font-size: 8.5pt; line-height: 1.4; }
     .closing p { margin: 0 0 5mm; } .signature { margin-top: 0; }
     @media screen { body { padding: 14mm; } .document { max-width: 190mm; margin: 0 auto; } }
+    ${templateCss}
   </style>
 </head>
 <body>
@@ -692,6 +715,7 @@ function writeTgQuotePdf(
       <div class="offer-date">Gummersbach, ${escapeHtml(quoteDate)}</div>
     </section>
     <h1 class="offer-title">Angebot:<span>${escapeHtml(offerReference)}</span></h1>
+    <p class="delivery-term">${escapeHtml(deliveryTerm)}</p>
     <table aria-label="Angebotspositionen">
       <colgroup><col class="col-ident"><col class="col-name"><col class="col-quantity"><col class="col-unit"><col class="col-price"><col class="col-total"></colgroup>
       <thead><tr><th>Ident</th><th>Name</th><th class="quantity">Menge</th><th class="unit">Einheit</th><th class="money">Preis</th><th class="money">Total</th></tr></thead>
@@ -878,38 +902,38 @@ function inputValueToDate(value: string): Date | null {
 
 function getFollowUpStatusName(status?: FollowUpStatus): string {
   switch (status || "waiting") {
-    case "contact": return "Kontaktirati kupca"
-    case "completed": return "Završeno"
-    default: return "Čekamo odgovor"
+    case "contact": return translateText("Kontaktirati kupca")
+    case "completed": return translateText("Završeno")
+    default: return translateText("Čekamo odgovor")
   }
 }
 
 function getContactChannelName(channel?: string): string {
   switch (channel) {
-    case "telefon": return "Telefon"
-    case "email": return "E-mail"
-    case "sastanak": return "Sastanak"
-    default: return "Drugo"
+    case "telefon": return translateText("Telefon")
+    case "email": return translateText("E-mail")
+    case "sastanak": return translateText("Sastanak")
+    default: return translateText("Drugo")
   }
 }
 
 function getContactOutcomeName(outcome?: string): string {
   switch (outcome) {
-    case "requested_change": return "Traži izmjene"
-    case "requested_info": return "Traži dodatne informacije"
-    case "negotiation": return "Pregovori"
-    case "positive": return "Pozitivan odgovor"
-    case "negative": return "Negativan odgovor"
-    case "other": return "Drugo"
-    default: return "Nema odgovora"
+    case "requested_change": return translateText("Traži izmjene")
+    case "requested_info": return translateText("Traži dodatne informacije")
+    case "negotiation": return translateText("Pregovori")
+    case "positive": return translateText("Pozitivan odgovor")
+    case "negative": return translateText("Negativan odgovor")
+    case "other": return translateText("Drugo")
+    default: return translateText("Nema odgovora")
   }
 }
 
 function getFollowUpQuoteOutcomeName(status?: string): string {
   switch (status) {
-    case "accepted": return "Prihvaćena"
-    case "rejected": return "Odbijena"
-    default: return "Poslana / čeka odgovor"
+    case "accepted": return translateText("Prihvaćena")
+    case "rejected": return translateText("Odbijena")
+    default: return translateText("Poslana / čeka odgovor")
   }
 }
 
@@ -937,16 +961,16 @@ function isQuoteActiveForFollowUp(quote: QuoteWithCustomer): boolean {
 
 function getFollowUpDue(value: any): { label: string; className: string } {
   const targetDate = getDateOnly(value)
-  if (!targetDate) return { label: "Nije planirano", className: "followup-due-none" }
+  if (!targetDate) return { label: translateText("Nije planirano"), className: "followup-due-none" }
   const today = getDateOnly(new Date())
   if (!today) return { label: formatDate(value), className: "followup-due-upcoming" }
   if (targetDate.getTime() < today.getTime()) {
-    return { label: "Kasni", className: "followup-due-overdue" }
+    return { label: translateText("Kasni"), className: "followup-due-overdue" }
   }
   if (targetDate.getTime() === today.getTime()) {
-    return { label: "Danas", className: "followup-due-today" }
+    return { label: translateText("Danas"), className: "followup-due-today" }
   }
-  return { label: "Planirano", className: "followup-due-upcoming" }
+  return { label: translateText("Planirano"), className: "followup-due-upcoming" }
 }
 
 /*
@@ -972,16 +996,16 @@ function getStatusName(
 ) {
   switch (status) {
     case "draft":
-      return "Nacrt"
+      return translateText("Nacrt")
 
     case "sent":
-      return "Poslana"
+      return translateText("Poslana")
 
     case "accepted":
-      return "Prihvaćena"
+      return translateText("Prihvaćena")
 
     case "rejected":
-      return "Odbijena"
+      return translateText("Odbijena")
 
     default:
       return status || "-"
@@ -1086,6 +1110,8 @@ type QuotesProps = {
 }
 
 function Quotes({ view = "offers" }: QuotesProps) {
+  const { t, language } = useLanguage()
+
   const { profile } = useAuth()
   const canCreateQuote = hasPermission(profile, "quotes", "create")
   const canUpdateQuote = hasPermission(profile, "quotes", "update")
@@ -1200,8 +1226,13 @@ function Quotes({ view = "offers" }: QuotesProps) {
   >(null)
 
   // Export PDF TG za postojeću ponudu; dodatna marža nikada ne mijenja bazni zapis.
+  const [showPdfDeliveryModal, setShowPdfDeliveryModal] = useState(false)
+  const [pdfDeliveryDaysText, setPdfDeliveryDaysText] = useState("")
+  const [pdfDeliveryError, setPdfDeliveryError] = useState("")
+  const [pdfExporting, setPdfExporting] = useState(false)
   const [showTgExportModal, setShowTgExportModal] = useState(false)
   const [tgMarkupPercentText, setTgMarkupPercentText] = useState("")
+  const [tgDeliveryDaysText, setTgDeliveryDaysText] = useState("")
   const [tgExportError, setTgExportError] = useState("")
   const [tgExporting, setTgExporting] = useState(false)
 
@@ -1254,9 +1285,36 @@ function Quotes({ view = "offers" }: QuotesProps) {
     setContactMessage("")
   }, [selectedQuote?.id])
 
+  function openPdfDeliveryModal() {
+    if (!selectedQuote || pdfExporting) return
+    setPdfDeliveryDaysText("")
+    setPdfDeliveryError("")
+    setShowPdfDeliveryModal(true)
+  }
+
+  async function handleExportPdf(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!selectedQuote || pdfExporting) return
+
+    const deliveryDays = parseDeliveryDays(pdfDeliveryDaysText)
+    if (deliveryDays === null) {
+      setPdfDeliveryError(t("Unesi cijeli broj dana veći od 0."))
+      return
+    }
+
+    setShowPdfDeliveryModal(false)
+    setPdfExporting(true)
+    try {
+      await exportQuoteToPdf(selectedQuote, deliveryDays, language)
+    } finally {
+      setPdfExporting(false)
+    }
+  }
+
   function openTgExportModal() {
     if (!selectedQuote) return
     setTgMarkupPercentText("")
+    setTgDeliveryDaysText("")
     setTgExportError("")
     setShowTgExportModal(true)
   }
@@ -1268,14 +1326,20 @@ function Quotes({ view = "offers" }: QuotesProps) {
     const trimmedMarkup = tgMarkupPercentText.trim()
     const markupPercent = trimmedMarkup === "" ? null : parseLocalizedNumber(trimmedMarkup)
     if (markupPercent === null || !Number.isFinite(markupPercent) || markupPercent < 0) {
-      setTgExportError("Unesi ispravnu maržu od 0% ili više. Možeš koristiti decimalni zarez.")
+      setTgExportError(t("Unesi ispravnu maržu od 0% ili više. Možeš koristiti decimalni zarez."))
+      return
+    }
+
+    const deliveryDays = parseDeliveryDays(tgDeliveryDaysText)
+    if (deliveryDays === null) {
+      setTgExportError(t("Unesi cijeli broj dana veći od 0."))
       return
     }
 
     // Otvori prozor prije await-a kako preglednik ne bi blokirao PDF.
     const printWindow = window.open("", "_blank", "width=1050,height=800")
     if (!printWindow) {
-      setTgExportError("Pregled PDF-a je blokiran. Dozvoli iskačuće prozore za ovu aplikaciju i pokušaj ponovo.")
+      setTgExportError(t("Pregled PDF-a je blokiran. Dozvoli iskačuće prozore za ovu aplikaciju i pokušaj ponovo."))
       return
     }
 
@@ -1297,7 +1361,8 @@ function Quotes({ view = "offers" }: QuotesProps) {
       }
 
       const tgQuote = applyAdditionalMarkupForPdfTg(quoteForExport, markupPercent)
-      writeTgQuotePdf(printWindow, tgQuote, customer)
+      const pdfTemplate = await getPdfTemplate()
+      writeTgQuotePdf(printWindow, tgQuote, customer, buildPdfTemplateCss(pdfTemplate), deliveryDays)
     } catch (error) {
       console.error("Greška pri izvozu postojeće ponude u PDF TG:", error)
       printWindow.close()
@@ -1493,7 +1558,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
     if (quote.status === "draft") {
       const confirmed = window.confirm(
         `Želiš li označiti ponudu ${quote.brojPonude || quote.id} kao poslanu i dodati je u praćenje?\n\n` +
-        "Status ponude promijenit će se iz 'Nacrt' u 'Poslana', a datum slanja bit će postavljen na današnji dan ako već nije evidentiran.",
+        "Status ponude promijenit će se iz ‘Nacrt’ u ‘Poslana’, a datum slanja bit će postavljen na današnji dan ako već nije evidentiran.",
       )
       if (!confirmed) return
 
@@ -1505,7 +1570,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
       }
     } else if (isActive) {
       const confirmed = window.confirm(
-        `Ukloniti ponudu ${quote.brojPonude || quote.id} iz liste za praćenje?\n\nStatus ponude će ostati 'Poslana'.`,
+        `Ukloniti ponudu ${quote.brojPonude || quote.id} iz liste za praćenje?\n\nStatus ponude će ostati ‘Poslana’.`,
       )
       if (!confirmed) return
 
@@ -1602,7 +1667,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
         setLoading(true)
 
         /*
-         * Učitavamo ponude iz Firebase-a.
+         * Učitavamo ponude iz baze.
          */
         const data =
           await getAllQuotes()
@@ -1627,7 +1692,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
          * Poruka korisniku.
          */
         alert(
-          "Greška pri učitavanju ponuda iz Firebase-a.",
+          "Greška pri učitavanju ponuda iz baze.",
         )
       } finally {
         setLoading(false)
@@ -2385,8 +2450,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
             fontWeight: 600,
           }}
         >
-          ↻ Osvježi
-        </button>
+          {t("↻ Osvježi")}</button>
 
       </div>
 
@@ -2395,38 +2459,38 @@ function Quotes({ view = "offers" }: QuotesProps) {
       {/* ======================================
           KONTROLNA TABLA PROFITABILNOSTI
          ====================================== */}
-      <section className="profit-dashboard" aria-label="Kontrolna tabla profitabilnosti">
+      <section className="profit-dashboard" aria-label={t("Kontrolna tabla profitabilnosti")}>
         <div className="profit-dashboard-heading">
           <div>
-            <div className="profit-dashboard-eyebrow">FINANSIJSKI PREGLED</div>
-            <h2>Kontrolna tabla profitabilnosti</h2>
-            <p>Finansijski pokazatelji prema izabranom periodu ponuda.</p>
+            <div className="profit-dashboard-eyebrow">{t("FINANSIJSKI PREGLED")}</div>
+            <h2>{t("Kontrolna tabla profitabilnosti")}</h2>
+            <p>{t("Finansijski pokazatelji prema izabranom periodu ponuda.")}</p>
           </div>
           <div className="profit-dashboard-count">
             <strong>{dashboardData.totalQuotes}</strong>
-            <span>ponuda u periodu</span>
+            <span>{t("ponuda u periodu")}</span>
           </div>
         </div>
 
         <div className="profit-dashboard-filters">
           <div className="profit-period-control">
-            <label htmlFor="profit-dashboard-period">Period izvještaja</label>
+            <label htmlFor="profit-dashboard-period">{t("Period izvještaja")}</label>
             <select
               id="profit-dashboard-period"
               value={dashboardPeriod}
               onChange={(event) => setDashboardPeriod(event.target.value as DashboardPeriod)}
             >
-              <option value="all">Svi datumi</option>
-              <option value="thisMonth">Ovaj mjesec</option>
-              <option value="lastMonth">Prethodni mjesec</option>
-              <option value="thisYear">Ova godina</option>
-              <option value="custom">Prilagođeni period</option>
+              <option value="all">{t("Svi datumi")}</option>
+              <option value="thisMonth">{t("Ovaj mjesec")}</option>
+              <option value="lastMonth">{t("Prethodni mjesec")}</option>
+              <option value="thisYear">{t("Ova godina")}</option>
+              <option value="custom">{t("Prilagođeni period")}</option>
             </select>
           </div>
           {dashboardPeriod === "custom" && (
             <div className="profit-custom-date-range">
               <div className="profit-period-control">
-                <label htmlFor="profit-dashboard-from">Od datuma</label>
+                <label htmlFor="profit-dashboard-from">{t("Od datuma")}</label>
                 <DatePicker
                   id="profit-dashboard-from"
                   selected={dashboardDateFrom}
@@ -2439,7 +2503,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 />
               </div>
               <div className="profit-period-control">
-                <label htmlFor="profit-dashboard-to">Do datuma</label>
+                <label htmlFor="profit-dashboard-to">{t("Do datuma")}</label>
                 <DatePicker
                   id="profit-dashboard-to"
                   selected={dashboardDateTo}
@@ -2455,7 +2519,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
             </div>
           )}
           <div className="profit-period-summary">
-            <span>Aktivni period</span>
+            <span>{t("Aktivni period")}</span>
             <strong>{dashboardRange.label}</strong>
           </div>
           {dashboardPeriod === "custom" && (dashboardRange.invalid || (!dashboardDateFrom && !dashboardDateTo)) && (
@@ -2466,64 +2530,64 @@ function Quotes({ view = "offers" }: QuotesProps) {
         </div>
 
         {loading ? (
-          <div className="profit-dashboard-loading">Učitavanje finansijskih pokazatelja…</div>
+          <div className="profit-dashboard-loading">{t("Učitavanje finansijskih pokazatelja…")}</div>
         ) : (
           <>
             <div className="profit-dashboard-cards">
               <article className="profit-kpi kpi-blue">
-                <span className="profit-kpi-label">Vrijednost ponuda u periodu</span>
+                <span className="profit-kpi-label">{t("Vrijednost ponuda u periodu")}</span>
                 <strong>{formatEuro(dashboardData.allSales)}</strong>
-                <small>Svi statusi unutar odabranog perioda</small>
+                <small>{t("Svi statusi unutar odabranog perioda")}</small>
               </article>
               <article className="profit-kpi kpi-slate">
-                <span className="profit-kpi-label">Troškovi kalkulacija</span>
+                <span className="profit-kpi-label">{t("Troškovi kalkulacija")}</span>
                 <strong>{formatEuro(dashboardData.totalCost)}</strong>
-                <small>{dashboardData.quotesWithFinance} ponuda s potpunim finansijskim podacima</small>
+                <small>{dashboardData.quotesWithFinance} {t("ponuda s potpunim finansijskim podacima")}</small>
               </article>
               <article className={`profit-kpi ${dashboardData.estimatedProfit >= 0 ? "kpi-green" : "kpi-red"}`}>
-                <span className="profit-kpi-label">Očekivana bruto zarada</span>
+                <span className="profit-kpi-label">{t("Očekivana bruto zarada")}</span>
                 <strong>{formatEuro(dashboardData.estimatedProfit)}</strong>
-                <small>Prodajna vrijednost minus kalkulisani troškovi</small>
+                <small>{t("Prodajna vrijednost minus kalkulisani troškovi")}</small>
               </article>
               <article className={`profit-kpi ${dashboardData.marginPercent >= 0 ? "kpi-violet" : "kpi-red"}`}>
-                <span className="profit-kpi-label">Bruto marža</span>
+                <span className="profit-kpi-label">{t("Bruto marža")}</span>
                 <strong>{formatPercent(dashboardData.marginPercent)}</strong>
-                <small>Zarada / prodajna vrijednost potpunih kalkulacija</small>
+                <small>{t("Zarada / prodajna vrijednost potpunih kalkulacija")}</small>
               </article>
               <article className="profit-kpi kpi-teal">
-                <span className="profit-kpi-label">Prihvaćene ponude</span>
+                <span className="profit-kpi-label">{t("Prihvaćene ponude")}</span>
                 <strong>{formatEuro(dashboardData.acceptedSales)}</strong>
-                <small>{dashboardData.statusCounts.accepted} prihvaćenih ponuda</small>
+                <small>{dashboardData.statusCounts.accepted} {t("prihvaćenih ponuda")}</small>
               </article>
             </div>
 
-            <div className="profit-status-strip" aria-label="Broj ponuda po statusu">
-              <div><span className="status-dot dot-draft" /><span>Nacrt</span><strong>{dashboardData.statusCounts.draft}</strong></div>
-              <div><span className="status-dot dot-sent" /><span>Poslane</span><strong>{dashboardData.statusCounts.sent}</strong></div>
-              <div><span className="status-dot dot-accepted" /><span>Prihvaćene</span><strong>{dashboardData.statusCounts.accepted}</strong></div>
-              <div><span className="status-dot dot-rejected" /><span>Odbijene</span><strong>{dashboardData.statusCounts.rejected}</strong></div>
+            <div className="profit-status-strip" aria-label={t("Broj ponuda po statusu")}>
+              <div><span className="status-dot dot-draft" /><span>{t("Nacrt")}</span><strong>{dashboardData.statusCounts.draft}</strong></div>
+              <div><span className="status-dot dot-sent" /><span>{t("Poslane")}</span><strong>{dashboardData.statusCounts.sent}</strong></div>
+              <div><span className="status-dot dot-accepted" /><span>{t("Prihvaćene")}</span><strong>{dashboardData.statusCounts.accepted}</strong></div>
+              <div><span className="status-dot dot-rejected" /><span>{t("Odbijene")}</span><strong>{dashboardData.statusCounts.rejected}</strong></div>
             </div>
 
             <div className="profit-lowest-margin">
               <div className="profit-subheading">
                 <div>
-                  <h3>Pozicije s najnižom bruto maržom</h3>
-                  <p>Prikaz do pet pozicija za koje postoje i trošak i prodajna cijena.</p>
+                  <h3>{t("Pozicije s najnižom bruto maržom")}</h3>
+                  <p>{t("Prikaz do pet pozicija za koje postoje i trošak i prodajna cijena.")}</p>
                 </div>
               </div>
               {dashboardData.lowestMarginLines.length === 0 ? (
-                <div className="profit-empty">Još nema dovoljno potpunih kalkulacija za poređenje marži.</div>
+                <div className="profit-empty">{t("Još nema dovoljno potpunih kalkulacija za poređenje marži.")}</div>
               ) : (
                 <div className="profit-table-scroll">
                   <table className="profit-table">
                     <thead>
                       <tr>
-                        <th>Šifra / naziv</th>
-                        <th>Ponuda / kupac</th>
-                        <th>Cijena / kom</th>
-                        <th>Trošak / kom</th>
-                        <th>Zarada / kom</th>
-                        <th>Bruto marža</th>
+                        <th>{t("Šifra / naziv")}</th>
+                        <th>{t("Ponuda / kupac")}</th>
+                        <th>{t("Cijena / kom")}</th>
+                        <th>{t("Trošak / kom")}</th>
+                        <th>{t("Zarada / kom")}</th>
+                        <th>{t("Bruto marža")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2555,8 +2619,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
               )}
             </div>
             <p className="profit-dashboard-note">
-              Napomena: ovo su očekivani rezultati prema sačuvanim ponudama, a ne potvrđena realizovana dobit. Profitabilnost se računa samo za ponude s pozitivnom prodajnom vrijednošću i evidentiranim troškovima. Vrijednost ponuda obuhvata sve statuse unutar odabranog perioda.
-            </p>
+              {t("Napomena: ovo su očekivani rezultati prema sačuvanim ponudama, a ne potvrđena realizovana dobit. Profitabilnost se računa samo za ponude s pozitivnom prodajnom vrijednošću i evidentiranim troškovima. Vrijednost ponuda obuhvata sve statuse unutar odabranog perioda.")}</p>
           </>
         )}
       </section>
@@ -2564,48 +2627,48 @@ function Quotes({ view = "offers" }: QuotesProps) {
       {/* ======================================
           ANALIZA VREMENA IZRADE PONUDA
          ====================================== */}
-      <section className="quote-time-dashboard" aria-label="Analiza vremena izrade ponuda">
+      <section className="quote-time-dashboard" aria-label={t("Analiza vremena izrade ponuda")}>
         <div className="quote-time-heading">
           <div>
-            <div className="quote-time-eyebrow">ORGANIZACIJA RADA</div>
-            <h2>Vrijeme izrade ponuda</h2>
-            <p>Vrijeme se mjeri od otvaranja nove ponude do njenog prvog uspješnog spremanja ili izvoza ponude u PDF/Excel.</p>
+            <div className="quote-time-eyebrow">{t("ORGANIZACIJA RADA")}</div>
+            <h2>{t("Vrijeme izrade ponuda")}</h2>
+            <p>{t("Vrijeme se mjeri od otvaranja nove ponude do njenog prvog uspješnog spremanja ili izvoza ponude u PDF/Excel.")}</p>
           </div>
           <div className="quote-time-period">
-            <span>Aktivni period</span>
+            <span>{t("Aktivni period")}</span>
             <strong>{dashboardRange.label}</strong>
           </div>
         </div>
 
         {loading ? (
-          <div className="quote-time-empty">Učitavanje podataka o vremenu izrade…</div>
+          <div className="quote-time-empty">{t("Učitavanje podataka o vremenu izrade…")}</div>
         ) : (
           <>
             <div className="profit-dashboard-cards quote-time-kpi-cards">
               <article className="profit-kpi kpi-violet">
-                <span className="profit-kpi-label">Prosječno vrijeme po ponudi</span>
+                <span className="profit-kpi-label">{t("Prosječno vrijeme po ponudi")}</span>
                 <strong>{dashboardData.measuredPreparationQuoteCount > 0 ? formatPreparationDuration(dashboardData.averagePreparationTimeMs) : "—"}</strong>
-                <small>Na osnovu {dashboardData.measuredPreparationQuoteCount} izmjerenih ponuda</small>
+                <small>{t("Na osnovu")}{" "}{dashboardData.measuredPreparationQuoteCount} {t("izmjerenih ponuda")}</small>
               </article>
               <article className="profit-kpi kpi-blue">
-                <span className="profit-kpi-label">Izmjerene ponude</span>
+                <span className="profit-kpi-label">{t("Izmjerene ponude")}</span>
                 <strong>{dashboardData.measuredPreparationQuoteCount}</strong>
-                <small>Broj ponuda s evidentiranim vremenom izrade</small>
+                <small>{t("Broj ponuda s evidentiranim vremenom izrade")}</small>
               </article>
               <article className="profit-kpi kpi-slate">
-                <span className="profit-kpi-label">Ukupno utrošeno vrijeme</span>
+                <span className="profit-kpi-label">{t("Ukupno utrošeno vrijeme")}</span>
                 <strong>{dashboardData.measuredPreparationQuoteCount > 0 ? formatPreparationDuration(dashboardData.totalPreparationTimeMs) : "—"}</strong>
-                <small>Zbir trajanja svih izmjerenih ponuda u periodu</small>
+                <small>{t("Zbir trajanja svih izmjerenih ponuda u periodu")}</small>
               </article>
               <article className="profit-kpi kpi-teal">
-                <span className="profit-kpi-label">Najbrže izrađena ponuda</span>
+                <span className="profit-kpi-label">{t("Najbrže izrađena ponuda")}</span>
                 <strong>{dashboardData.measuredPreparationQuoteCount > 0 ? formatPreparationDuration(dashboardData.shortestPreparationTimeMs) : "—"}</strong>
-                <small>Najkraće evidentirano vrijeme izrade</small>
+                <small>{t("Najkraće evidentirano vrijeme izrade")}</small>
               </article>
               <article className="profit-kpi kpi-slate">
-                <span className="profit-kpi-label">Najduže izrađena ponuda</span>
+                <span className="profit-kpi-label">{t("Najduže izrađena ponuda")}</span>
                 <strong>{dashboardData.measuredPreparationQuoteCount > 0 ? formatPreparationDuration(dashboardData.longestPreparationTimeMs) : "—"}</strong>
-                <small>Najduže evidentirano vrijeme izrade</small>
+                <small>{t("Najduže evidentirano vrijeme izrade")}</small>
               </article>
             </div>
 
@@ -2613,22 +2676,22 @@ function Quotes({ view = "offers" }: QuotesProps) {
               <div className="quote-time-table-card">
                 <div className="quote-time-table-heading">
                   <div>
-                    <h3>Prosječno vrijeme po kalkulantu</h3>
-                    <p>Poređenje prosječnog vremena izrade po osobi koja je napravila ponudu.</p>
+                    <h3>{t("Prosječno vrijeme po kalkulantu")}</h3>
+                    <p>{t("Poređenje prosječnog vremena izrade po osobi koja je napravila ponudu.")}</p>
                   </div>
-                  <span>{dashboardData.preparationTimeByAuthor.length} korisnika</span>
+                  <span>{dashboardData.preparationTimeByAuthor.length} {t("korisnika")}</span>
                 </div>
                 {dashboardData.preparationTimeByAuthor.length === 0 ? (
-                  <div className="quote-time-empty">Još nema izmjerenih ponuda u odabranom periodu.</div>
+                  <div className="quote-time-empty">{t("Još nema izmjerenih ponuda u odabranom periodu.")}</div>
                 ) : (
                   <div className="profit-table-scroll">
                     <table className="profit-table quote-time-table">
                       <thead>
                         <tr>
-                          <th>Kalkulant</th>
-                          <th>Broj ponuda</th>
-                          <th>Ukupno vrijeme</th>
-                          <th>Prosjek po ponudi</th>
+                          <th>{t("Kalkulant")}</th>
+                          <th>{t("Broj ponuda")}</th>
+                          <th>{t("Ukupno vrijeme")}</th>
+                          <th>{t("Prosjek po ponudi")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -2649,22 +2712,22 @@ function Quotes({ view = "offers" }: QuotesProps) {
               <div className="quote-time-table-card">
                 <div className="quote-time-table-heading">
                   <div>
-                    <h3>Posljednjih 10 izmjerenih ponuda</h3>
-                    <p>Pregled trajanja pojedinačnih ponuda u odabranom periodu.</p>
+                    <h3>{t("Posljednjih 10 izmjerenih ponuda")}</h3>
+                    <p>{t("Pregled trajanja pojedinačnih ponuda u odabranom periodu.")}</p>
                   </div>
-                  <span>{dashboardData.recentPreparationRows.length} ponuda</span>
+                  <span>{dashboardData.recentPreparationRows.length} {t("ponuda")}</span>
                 </div>
                 {dashboardData.recentPreparationRows.length === 0 ? (
-                  <div className="quote-time-empty">Nema ponuda s evidentiranim vremenom izrade.</div>
+                  <div className="quote-time-empty">{t("Nema ponuda s evidentiranim vremenom izrade.")}</div>
                 ) : (
                   <div className="profit-table-scroll">
                     <table className="profit-table quote-time-table quote-time-recent-table">
                       <thead>
                         <tr>
-                          <th>Broj ponude / datum</th>
-                          <th>Kupac</th>
-                          <th>Kalkulant</th>
-                          <th>Vrijeme</th>
+                          <th>{t("Broj ponude / datum")}</th>
+                          <th>{t("Kupac")}</th>
+                          <th>{t("Kalkulant")}</th>
+                          <th>{t("Vrijeme")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -2687,8 +2750,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
             </div>
 
             <p className="quote-time-note">
-              Starije ponude koje su spremljene prije uvođenja tajmera nemaju ovaj podatak i nisu uključene u prosjek. Uređivanje već postojeće ponude ne mijenja originalno evidentirano vrijeme.
-            </p>
+              {t("Starije ponude koje su spremljene prije uvođenja tajmera nemaju ovaj podatak i nisu uključene u prosjek. Uređivanje već postojeće ponude ne mijenja originalno evidentirano vrijeme.")}</p>
           </>
         )}
       </section>
@@ -2696,74 +2758,74 @@ function Quotes({ view = "offers" }: QuotesProps) {
       {/* ======================================
           ANALIZA POSLOVANJA PO KUPCIMA
          ====================================== */}
-      <section className="customer-analysis-dashboard" aria-label="Analiza poslovanja po kupcima">
+      <section className="customer-analysis-dashboard" aria-label={t("Analiza poslovanja po kupcima")}>
         <div className="customer-analysis-heading">
           <div>
-            <div className="customer-analysis-eyebrow">KUPCI I PRODAJA</div>
-            <h2>Analiza poslovanja po kupcima</h2>
-            <p>Uporedi vrijednost ponuda i uspješnost po kupcu. Ova analiza koristi isti period kao kontrolna tabla profitabilnosti.</p>
+            <div className="customer-analysis-eyebrow">{t("KUPCI I PRODAJA")}</div>
+            <h2>{t("Analiza poslovanja po kupcima")}</h2>
+            <p>{t("Uporedi vrijednost ponuda i uspješnost po kupcu. Ova analiza koristi isti period kao kontrolna tabla profitabilnosti.")}</p>
           </div>
           <div className="customer-analysis-period">
-            <span>Aktivni period</span>
+            <span>{t("Aktivni period")}</span>
             <strong>{dashboardRange.label}</strong>
           </div>
         </div>
 
         {loading ? (
-          <div className="profit-dashboard-loading">Učitavanje analize kupaca…</div>
+          <div className="profit-dashboard-loading">{t("Učitavanje analize kupaca…")}</div>
         ) : (
           <>
             <div className="profit-dashboard-cards customer-analysis-cards">
               <article className="profit-kpi kpi-violet">
-                <span className="profit-kpi-label">Broj kupaca</span>
+                <span className="profit-kpi-label">{t("Broj kupaca")}</span>
                 <strong>{dashboardData.customerCount}</strong>
-                <small>Jedinstveni kupci u odabranom periodu</small>
+                <small>{t("Jedinstveni kupci u odabranom periodu")}</small>
               </article>
               <article className="profit-kpi kpi-blue">
-                <span className="profit-kpi-label">Broj ponuda</span>
+                <span className="profit-kpi-label">{t("Broj ponuda")}</span>
                 <strong>{dashboardData.totalQuotes}</strong>
-                <small>Svi statusi u odabranom periodu</small>
+                <small>{t("Svi statusi u odabranom periodu")}</small>
               </article>
               <article className="profit-kpi kpi-slate">
-                <span className="profit-kpi-label">Ukupna ponuđena vrijednost</span>
+                <span className="profit-kpi-label">{t("Ukupna ponuđena vrijednost")}</span>
                 <strong>{formatEuro(dashboardData.allSales)}</strong>
-                <small>Vrijednost ponuda svih statusa</small>
+                <small>{t("Vrijednost ponuda svih statusa")}</small>
               </article>
               <article className="profit-kpi kpi-teal">
-                <span className="profit-kpi-label">Vrijednost prihvaćenih</span>
+                <span className="profit-kpi-label">{t("Vrijednost prihvaćenih")}</span>
                 <strong>{formatEuro(dashboardData.acceptedSales)}</strong>
-                <small>Samo ponude sa statusom "Prihvaćena"</small>
+                <small>{t("Samo ponude sa statusom „Prihvaćena“")}</small>
               </article>
               <article className="profit-kpi kpi-green">
-                <span className="profit-kpi-label">Stopa uspješnosti</span>
+                <span className="profit-kpi-label">{t("Stopa uspješnosti")}</span>
                 <strong>{dashboardData.overallCustomerSuccessRate === null ? "—" : formatPercent(dashboardData.overallCustomerSuccessRate)}</strong>
-                <small>Prihvaćene / (prihvaćene + odbijene)</small>
+                <small>{t("Prihvaćene / (prihvaćene + odbijene)")}</small>
               </article>
             </div>
 
             <div className="customer-analysis-table-card">
               <div className="profit-subheading">
                 <div>
-                  <h3>Rezultati po kupcu</h3>
-                  <p>Sortirano od najveće do najmanje ukupne ponuđene vrijednosti.</p>
+                  <h3>{t("Rezultati po kupcu")}</h3>
+                  <p>{t("Sortirano od najveće do najmanje ukupne ponuđene vrijednosti.")}</p>
                 </div>
-                <span className="customer-analysis-result-count">{dashboardData.customerAnalysis.length} grupa</span>
+                <span className="customer-analysis-result-count">{dashboardData.customerAnalysis.length} {t("grupa")}</span>
               </div>
 
               {dashboardData.customerAnalysis.length === 0 ? (
-                <div className="profit-empty">Nema ponuda za izabrani period.</div>
+                <div className="profit-empty">{t("Nema ponuda za izabrani period.")}</div>
               ) : (
                 <div className="profit-table-scroll customer-analysis-table-scroll">
                   <table className="profit-table customer-analysis-table">
                     <thead>
                       <tr>
-                        <th>Kupac</th>
-                        <th>Broj ponuda</th>
-                        <th>Ukupna vrijednost</th>
-                        <th>Prihvaćene</th>
-                        <th>Vrijednost prihvaćenih</th>
-                        <th>Odbijene</th>
-                        <th>Stopa uspješnosti</th>
+                        <th>{t("Kupac")}</th>
+                        <th>{t("Broj ponuda")}</th>
+                        <th>{t("Ukupna vrijednost")}</th>
+                        <th>{t("Prihvaćene")}</th>
+                        <th>{t("Vrijednost prihvaćenih")}</th>
+                        <th>{t("Odbijene")}</th>
+                        <th>{t("Stopa uspješnosti")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2779,14 +2841,14 @@ function Quotes({ view = "offers" }: QuotesProps) {
                               onClick={() => setSelectedCustomerHistoryKey((current) => current === customer.key ? null : customer.key)}
                               aria-pressed={selectedCustomerHistoryKey === customer.key}
                               aria-label={`${selectedCustomerHistoryKey === customer.key ? "Sakrij" : "Prikaži"} historiju kupca ${customer.customerName}`}
-                              title="Prikaži kompletnu historiju saradnje"
+                              title={t("Prikaži kompletnu historiju saradnje")}
                             >
                               <span>{customer.customerName}</span>
                               <span className="customer-history-select-icon" aria-hidden="true">
                                 {selectedCustomerHistoryKey === customer.key ? "▾" : "↗"}
                               </span>
                             </button>
-                            {customer.isUnassigned && <span className="profit-table-secondary">Provjeri podatke kupca</span>}
+                            {customer.isUnassigned && <span className="profit-table-secondary">{t("Provjeri podatke kupca")}</span>}
                           </td>
                           <td>{customer.quoteCount}</td>
                           <td>{formatEuro(customer.offeredValue)}</td>
@@ -2795,7 +2857,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                           <td>{customer.rejectedCount}</td>
                           <td>
                             {customer.successRate === null ? (
-                              <span className="customer-analysis-no-rate">Nema odluka</span>
+                              <span className="customer-analysis-no-rate">{t("Nema odluka")}</span>
                             ) : (
                               <span className={`profit-margin-badge ${customer.successRate < 25 ? "is-low" : "is-ok"}`}>
                                 {formatPercent(customer.successRate)}
@@ -2814,70 +2876,68 @@ function Quotes({ view = "offers" }: QuotesProps) {
               <section className="customer-history-panel" aria-label={`Historija kupca ${selectedCustomerHistory.customerName}`}>
                 <div className="customer-history-heading">
                   <div>
-                    <div className="customer-history-eyebrow">HISTORIJA SARADNJE</div>
+                    <div className="customer-history-eyebrow">{t("HISTORIJA SARADNJE")}</div>
                     <h3>{selectedCustomerHistory.customerName}</h3>
-                    <p>Pregled svih ponuda ovog kupca, neovisno o trenutno odabranom periodu kontrolne table.</p>
+                    <p>{t("Pregled svih ponuda ovog kupca, neovisno o trenutno odabranom periodu kontrolne table.")}</p>
                   </div>
                   <button
                     type="button"
                     className="customer-history-close-button"
                     onClick={() => setSelectedCustomerHistoryKey(null)}
                   >
-                    Zatvori historiju ✕
-                  </button>
+                    {t("Zatvori historiju ✕")}</button>
                 </div>
 
                 {selectedCustomerHistory.isUnassigned && (
                   <div className="customer-history-warning">
-                    Ova grupa sadrži ponude bez dodijeljenog kupca. Preporučujemo da provjeriš podatke i povežeš ponude s odgovarajućim kupcima.
-                  </div>
+                    {t("Ova grupa sadrži ponude bez dodijeljenog kupca. Preporučujemo da provjeriš podatke i povežeš ponude s odgovarajućim kupcima.")}</div>
                 )}
 
                 <div className="customer-history-metrics">
                   <article>
-                    <span>Ukupno ponuda</span>
+                    <span>{t("Ukupno ponuda")}</span>
                     <strong>{selectedCustomerHistory.quoteCount}</strong>
                   </article>
                   <article>
-                    <span>Ukupna ponuđena vrijednost</span>
+                    <span>{t("Ukupna ponuđena vrijednost")}</span>
                     <strong>{formatEuro(selectedCustomerHistory.offeredValue)}</strong>
                   </article>
                   <article>
-                    <span>Prihvaćene ponude</span>
+                    <span>{t("Prihvaćene ponude")}</span>
                     <strong>{selectedCustomerHistory.acceptedCount}</strong>
                   </article>
                   <article className="is-accepted-value">
-                    <span>Vrijednost prihvaćenih</span>
+                    <span>{t("Vrijednost prihvaćenih")}</span>
                     <strong>{formatEuro(selectedCustomerHistory.acceptedValue)}</strong>
                   </article>
                   <article>
-                    <span>Stopa uspješnosti</span>
+                    <span>{t("Stopa uspješnosti")}</span>
                     <strong>{selectedCustomerHistory.successRate === null ? "—" : formatPercent(selectedCustomerHistory.successRate)}</strong>
                   </article>
                 </div>
 
                 <div className="customer-history-list-heading">
                   <div>
-                    <h4>Historija ponuda</h4>
-                    <p>{selectedCustomerHistory.rejectedCount} odbijenih ponuda · najnovije prvo</p>
+                    <h4>{t("Historija ponuda")}</h4>
+                    <p>{selectedCustomerHistory.rejectedCount} {t("odbijenih ponuda · najnovije prvo")}</p>
                   </div>
-                  <span>{selectedCustomerHistory.quotes.length} zapisa</span>
+                  <span>{selectedCustomerHistory.quotes.length} {t("zapisa")}</span>
                 </div>
 
                 {selectedCustomerHistory.quotes.length === 0 ? (
-                  <div className="profit-empty">Za ovog kupca nema evidentiranih ponuda.</div>
+                  <div className="profit-empty">{t("Za ovog kupca nema evidentiranih ponuda.")}</div>
                 ) : (
                   <div className="customer-history-table-scroll">
                     <table className="customer-history-table">
                       <thead>
                         <tr>
-                          <th>Datum</th>
-                          <th>Broj ponude</th>
-                          <th>Status</th>
-                          <th>Broj pozicija</th>
-                          <th>Prodajna vrijednost</th>
-                          <th>Autor</th>
-                          <th>Akcija</th>
+                          <th>{t("Datum")}</th>
+                          <th>{t("Broj ponude")}</th>
+                          <th>{t("Status")}</th>
+                          <th>{t("Broj pozicija")}</th>
+                          <th>{t("Prodajna vrijednost")}</th>
+                          <th>{t("Autor")}</th>
+                          <th>{t("Akcija")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -2895,8 +2955,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                                 className="customer-history-open-button"
                                 onClick={() => setSelectedQuote(quote)}
                               >
-                                Otvori ponudu
-                              </button>
+                                {t("Otvori ponudu")}</button>
                             </td>
                           </tr>
                         ))}
@@ -2908,8 +2967,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
             )}
 
             <p className="profit-dashboard-note">
-              Stopa uspješnosti računa se kao broj prihvaćenih podijeljen zbirom prihvaćenih i odbijenih ponuda. Nacrti i poslane ponude nisu uključeni jer odluka kupca još nije poznata. Ovo je analiza ponuda, ne potvrda realizovanog prometa niti naplaćenih prihoda. Grupe bez naziva kupca prikazane su zasebno kako se njihove ponude ne bi izgubile.
-            </p>
+              {t("Stopa uspješnosti računa se kao broj prihvaćenih podijeljen zbirom prihvaćenih i odbijenih ponuda. Nacrti i poslane ponude nisu uključeni jer odluka kupca još nije poznata. Ovo je analiza ponuda, ne potvrda realizovanog prometa niti naplaćenih prihoda. Grupe bez naziva kupca prikazane su zasebno kako se njihove ponude ne bi izgubile.")}</p>
           </>
         )}
       </section>
@@ -2920,35 +2978,35 @@ function Quotes({ view = "offers" }: QuotesProps) {
           PONUDE ZA PRAĆENJE
          ====================================== */}
       {view === "offers" && (
-      <section className="quote-followup-dashboard" aria-label="Ponude za praćenje kupaca">
+      <section className="quote-followup-dashboard" aria-label={t("Ponude za praćenje kupaca")}>
         <div className="quote-followup-heading">
           <div>
-            <div className="quote-followup-eyebrow">PRODAJNE AKTIVNOSTI</div>
-            <h2>Ponude za praćenje</h2>
-            <p>Ovdje su samo ponude koje si označio za praćenje. U tabeli ponuda izaberi "Dodaj u praćenje"; za nacrt će aplikacija prvo tražiti potvrdu da je ponuda poslana.</p>
+            <div className="quote-followup-eyebrow">{t("PRODAJNE AKTIVNOSTI")}</div>
+            <h2>{t("Ponude za praćenje")}</h2>
+            <p>{t("Ovdje su samo ponude koje si označio za praćenje. U tabeli ponuda izaberi „Dodaj u praćenje“; za nacrt će aplikacija prvo tražiti potvrdu da je ponuda poslana.")}</p>
           </div>
           <div className="quote-followup-count">
             <strong>{followUpQuotes.length}</strong>
-            <span>otvorenih aktivnosti</span>
+            <span>{t("otvorenih aktivnosti")}</span>
           </div>
         </div>
 
         {loading ? (
-          <div className="followup-empty">Učitavanje ponuda za praćenje…</div>
+          <div className="followup-empty">{t("Učitavanje ponuda za praćenje…")}</div>
         ) : followUpQuotes.length === 0 ? (
-          <div className="followup-empty">Nema označenih ponuda. U tabeli ispod pronađi ponudu i klikni "Dodaj u praćenje" ili "Poslano + prati".</div>
+          <div className="followup-empty">{t("Nema označenih ponuda. U tabeli ispod pronađi ponudu i klikni „Dodaj u praćenje“ ili „Poslano + prati“.")}</div>
         ) : (
           <div className="followup-table-scroll">
             <table className="followup-table">
               <thead>
                 <tr>
-                  <th>Ponuda / kupac</th>
-                  <th>Vrijednost</th>
-                  <th>Datum slanja</th>
-                  <th>Posljednji kontakt</th>
-                  <th>Sljedeći kontakt</th>
-                  <th>Aktivnost</th>
-                  <th>Akcija</th>
+                  <th>{t("Ponuda / kupac")}</th>
+                  <th>{t("Vrijednost")}</th>
+                  <th>{t("Datum slanja")}</th>
+                  <th>{t("Posljednji kontakt")}</th>
+                  <th>{t("Sljedeći kontakt")}</th>
+                  <th>{t("Aktivnost")}</th>
+                  <th>{t("Akcija")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -2983,8 +3041,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                           onClick={() => setSelectedQuote(quote)}
                           className="followup-open-button"
                         >
-                          Otvori praćenje
-                        </button>
+                          {t("Otvori praćenje")}</button>
                       </td>
                     </tr>
                   )
@@ -3026,8 +3083,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
             fontWeight: 600,
           }}
         >
-          Pretraga
-        </label>
+          {t("Pretraga")}</label>
 
         <input
           className="quotes-search-input"
@@ -3038,7 +3094,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
               event.target.value,
             )
           }
-          placeholder="Broj ponude, broj upita kupca, kupac, šifra ili naziv pozicije, korisnik..."
+          placeholder={t("Broj ponude, broj upita kupca, kupac, šifra ili naziv pozicije, korisnik...")}
           style={{
             width: "100%",
             boxSizing:
@@ -3088,8 +3144,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 "nowrap",
             }}
           >
-            Status:
-          </label>
+            {t("Status:")}</label>
 
           <select
             id="statusFilter"
@@ -3123,24 +3178,19 @@ function Quotes({ view = "offers" }: QuotesProps) {
           >
 
             <option value="all">
-              Svi statusi
-            </option>
+              {t("Svi statusi")}</option>
 
             <option value="draft">
-              Nacrt
-            </option>
+              {t("Nacrt")}</option>
 
             <option value="sent">
-              Poslana
-            </option>
+              {t("Poslana")}</option>
 
             <option value="accepted">
-              Prihvaćena
-            </option>
+              {t("Prihvaćena")}</option>
 
             <option value="rejected">
-              Odbijena
-            </option>
+              {t("Odbijena")}</option>
 
           </select>
 
@@ -3162,8 +3212,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
               whiteSpace: "nowrap",
             }}
           >
-            Sortiranje:
-          </label>
+            {t("Sortiranje:")}</label>
 
           <select
             id="sortFilter"
@@ -3186,36 +3235,28 @@ function Quotes({ view = "offers" }: QuotesProps) {
           >
 
             <option value="newest">
-              Najnovije prvo
-            </option>
+              {t("Najnovije prvo")}</option>
 
             <option value="oldest">
-              Najstarije prvo
-            </option>
+              {t("Najstarije prvo")}</option>
 
             <option value="quoteAsc">
-              Broj ponude A–Z
-            </option>
+              {t("Broj ponude A–Z")}</option>
 
             <option value="quoteDesc">
-              Broj ponude Z–A
-            </option>
+              {t("Broj ponude Z–A")}</option>
 
             <option value="customerAsc">
-              Kupac A–Z
-            </option>
+              {t("Kupac A–Z")}</option>
 
             <option value="customerDesc">
-              Kupac Z–A
-            </option>
+              {t("Kupac Z–A")}</option>
 
             <option value="valueDesc">
-              Najveća vrijednost
-            </option>
+              {t("Najveća vrijednost")}</option>
 
             <option value="valueAsc">
-              Najmanja vrijednost
-            </option>
+              {t("Najmanja vrijednost")}</option>
 
           </select>
 
@@ -3255,8 +3296,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 fontWeight: 600,
               }}
             >
-              Datum od:
-            </label>
+              {t("Datum od:")}</label>
 
             <DatePicker
               id="dateFrom"
@@ -3361,8 +3401,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 fontWeight: 600,
               }}
             >
-              Datum do:
-            </label>
+              {t("Datum do:")}</label>
 
             <DatePicker
               id="dateTo"
@@ -3465,8 +3504,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
             fontSize: "14px",
           }}
         >
-          Pronađeno:
-          {" "}
+          {t("Pronađeno:")}{" "}
 
           <strong>
             {
@@ -3476,8 +3514,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
 
           {" "}
 
-          ponuda
-        </div>
+          {t("ponuda")}</div>
 
       </div>
 
@@ -3515,8 +3552,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 "#64748b",
             }}
           >
-            Učitavanje ponuda...
-          </div>
+            {t("Učitavanje ponuda...")}</div>
 
         ) : filteredQuotes.length ===
           0 ? (
@@ -3535,9 +3571,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 "#64748b",
             }}
           >
-            Nema pronađenih
-            ponuda.
-          </div>
+            {t("Nema pronađenih ponuda.")}</div>
 
         ) : (
 
@@ -3588,8 +3622,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                         "235px",
                     }}
                   >
-                    Broj ponude
-                  </th>
+                    {t("Broj ponude")}</th>
 
                   <th
                     style={{
@@ -3597,8 +3630,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                         "205px",
                     }}
                   >
-                    Kupac
-                  </th>
+                    {t("Kupac")}</th>
 
                   <th
                     style={{
@@ -3606,8 +3638,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                         "120px",
                     }}
                   >
-                    Datum
-                  </th>
+                    {t("Datum")}</th>
 
                   <th
                     style={{
@@ -3615,8 +3646,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                         "85px",
                     }}
                   >
-                    Pozicije
-                  </th>
+                    {t("Pozicije")}</th>
 
                   <th
                     style={{
@@ -3624,8 +3654,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                         "180px",
                     }}
                   >
-                    Prodajna vrijednost
-                  </th>
+                    {t("Prodajna vrijednost")}</th>
 
                   <th
                     style={{
@@ -3633,8 +3662,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                         "120px",
                     }}
                   >
-                    Status
-                  </th>
+                    {t("Status")}</th>
 
                   <th
                     style={{
@@ -3642,8 +3670,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                         "170px",
                     }}
                   >
-                    Kreirao
-                  </th>
+                    {t("Kreirao")}</th>
 
                   <th
                     style={{
@@ -3651,8 +3678,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                       minWidth: "350px",
                     }}
                   >
-                    Akcije
-                  </th>
+                    {t("Akcije")}</th>
 
                 </tr>
 
@@ -3811,8 +3837,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                             onClick={() => setSelectedQuote(quote)}
                             style={buttonStyle}
                           >
-                            👁 Otvori
-                          </button>
+                            {t("👁 Otvori")}</button>
                           {canUpdateQuote && (quote.status === "draft" || quote.status === "sent") && (
                             <button
                               type="button"
@@ -3847,10 +3872,9 @@ function Quotes({ view = "offers" }: QuotesProps) {
                             className="quotes-row-action is-copy"
                             onClick={() => handleCopyQuote(quote)}
                             style={{ ...buttonStyle, borderColor: "#0f766e", background: "#f0fdfa", color: "#0f766e" }}
-                            title="Kreiraj novu ponudu na osnovu ove ponude"
+                            title={t("Kreiraj novu ponudu na osnovu ove ponude")}
                           >
-                            📄 Kopiraj
-                          </button>}
+                            {t("📄 Kopiraj")}</button>}
                           {canDeleteQuote && <button
                             type="button"
                             className="quotes-row-action is-delete"
@@ -3864,7 +3888,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                               cursor: deletingQuoteId === quote.id ? "wait" : "pointer",
                               opacity: deletingQuoteId === quote.id ? 0.65 : 1,
                             }}
-                            title="Trajno obriši ovu ponudu"
+                            title={t("Trajno obriši ovu ponudu")}
                           >
                             {deletingQuoteId === quote.id ? "Brišem..." : "🗑 Obriši"}
                           </button>}
@@ -3898,13 +3922,11 @@ function Quotes({ view = "offers" }: QuotesProps) {
             }}
           >
             <span style={{ color: "#64748b", fontSize: "14px" }}>
-              Prikazano <strong style={{ color: "#334155" }}>{firstVisibleQuote}–{lastVisibleQuote}</strong> od{" "}
-              <strong style={{ color: "#334155" }}>{filteredQuotes.length}</strong> ponuda
-            </span>
+              {t("Prikazano")}{" "}<strong style={{ color: "#334155" }}>{firstVisibleQuote}–{lastVisibleQuote}</strong> {t("od")}{" "}
+              <strong style={{ color: "#334155" }}>{filteredQuotes.length}</strong> {t("ponuda")}</span>
 
             <label style={{ display: "inline-flex", alignItems: "center", gap: "9px", color: "#334155", fontSize: "14px" }}>
-              Prikaži:
-              <select
+              {t("Prikaži:")}<select
                 value={pageSize}
                 onChange={(event) => setPageSize(Number(event.target.value))}
                 style={{
@@ -3916,7 +3938,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                   fontSize: "14px",
                   cursor: "pointer",
                 }}
-                aria-label="Broj ponuda po stranici"
+                aria-label={t("Broj ponuda po stranici")}
               >
                 {[10, 25, 50, 100].map((size) => (
                   <option key={size} value={size}>{size}</option>
@@ -3930,14 +3952,14 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 onClick={() => setCurrentPage(1)}
                 disabled={safeCurrentPage === 1}
                 style={paginationButtonStyle(safeCurrentPage === 1)}
-                aria-label="Prva stranica"
+                aria-label={t("Prva stranica")}
               >«</button>
               <button
                 type="button"
                 onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
                 disabled={safeCurrentPage === 1}
                 style={paginationButtonStyle(safeCurrentPage === 1)}
-              >Prethodna</button>
+              >{t("Prethodna")}</button>
 
               {visiblePages.map((page, index) => (
                 <span key={page} style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
@@ -3958,13 +3980,13 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
                 disabled={safeCurrentPage === totalPages}
                 style={paginationButtonStyle(safeCurrentPage === totalPages)}
-              >Sljedeća</button>
+              >{t("Sljedeća")}</button>
               <button
                 type="button"
                 onClick={() => setCurrentPage(totalPages)}
                 disabled={safeCurrentPage === totalPages}
                 style={paginationButtonStyle(safeCurrentPage === totalPages)}
-                aria-label="Posljednja stranica"
+                aria-label={t("Posljednja stranica")}
               >»</button>
             </div>
           </div>
@@ -4020,7 +4042,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                   margin: 0,
                 }}
               >
-                Ponuda{" "}
+                {t("Ponuda")}{" "}
                 {
                   selectedQuote.brojPonude
                 }
@@ -4036,7 +4058,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                     "#64748b",
                 }}
               >
-                Datum:{" "}
+                {t("Datum:")}{" "}
                 {
                   formatDate(
                     selectedQuote.datum,
@@ -4054,7 +4076,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                     "#64748b",
                 }}
               >
-                Kupac:{" "}
+                {t("Kupac:")}{" "}
 
                 <strong>
                   {
@@ -4079,40 +4101,38 @@ function Quotes({ view = "offers" }: QuotesProps) {
             >
               <button
                 type="button"
-                onClick={() => exportQuoteToPdf(selectedQuote)}
+                onClick={openPdfDeliveryModal}
                 style={buttonStyle}
-                title="Otvori ponudu za štampu ili čuvanje kao PDF"
+                title={t("Otvori ponudu za štampu ili čuvanje kao PDF")}
+                disabled={pdfExporting}
               >
-                📄 Izvezi PDF
-              </button>
+                {pdfExporting ? "⏳ Priprema PDF..." : t("📄 Izvezi PDF")}</button>
 
               <button
                 type="button"
                 onClick={openTgExportModal}
                 disabled={tgExporting}
                 style={{ ...buttonStyle, borderColor: "#bfdbfe", background: tgExporting ? "#f1f5f9" : "#eff6ff", color: "#1d4ed8", cursor: tgExporting ? "wait" : "pointer", opacity: tgExporting ? 0.65 : 1 }}
-                title="Generiši Trendy Germany Angebot sa dodatnom maržom"
+                title={t("Generiši Trendy Germany Angebot sa dodatnom maržom")}
               >
-                {tgExporting ? "⏳ Priprema PDF TG..." : "📄 Izvezi PDF TG"}
+                {tgExporting ? "⏳ Priprema PDF TG..." : t("📄 Izvezi PDF TG")}
               </button>
 
               <button
                 type="button"
                 onClick={() => exportQuotePositionsToExcel(selectedQuote)}
                 style={buttonStyle}
-                title="Preuzmi Excel-kompatibilnu tabelu pozicija bez zaglavlja ponude"
+                title={t("Preuzmi Excel-kompatibilnu tabelu pozicija bez zaglavlja ponude")}
               >
-                📊 Izvezi Excel
-              </button>
+                {t("📊 Izvezi Excel")}</button>
 
               {canCreateQuote && <button
                 type="button"
                 onClick={() => handleCopyQuote(selectedQuote)}
                 style={{ ...buttonStyle, borderColor: "#0f766e", background: "#f0fdfa", color: "#0f766e" }}
-                title="Kreiraj novu ponudu na osnovu ove ponude"
+                title={t("Kreiraj novu ponudu na osnovu ove ponude")}
               >
-                📄 Kopiraj ponudu
-              </button>}
+                {t("📄 Kopiraj ponudu")}</button>}
 
               {canDeleteQuote && <button
                 type="button"
@@ -4155,8 +4175,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 }}
                 style={buttonStyle}
               >
-                ✏️ Uredi ponudu
-              </button>}
+                {t("✏️ Uredi ponudu")}</button>}
 
               <button
                 type="button"
@@ -4165,75 +4184,69 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 }}
                 style={buttonStyle}
               >
-                Zatvori
-              </button>
+                {t("Zatvori")}</button>
             </div>
 
           </div>
 
           {selectedQuote.status !== "draft" && (
-            <section className="quote-followup-form" aria-label="Praćenje odabrane ponude">
+            <section className="quote-followup-form" aria-label={t("Praćenje odabrane ponude")}>
               <div className="quote-followup-form-heading">
                 <div>
-                  <h3>Praćenje kupca</h3>
-                  <p>Prati rokove, evidentiraj kontakte i zabilježi konačan ishod ponude. Historija kontakata ostaje sačuvana i nakon završetka aktivnosti.</p>
+                  <h3>{t("Praćenje kupca")}</h3>
+                  <p>{t("Prati rokove, evidentiraj kontakte i zabilježi konačan ishod ponude. Historija kontakata ostaje sačuvana i nakon završetka aktivnosti.")}</p>
                 </div>
                 <div className="quote-followup-header-pills">
                   <span className="quote-followup-status-pill">
                     {getFollowUpStatusName(followUpForm.statusPracenja)}
                   </span>
                   <span className={`quote-followup-status-pill quote-followup-outcome-pill outcome-${followUpForm.ishodPonude}`}>
-                    Ishod: {getFollowUpQuoteOutcomeName(followUpForm.ishodPonude)}
+                    {t("Ishod:")}{" "}{getFollowUpQuoteOutcomeName(followUpForm.ishodPonude)}
                   </span>
                 </div>
               </div>
 
               <div className="quote-followup-fields">
                 <label>
-                  Datum slanja
-                  <input
+                  {t("Datum slanja")}<input
                     type="date"
                     value={followUpForm.datumSlanja}
                     onChange={(event) => setFollowUpForm((current) => ({ ...current, datumSlanja: event.target.value }))}
                   />
                 </label>
                 <label>
-                  Sljedeći kontakt
-                  <input
+                  {t("Sljedeći kontakt")}<input
                     type="date"
                     value={followUpForm.datumSljedecegKontakta}
                     onChange={(event) => setFollowUpForm((current) => ({ ...current, datumSljedecegKontakta: event.target.value }))}
                   />
                 </label>
                 <label>
-                  Status aktivnosti
-                  <select
+                  {t("Status aktivnosti")}<select
                     value={followUpForm.statusPracenja}
                     onChange={(event) => setFollowUpForm((current) => ({ ...current, statusPracenja: event.target.value as FollowUpStatus }))}
                   >
-                    <option value="waiting">Čekamo odgovor</option>
-                    <option value="contact">Kontaktirati kupca</option>
-                    <option value="completed">Završeno</option>
+                    <option value="waiting">{t("Čekamo odgovor")}</option>
+                    <option value="contact">{t("Kontaktirati kupca")}</option>
+                    <option value="completed">{t("Završeno")}</option>
                   </select>
                 </label>
                 <label>
-                  Ishod ponude
-                  <select
+                  {t("Ishod ponude")}<select
                     value={followUpForm.ishodPonude}
                     onChange={(event) => setFollowUpForm((current) => ({ ...current, ishodPonude: event.target.value as FollowUpQuoteOutcome }))}
                   >
-                    <option value="sent">Poslana / čeka odgovor</option>
-                    <option value="accepted">Prihvaćena</option>
-                    <option value="rejected">Odbijena</option>
+                    <option value="sent">{t("Poslana / čeka odgovor")}</option>
+                    <option value="accepted">{t("Prihvaćena")}</option>
+                    <option value="rejected">{t("Odbijena")}</option>
                   </select>
                 </label>
                 <label className="quote-followup-notes-field">
-                  Napomena o komunikaciji
-                  <textarea
+                  {t("Napomena o komunikaciji")}<textarea
                     rows={3}
                     value={followUpForm.napomenaPracenja}
                     onChange={(event) => setFollowUpForm((current) => ({ ...current, napomenaPracenja: event.target.value }))}
-                    placeholder="Npr. kupac će provjeriti ponudu i javiti se do petka..."
+                    placeholder={t("Npr. kupac će provjeriti ponudu i javiti se do petka...")}
                   />
                 </label>
               </div>
@@ -4248,66 +4261,61 @@ function Quotes({ view = "offers" }: QuotesProps) {
               <div className="quote-contact-history">
                 <div className="quote-contact-history-heading">
                   <div>
-                    <h4>Historija kontakata</h4>
-                    <p>Svaki poziv, e-mail ili sastanak ostaje evidentiran uz ovu ponudu.</p>
+                    <h4>{t("Historija kontakata")}</h4>
+                    <p>{t("Svaki poziv, e-mail ili sastanak ostaje evidentiran uz ovu ponudu.")}</p>
                   </div>
-                  <span className="quote-contact-history-count">{(selectedQuote.historijaKontakata || []).length} zapisa</span>
+                  <span className="quote-contact-history-count">{(selectedQuote.historijaKontakata || []).length} {t("zapisa")}</span>
                 </div>
 
                 <div className="quote-contact-form-grid">
                   <label>
-                    Datum kontakta
-                    <input
+                    {t("Datum kontakta")}<input
                       type="date"
                       value={contactForm.datum}
                       onChange={(event) => setContactForm((current) => ({ ...current, datum: event.target.value }))}
                     />
                   </label>
                   <label>
-                    Način kontakta
-                    <select
+                    {t("Način kontakta")}<select
                       value={contactForm.kanal}
                       onChange={(event) => setContactForm((current) => ({ ...current, kanal: event.target.value as ContactChannel }))}
                     >
-                      <option value="email">E-mail</option>
-                      <option value="telefon">Telefon</option>
-                      <option value="sastanak">Sastanak</option>
-                      <option value="drugo">Drugo</option>
+                      <option value="email">{t("E-mail")}</option>
+                      <option value="telefon">{t("Telefon")}</option>
+                      <option value="sastanak">{t("Sastanak")}</option>
+                      <option value="drugo">{t("Drugo")}</option>
                     </select>
                   </label>
                   <label>
-                    Kontakt osoba
-                    <input
+                    {t("Kontakt osoba")}<input
                       type="text"
                       maxLength={120}
                       value={contactForm.kontaktOsoba}
                       onChange={(event) => setContactForm((current) => ({ ...current, kontaktOsoba: event.target.value }))}
-                      placeholder="Ime osobe kod kupca"
+                      placeholder={t("Ime osobe kod kupca")}
                     />
                   </label>
                   <label>
-                    Rezultat kontakta
-                    <select
+                    {t("Rezultat kontakta")}<select
                       value={contactForm.ishod}
                       onChange={(event) => setContactForm((current) => ({ ...current, ishod: event.target.value as ContactOutcome }))}
                     >
-                      <option value="no_response">Nema odgovora</option>
-                      <option value="requested_change">Traži izmjene</option>
-                      <option value="requested_info">Traži dodatne informacije</option>
-                      <option value="negotiation">Pregovori</option>
-                      <option value="positive">Pozitivan odgovor</option>
-                      <option value="negative">Negativan odgovor</option>
-                      <option value="other">Drugo</option>
+                      <option value="no_response">{t("Nema odgovora")}</option>
+                      <option value="requested_change">{t("Traži izmjene")}</option>
+                      <option value="requested_info">{t("Traži dodatne informacije")}</option>
+                      <option value="negotiation">{t("Pregovori")}</option>
+                      <option value="positive">{t("Pozitivan odgovor")}</option>
+                      <option value="negative">{t("Negativan odgovor")}</option>
+                      <option value="other">{t("Drugo")}</option>
                     </select>
                   </label>
                   <label className="quote-contact-note-field">
-                    Bilješka o kontaktu
-                    <textarea
+                    {t("Bilješka o kontaktu")}<textarea
                       rows={3}
                       maxLength={2000}
                       value={contactForm.napomena}
                       onChange={(event) => setContactForm((current) => ({ ...current, napomena: event.target.value }))}
-                      placeholder="Šta je dogovoreno, koji je odgovor kupca i šta je sljedeći korak?"
+                      placeholder={t("Šta je dogovoreno, koji je odgovor kupca i šta je sljedeći korak?")}
                     />
                   </label>
                 </div>
@@ -4319,7 +4327,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 </div>
 
                 {(selectedQuote.historijaKontakata || []).length === 0 ? (
-                  <div className="quote-contact-history-empty">Još nema evidentiranih kontakata za ovu ponudu.</div>
+                  <div className="quote-contact-history-empty">{t("Još nema evidentiranih kontakata za ovu ponudu.")}</div>
                 ) : (
                   <ol className="quote-contact-timeline">
                     {[...(selectedQuote.historijaKontakata || [])]
@@ -4332,7 +4340,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                               <strong>{formatDate(entry.datum)} · {getContactChannelName(entry.kanal)}</strong>
                               <span>{getContactOutcomeName(entry.ishod)}</span>
                             </div>
-                            <div className="quote-contact-timeline-person">{entry.kontaktOsoba || "Kontakt osoba nije navedena"} · Evidentirao: {entry.evidentirao || "Korisnik"}</div>
+                            <div className="quote-contact-timeline-person">{entry.kontaktOsoba || "Kontakt osoba nije navedena"} {t("· Evidentirao:")}{" "}{entry.evidentirao || "Korisnik"}</div>
                             {entry.napomena && <p>{entry.napomena}</p>}
                           </div>
                         </li>
@@ -4377,48 +4385,42 @@ function Quotes({ view = "offers" }: QuotesProps) {
                       tdStyle
                     }
                   >
-                    Br.
-                  </th>
+                    {t("Br.")}</th>
 
                   <th
                     style={
                       tdStyle
                     }
                   >
-                    Šifra
-                  </th>
+                    {t("Šifra")}</th>
 
                   <th
                     style={
                       tdStyle
                     }
                   >
-                    Naziv
-                  </th>
+                    {t("Naziv")}</th>
 
                   <th
                     style={
                       tdStyle
                     }
                   >
-                    Količina
-                  </th>
+                    {t("Količina")}</th>
 
                   <th
                     style={
                       tdStyle
                     }
                   >
-                    Cijena / kom
-                  </th>
+                    {t("Cijena / kom")}</th>
 
                   <th
                     style={
                       tdStyle
                     }
                   >
-                    Ukupno
-                  </th>
+                    {t("Ukupno")}</th>
 
                 </tr>
 
@@ -4576,8 +4578,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
               >
 
                 <span>
-                  Ukupni trošak
-                </span>
+                  {t("Ukupni trošak")}</span>
 
                 <strong>
                   {
@@ -4603,8 +4604,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
               >
 
                 <span>
-                  Marža
-                </span>
+                  {t("Marža")}</span>
 
                 <strong>
                   {
@@ -4636,9 +4636,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
               >
 
                 <span>
-                  Ukupna prodajna
-                  vrijednost
-                </span>
+                  {t("Ukupna prodajna vrijednost")}</span>
 
                 <strong>
                   {
@@ -4658,6 +4656,44 @@ function Quotes({ view = "offers" }: QuotesProps) {
 
       )}
 
+      {showPdfDeliveryModal && selectedQuote && (
+        <div
+          className="quote-tg-modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setShowPdfDeliveryModal(false) }}
+        >
+          <section className="quote-tg-modal" role="dialog" aria-modal="true" aria-labelledby="quote-pdf-delivery-title">
+            <div className="quote-tg-modal-heading">
+              <span className="quote-tg-modal-icon" aria-hidden="true">▣</span>
+              <div>
+                <h2 id="quote-pdf-delivery-title">{t("Izvoz PDF")}</h2>
+                <p>{t("Unesi rok isporuke za ponudu.")}</p>
+              </div>
+            </div>
+            <form onSubmit={(event) => void handleExportPdf(event)}>
+              <label className="quote-tg-margin-field">
+                {t("Rok isporuke (dana)")}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoFocus
+                  value={pdfDeliveryDaysText}
+                  onChange={(event) => { setPdfDeliveryDaysText(event.target.value); if (pdfDeliveryError) setPdfDeliveryError("") }}
+                  placeholder={t("npr. 30")}
+                  aria-label={t("Rok isporuke (dana)")}
+                  aria-invalid={Boolean(pdfDeliveryError)}
+                />
+              </label>
+              {pdfDeliveryError && <p className="quote-tg-modal-error" role="alert">{pdfDeliveryError}</p>}
+              <div className="quote-tg-modal-actions">
+                <button type="button" className="secondary-button" onClick={() => setShowPdfDeliveryModal(false)}>{t("Odustani")}</button>
+                <button type="submit" className="primary-button" disabled={pdfExporting}>{t("Generiši PDF")}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
       {showTgExportModal && selectedQuote && (
         <div
           className="quote-tg-modal-backdrop"
@@ -4675,15 +4711,14 @@ function Quotes({ view = "offers" }: QuotesProps) {
             <div className="quote-tg-modal-heading">
               <span className="quote-tg-modal-icon" aria-hidden="true">%</span>
               <div>
-                <h2 id="quote-tg-modal-title">Izvoz PDF TG</h2>
-                <p>Unesi dodatnu maržu koja će se dodati na postojeće prodajne cijene.</p>
+                <h2 id="quote-tg-modal-title">{t("Izvoz PDF TG")}</h2>
+                <p>{t("Unesi dodatnu maržu koja će se dodati na postojeće prodajne cijene.")}</p>
               </div>
             </div>
 
             <form onSubmit={(event) => void handleExportPdfTg(event)}>
               <label className="quote-tg-margin-field">
-                Dodatna marža (%)
-                <input
+                {t("Dodatna marža (%)")}<input
                   type="text"
                   inputMode="decimal"
                   autoFocus
@@ -4692,17 +4727,29 @@ function Quotes({ view = "offers" }: QuotesProps) {
                     setTgMarkupPercentText(event.target.value)
                     if (tgExportError) setTgExportError("")
                   }}
-                  placeholder="npr. 15"
-                  aria-label="Dodatna marža u procentima"
+                  placeholder={t("npr. 15")}
+                  aria-label={t("Dodatna marža u procentima")}
                   aria-invalid={Boolean(tgExportError)}
                 />
               </label>
-              <p className="quote-tg-modal-example">Primjer: postojeća cijena 100,00 € uz dodatnu maržu od 15% postaje 115,00 €.</p>
-              <p className="quote-tg-modal-note">Dodatak važi samo za ovaj PDF TG. Originalna ponuda i cijene u bazi ostaju nepromijenjene.</p>
+              <label className="quote-tg-margin-field quote-tg-delivery-field">
+                {t("Rok isporuke (dana)")}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={tgDeliveryDaysText}
+                  onChange={(event) => { setTgDeliveryDaysText(event.target.value); if (tgExportError) setTgExportError("") }}
+                  placeholder={t("npr. 30")}
+                  aria-label={t("Rok isporuke (dana)")}
+                  aria-invalid={Boolean(tgExportError)}
+                />
+              </label>
+              <p className="quote-tg-modal-example">{t("Primjer: postojeća cijena 100,00 € uz dodatnu maržu od 15% postaje 115,00 €.")}</p>
+              <p className="quote-tg-modal-note">{t("Dodatak važi samo za ovaj PDF TG. Originalna ponuda i cijene u bazi ostaju nepromijenjene.")}</p>
               {tgExportError && <p className="quote-tg-modal-error" role="alert">{tgExportError}</p>}
               <div className="quote-tg-modal-actions">
-                <button type="button" className="secondary-button" onClick={() => setShowTgExportModal(false)}>Odustani</button>
-                <button type="submit" className="primary-button" disabled={tgExporting}>Generiši PDF TG</button>
+                <button type="button" className="secondary-button" onClick={() => setShowTgExportModal(false)}>{t("Odustani")}</button>
+                <button type="submit" className="primary-button" disabled={tgExporting}>{t("Generiši PDF TG")}</button>
               </div>
             </form>
           </section>

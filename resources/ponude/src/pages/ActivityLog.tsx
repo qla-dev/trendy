@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   getRecentActivityLogs,
@@ -52,6 +53,8 @@ function formatActivityDate(value: unknown): string {
 }
 
 function ActivityLog() {
+  const { t } = useLanguage()
+
   const [entries, setEntries] = useState<ActivityLogEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -68,7 +71,7 @@ function ActivityLog() {
       setEntries(await getRecentActivityLogs(300))
     } catch (loadError) {
       console.error("Greška pri učitavanju evidencije aktivnosti:", loadError)
-      setError("Evidenciju aktivnosti nije moguće učitati. Provjeri administratorski pristup i Firestore pravila.")
+      setError("Evidenciju aktivnosti nije moguće učitati. Provjeri administratorski pristup i prava pristupa.")
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -99,9 +102,9 @@ function ActivityLog() {
     <div className="activity-log-page">
       <header className="activity-log-header">
         <div>
-          <p className="activity-log-eyebrow">ADMINISTRACIJA</p>
-          <h1>Evidencija aktivnosti</h1>
-          <p>Pregled ko je i kada kreirao, mijenjao ili brisao podatke u sistemu.</p>
+          <p className="activity-log-eyebrow">{t("ADMINISTRACIJA")}</p>
+          <h1>{t("Evidencija aktivnosti")}</h1>
+          <p>{t("Pregled ko je i kada kreirao, mijenjao ili brisao podatke u sistemu.")}</p>
         </div>
         <button
           type="button"
@@ -109,30 +112,30 @@ function ActivityLog() {
           onClick={() => void loadEntries(true)}
           disabled={loading || refreshing}
         >
-          {refreshing ? "Osvježavanje..." : "↻ Osvježi"}
+          {refreshing ? "Osvježavanje..." : t("↻ Osvježi")}
         </button>
       </header>
 
       <section className="activity-log-card">
         <div className="activity-log-toolbar">
           <div>
-            <h2>Posljednje aktivnosti</h2>
-            <p>Prikazano je najviše 300 posljednjih zapisa.</p>
+            <h2>{t("Posljednje aktivnosti")}</h2>
+            <p>{t("Prikazano je najviše 300 posljednjih zapisa.")}</p>
           </div>
           <div className="activity-filters">
             <input
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Pretraži korisnika ili aktivnost..."
-              aria-label="Pretraži evidenciju aktivnosti"
+              placeholder={t("Pretraži korisnika ili aktivnost...")}
+              aria-label={t("Pretraži evidenciju aktivnosti")}
             />
-            <select value={actionFilter} onChange={(event) => setActionFilter(event.target.value)} aria-label="Filtriraj po radnji">
-              <option value="all">Sve radnje</option>
+            <select value={actionFilter} onChange={(event) => setActionFilter(event.target.value)} aria-label={t("Filtriraj po radnji")}>
+              <option value="all">{t("Sve radnje")}</option>
               {Object.entries(ACTION_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
-            <select value={entityFilter} onChange={(event) => setEntityFilter(event.target.value)} aria-label="Filtriraj po modulu">
-              <option value="all">Svi moduli</option>
+            <select value={entityFilter} onChange={(event) => setEntityFilter(event.target.value)} aria-label={t("Filtriraj po modulu")}>
+              <option value="all">{t("Svi moduli")}</option>
               {Object.entries(ENTITY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
@@ -140,7 +143,7 @@ function ActivityLog() {
 
         {error && <div className="activity-alert is-error" role="alert">{error}</div>}
         {loading ? (
-          <div className="activity-empty">Učitavanje evidencije...</div>
+          <div className="activity-empty">{t("Učitavanje evidencije...")}</div>
         ) : filteredEntries.length === 0 ? (
           <div className="activity-empty">{entries.length === 0 ? "Još nema evidentiranih aktivnosti." : "Nema aktivnosti koje odgovaraju filterima."}</div>
         ) : (
@@ -148,12 +151,12 @@ function ActivityLog() {
             <table className="activity-table">
               <thead>
                 <tr>
-                  <th>Datum i vrijeme</th>
-                  <th>Korisnik</th>
-                  <th>Radnja</th>
-                  <th>Modul</th>
-                  <th>Predmet</th>
-                  <th>Detalji</th>
+                  <th>{t("Datum i vrijeme")}</th>
+                  <th>{t("Korisnik")}</th>
+                  <th>{t("Radnja")}</th>
+                  <th>{t("Modul")}</th>
+                  <th>{t("Predmet")}</th>
+                  <th>{t("Detalji")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -164,8 +167,8 @@ function ActivityLog() {
                       <strong>{entry.actorName || "Korisnik"}</strong>
                       <small>{entry.actorEmail || ""}</small>
                     </td>
-                    <td><span className={`activity-action action-${entry.action}`}>{ACTION_LABELS[entry.action] || entry.action}</span></td>
-                    <td>{ENTITY_LABELS[entry.entityType] || entry.entityType}</td>
+                    <td><span className={`activity-action action-${entry.action}`}>{t(ACTION_LABELS[entry.action] || entry.action)}</span></td>
+                    <td>{t(ENTITY_LABELS[entry.entityType] || entry.entityType)}</td>
                     <td><strong>{entry.entityLabel || "-"}</strong></td>
                     <td className="activity-description">{entry.description || "-"}</td>
                   </tr>
@@ -177,8 +180,7 @@ function ActivityLog() {
       </section>
 
       <p className="activity-log-footnote">
-        Evidencija je namijenjena operativnom praćenju rada. Zapisi se dodaju kao novi dokumenti; aplikacija i Firestore pravila ne dozvoljavaju njihovu izmjenu ili brisanje. Na Spark planu evidencija se bilježi iz klijentske aplikacije, pa nije zamjena za serverski, forenzički audit.
-      </p>
+        {t("Evidencija prikazuje aktivnosti korisnika CNC modula.")}</p>
     </div>
   )
 }

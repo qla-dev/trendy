@@ -18,7 +18,7 @@ use App\Models\Cnc\CncSurfaceProtection;
 use App\Models\Cnc\CncUser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use App\Models\User;
 
 class CncApiController extends Controller
 {
@@ -408,9 +408,31 @@ class CncApiController extends Controller
         return response()->json($quote);
     }
 
+    private function quoteData(Request $request): array
+    {
+        $request->validate([
+            'vrijeme_izrade_pocetak' => 'sometimes|nullable|date',
+            'vrijeme_izrade_kraj' => 'sometimes|nullable|date',
+        ]);
+
+        $data = $request->except('positions', 'historija_kontakata');
+        foreach (['vrijeme_izrade_pocetak', 'vrijeme_izrade_kraj'] as $field) {
+            $value = $data[$field] ?? null;
+            if (is_string($value) && preg_match('/(?:Z|[+-]\d{2}:?\d{2})$/i', $value)) {
+                // Format browser timestamps in the same time zone MySQL uses for the write.
+                $epoch = (new \DateTimeImmutable($value))->getTimestamp();
+                $data[$field] = (new CncQuote())->getConnection()->selectOne(
+                    'SELECT FROM_UNIXTIME(?) AS local_time', [$epoch], false
+                )->local_time;
+            }
+        }
+
+        return $data;
+    }
+
     public function storeQuote(Request $request): JsonResponse
     {
-        $data = $request->except('positions', 'historija_kontakata');
+        $data = $this->quoteData($request);
         $quote = CncQuote::create($data);
 
         if ($request->has('positions')) {
@@ -428,7 +450,7 @@ class CncApiController extends Controller
     public function updateQuote(Request $request, $id): JsonResponse
     {
         $quote = CncQuote::findOrFail($id);
-        $data = $request->except('positions', 'historija_kontakata');
+        $data = $this->quoteData($request);
         $quote->update($data);
 
         if ($request->has('positions')) {
@@ -504,7 +526,7 @@ class CncApiController extends Controller
         $setting = CncSetting::where('key', $key)->first();
 
         if (!$setting) {
-            return response()->json(null, 404);
+            return response()->json(null, $key === 'pdfTemplate' ? 200 : 404);
         }
 
         $decoded = json_decode($setting->value, true);
@@ -514,6 +536,11 @@ class CncApiController extends Controller
 
     public function putSetting(Request $request, string $key): JsonResponse
     {
+        if (strcasecmp($key, 'pdfTemplate') === 0) {
+            abort_unless($this->cncUser($request)->isAdmin(), 403);
+            $request->validate(['value' => ['required', 'array']]);
+        }
+
         $value = $request->input('value');
 
         CncSetting::updateOrCreate(
@@ -541,15 +568,17 @@ class CncApiController extends Controller
 
     public function users(): JsonResponse
     {
-        $users = CncUser::orderByRaw("FIELD(role, 'admin', 'kalkulant')")
+        $users = CncUser::with('account')->orderByRaw("FIELD(role, 'admin', 'kalkulant')")
             ->orderByDesc('aktivan')
             ->orderBy('ime_prezime')
             ->get()
             ->map(fn ($u) => [
                 'id' => $u->id,
-                'imePrezime' => $u->ime_prezime,
-                'email' => $u->email,
-                'role' => $u->role,
+                'imePrezime' => $u->account?->name ?? $u->ime_prezime,
+                'linked' => $u->enalog_user_id !== null,
+                'username' => $u->account?->username,
+                'email' => $u->account ? ($u->account->email ?: $u->account->username) : $u->email,
+                'role' => $u->effectiveRole(),
                 'aktivan' => $u->aktivan,
                 'permissions' => $u->permissions ?? [],
             ]);
@@ -557,32 +586,38 @@ class CncApiController extends Controller
         return response()->json($users);
     }
 
+    private function accountForGrant(Request $request): User
+    {
+        $login = $request->validate(['login' => 'required|string|max:255'])['login'];
+        $field = filter_var($login, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
+        $account = User::where($field, $login)->first();
+        abort_unless($account && $account->canAccessApplication('enalog') && !$account->hasRole(User::ROLE_SUPPLIER), 422, 'Odaberi postojeći eNalog račun s pristupom aplikaciji.');
+        abort_if(CncUser::where('enalog_user_id', $account->id)->exists(), 422, 'Ovaj račun već ima CNC profil.');
+        return $account;
+    }
+
     public function storeUser(Request $request): JsonResponse
     {
-        $data = $request->validate([
-            'ime_prezime' => 'required|string|min:2|max:100',
-            'email' => 'required|email|max:254|unique:mysql.cnc_users,email',
-            'password' => 'required|string|min:8|max:128',
-            'permissions' => 'nullable|array',
-        ]);
+        $account = $this->accountForGrant($request);
+        $data = $request->validate(['permissions' => 'required|array']);
+        $profile = CncUser::grantFor($account, $data['permissions']);
+        $this->logActivity($request, 'create', 'user', $profile->id, $account->name, 'Dodijeljen CNC pristup');
+        return response()->json(['id' => $profile->id], 201);
+    }
 
-        $user = CncUser::create([
-            'ime_prezime' => trim($data['ime_prezime']),
-            'email' => strtolower(trim($data['email'])),
-            'password' => Hash::make($data['password']),
-            'role' => 'kalkulant',
-            'aktivan' => true,
-            'permissions' => $data['permissions'] ?? [],
-        ]);
-
-        $this->logActivity($request, 'create', 'user', $user->id, $user->ime_prezime, "Kreiran korisnik {$user->ime_prezime} ({$user->email})");
-
-        return response()->json(['id' => $user->id], 201);
+    public function linkUser(Request $request, $id): JsonResponse
+    {
+        $profile = CncUser::findOrFail($id);
+        $account = $this->accountForGrant($request);
+        abort_unless(CncUser::whereKey($id)->whereNull('enalog_user_id')->update(['enalog_user_id' => $account->id]) === 1, 409);
+        $this->logActivity($request, 'link', 'user', $profile->id, $account->name, 'Povezan postojeći CNC profil');
+        return response()->json(['ok' => true]);
     }
 
     public function updateUser(Request $request, $id): JsonResponse
     {
         $user = CncUser::findOrFail($id);
+        abort_if($user->effectiveRole() === 'superadmin', 403, 'Zaštićen superadministratorski račun.');
         $data = $request->validate([
             'ime_prezime' => 'sometimes|string|min:2|max:100',
             'aktivan' => 'boolean',
@@ -593,19 +628,6 @@ class CncApiController extends Controller
 
         $action = isset($data['aktivan']) ? ($data['aktivan'] ? 'activate' : 'deactivate') : 'update';
         $this->logActivity($request, $action, 'user', $user->id, $user->ime_prezime, "Izmijenjen korisnik {$user->ime_prezime}");
-
-        return response()->json(['ok' => true]);
-    }
-
-    public function resetUserPassword(Request $request, $id): JsonResponse
-    {
-        $user = CncUser::findOrFail($id);
-        $data = $request->validate([
-            'password' => 'required|string|min:8|max:128',
-        ]);
-
-        $user->update(['password' => Hash::make($data['password'])]);
-        $this->logActivity($request, 'reset_password', 'user', $user->id, $user->ime_prezime, "Reset lozinke za {$user->email}");
 
         return response()->json(['ok' => true]);
     }

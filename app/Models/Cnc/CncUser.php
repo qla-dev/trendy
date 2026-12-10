@@ -3,9 +3,10 @@
 namespace App\Models\Cnc;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Foundation\Auth\User as Authenticatable;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Model;
 
-class CncUser extends Authenticatable
+class CncUser extends Model
 {
     use HasFactory;
 
@@ -13,6 +14,7 @@ class CncUser extends Authenticatable
     protected $table = 'cnc_users';
 
     protected $fillable = [
+        'enalog_user_id',
         'ime_prezime',
         'email',
         'password',
@@ -31,28 +33,35 @@ class CncUser extends Authenticatable
         'permissions' => 'array',
     ];
 
+    public function effectiveRole(): string
+    {
+        if ($this->role === 'admin' && $this->account?->username === 'qla.dev') {
+            return 'superadmin';
+        }
+        return $this->role;
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === 'admin';
     }
 
-    public function tokens()
+    public function account()
     {
-        return $this->hasMany(CncPersonalAccessToken::class, 'cnc_user_id');
+        return $this->belongsTo(User::class, 'enalog_user_id');
     }
 
-    public function createToken(string $name): CncPersonalAccessToken
+    public static function grantFor(User $account, array $permissions): self
     {
-        $plainToken = bin2hex(random_bytes(32));
-
-        $token = $this->tokens()->create([
-            'name' => $name,
-            'token' => hash('sha256', $plainToken),
-            'abilities' => json_encode(['*']),
+        // Keep the CNC primary key for ownership of drafts and historical activity.
+        return self::create([
+            'enalog_user_id' => $account->id,
+            'ime_prezime' => $account->name ?: $account->username,
+            'email' => 'enalog-' . $account->id . '@profiles.invalid',
+            'password' => '',
+            'role' => 'kalkulant',
+            'aktivan' => true,
+            'permissions' => $permissions,
         ]);
-
-        $token->plainTextToken = $plainToken;
-
-        return $token;
     }
 }

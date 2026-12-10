@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n"
 import type { ReactNode } from "react"
 import { Navigate } from "react-router-dom"
 import { useAuth } from "../auth/AuthContext"
@@ -12,10 +13,12 @@ export default function RequirePermission({
   action?: PermissionAction
   children: ReactNode
 }) {
+  const { t } = useLanguage()
+
   const { profile, loading } = useAuth()
 
   if (loading) {
-    return <div className="auth-check-screen" role="status">Provjera dozvola...</div>
+    return <div className="auth-check-screen" role="status">{t("Provjera dozvola...")}</div>
   }
 
   if (!hasPermission(profile, module, action)) {

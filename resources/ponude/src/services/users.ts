@@ -3,6 +3,8 @@ import { normalizePermissions, type UserPermissions, type UserRole } from "../au
 
 export interface ManagedUser {
   uid: string
+  linked: boolean
+  username?: string
   imePrezime: string
   email: string
   role: UserRole
@@ -13,9 +15,7 @@ export interface ManagedUser {
 }
 
 interface CreateManagedUserInput {
-  imePrezime: string
-  email: string
-  password: string
+  login: string
   permissions: UserPermissions
 }
 
@@ -28,17 +28,20 @@ interface UpdateManagedUserInput {
 
 export async function getManagedUsers(): Promise<ManagedUser[]> {
   const data = await api.get<any[]>('/users')
-  return data.map((u) => ({
+  return data.map<ManagedUser>((u) => ({
     uid: String(u.id),
+    linked: u.linked,
+    username: u.username,
     imePrezime: u.imePrezime ?? u.ime_prezime ?? "",
     email: u.email ?? "",
-    role: u.role === "admin" ? "admin" : "kalkulant" as UserRole,
+    role: u.role === "admin" || u.role === "superadmin" ? u.role : "kalkulant",
     aktivan: u.aktivan === true,
     permissions: normalizePermissions(u.permissions),
     createdAt: u.created_at,
     updatedAt: u.updated_at,
   })).sort((a, b) => {
-    if (a.role !== b.role) return a.role === "admin" ? -1 : 1
+    const rank = { superadmin: 0, admin: 1, kalkulant: 2 }
+    if (a.role !== b.role) return rank[a.role] - rank[b.role]
     if (a.aktivan !== b.aktivan) return a.aktivan ? -1 : 1
     return a.imePrezime.localeCompare(b.imePrezime, "bs")
   })
@@ -46,9 +49,7 @@ export async function getManagedUsers(): Promise<ManagedUser[]> {
 
 export async function createManagedUser(input: CreateManagedUserInput): Promise<string> {
   const result = await api.post<any>('/users', {
-    ime_prezime: input.imePrezime.trim(),
-    email: input.email.trim().toLowerCase(),
-    password: input.password,
+    login: input.login.trim(),
     permissions: input.permissions,
   })
   return String(result.id)
@@ -62,12 +63,6 @@ export async function updateManagedUser(input: UpdateManagedUserInput): Promise<
   })
 }
 
-export async function sendManagedUserPasswordReset(email: string): Promise<void> {
-  const users = await getManagedUsers()
-  const user = users.find((u) => u.email.toLowerCase() === email.toLowerCase())
-  if (!user) throw new Error("Korisnik s ovom e-mail adresom nije pronađen.")
-  // Generate a temporary password and reset it
-  const tempPassword = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
-  await api.post(`/users/${user.uid}/reset-password`, { password: tempPassword })
-  alert(`Nova privremena lozinka za ${email}: ${tempPassword}\n\nKorisnik mora promijeniti lozinku nakon prijave.`)
+export async function linkManagedUser(uid: string, login: string) {
+  await api.post(`/users/${uid}/link`, { login })
 }

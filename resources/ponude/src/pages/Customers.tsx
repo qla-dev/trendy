@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n"
 import { useEffect, useState } from "react"
 import { useAuth } from "../auth/AuthContext"
 import { hasPermission } from "../auth/permissions"
@@ -11,6 +12,8 @@ import {
 } from "../services/customers"
 
 function Customers() {
+  const { t } = useLanguage()
+
   const { profile } = useAuth()
   const canCreateCustomer = hasPermission(profile, "customers", "create")
   const canUpdateCustomer = hasPermission(profile, "customers", "update")
@@ -203,8 +206,7 @@ function Customers() {
             color: "#111827",
           }}
         >
-          Kupci
-        </h1>
+          {t("Kupci")}</h1>
 
         <p
           style={{
@@ -213,8 +215,7 @@ function Customers() {
             color: "#64748b",
           }}
         >
-          Upravljanje kupcima.
-        </p>
+          {t("Upravljanje kupcima.")}</p>
       </div>
 
       {/* ====================================== */}
@@ -250,7 +251,7 @@ function Customers() {
                 color: "#111827",
               }}
             >
-              {editingId ? "Uredi kupca" : "Kupci"}
+              {editingId ? t("Uredi kupca") : t("Kupci")}
             </h2>
 
             <p
@@ -260,8 +261,7 @@ function Customers() {
                 fontSize: "16px",
               }}
             >
-              Kupci koji će biti dostupni prilikom izrade ponude.
-            </p>
+              {t("Kupci koji će biti dostupni prilikom izrade ponude.")}</p>
           </div>
 
           <div
@@ -276,10 +276,10 @@ function Customers() {
           >
             {customers.length}{" "}
             {customers.length === 1
-              ? "kupac"
+              ? t("kupac")
               : customers.length >= 2 && customers.length <= 4
-                ? "kupca"
-                : "kupaca"}
+                ? t("kupca")
+                : t("kupaca")}
           </div>
         </div>
 
@@ -316,8 +316,7 @@ function Customers() {
                   marginBottom: "9px",
                 }}
               >
-                Naziv kupca
-              </label>
+                {t("Naziv kupca")}</label>
 
               <input
                 type="text"
@@ -325,7 +324,7 @@ function Customers() {
                 onChange={(event) =>
                   setNaziv(event.target.value)
                 }
-                placeholder="npr. Trendy Germany"
+                placeholder={t("npr. Trendy Germany")}
                 disabled={saving}
                 style={{
                   width: "100%",
@@ -344,13 +343,12 @@ function Customers() {
             {/* ADRESA */}
             <div>
               <label style={{ display: "block", fontWeight: 600, fontSize: "14px", color: "#334155", marginBottom: "9px" }}>
-                Ulica i broj
-              </label>
+                {t("Ulica i broj")}</label>
               <input
                 type="text"
                 value={adresa}
                 onChange={(event) => setAdresa(event.target.value)}
-                placeholder="npr. Kaiserstrasse 150"
+                placeholder={t("npr. Kaiserstrasse 150")}
                 disabled={saving}
                 style={{ width: "100%", boxSizing: "border-box", height: "40px", padding: "0 13px", border: "1px solid #cbd5e1", borderRadius: "7px", background: "#ffffff", fontSize: "14px", outline: "none" }}
               />
@@ -359,13 +357,12 @@ function Customers() {
             {/* POŠTANSKI BROJ */}
             <div>
               <label style={{ display: "block", fontWeight: 600, fontSize: "14px", color: "#334155", marginBottom: "9px" }}>
-                Poštanski broj
-              </label>
+                {t("Poštanski broj")}</label>
               <input
                 type="text"
                 value={postanskiBroj}
                 onChange={(event) => setPostanskiBroj(event.target.value)}
-                placeholder="npr. 51643"
+                placeholder={t("npr. 51643")}
                 disabled={saving}
                 style={{ width: "100%", boxSizing: "border-box", height: "40px", padding: "0 13px", border: "1px solid #cbd5e1", borderRadius: "7px", background: "#ffffff", fontSize: "14px", outline: "none" }}
               />
@@ -374,13 +371,12 @@ function Customers() {
             {/* GRAD */}
             <div>
               <label style={{ display: "block", fontWeight: 600, fontSize: "14px", color: "#334155", marginBottom: "9px" }}>
-                Grad
-              </label>
+                {t("Grad")}</label>
               <input
                 type="text"
                 value={grad}
                 onChange={(event) => setGrad(event.target.value)}
-                placeholder="npr. Gummersbach"
+                placeholder={t("npr. Gummersbach")}
                 disabled={saving}
                 style={{ width: "100%", boxSizing: "border-box", height: "40px", padding: "0 13px", border: "1px solid #cbd5e1", borderRadius: "7px", background: "#ffffff", fontSize: "14px", outline: "none" }}
               />
@@ -389,13 +385,12 @@ function Customers() {
             {/* DRŽAVA */}
             <div>
               <label style={{ display: "block", fontWeight: 600, fontSize: "14px", color: "#334155", marginBottom: "9px" }}>
-                Država
-              </label>
+                {t("Država")}</label>
               <input
                 type="text"
                 value={drzava}
                 onChange={(event) => setDrzava(event.target.value)}
-                placeholder="npr. Njemačka"
+                placeholder={t("npr. Njemačka")}
                 disabled={saving}
                 style={{ width: "100%", boxSizing: "border-box", height: "40px", padding: "0 13px", border: "1px solid #cbd5e1", borderRadius: "7px", background: "#ffffff", fontSize: "14px", outline: "none" }}
               />
@@ -429,8 +424,7 @@ function Customers() {
                 }}
               />
 
-              Aktivno
-            </label>
+              {t("Aktivno")}</label>
           </div>
 
           {/* NAPOMENA */}
@@ -450,8 +444,7 @@ function Customers() {
                 marginBottom: "9px",
               }}
             >
-              Napomena
-            </label>
+              {t("Napomena")}</label>
 
             <input
               type="text"
@@ -459,7 +452,7 @@ function Customers() {
               onChange={(event) =>
                 setNapomena(event.target.value)
               }
-              placeholder="Opcionalna napomena"
+              placeholder={t("Opcionalna napomena")}
               disabled={saving}
               style={{
                 width: "100%",
@@ -499,10 +492,10 @@ function Customers() {
               }}
             >
               {saving
-                ? "Spremanje..."
+                ? t("Spremanje...")
                 : editingId
-                  ? "Sačuvaj izmjene"
-                  : "Dodaj kupca"}
+                  ? t("Sačuvaj izmjene")
+                  : t("Dodaj kupca")}
             </button>}
 
             {editingId && canUpdateCustomer && (
@@ -520,8 +513,7 @@ function Customers() {
                   cursor: "pointer",
                 }}
               >
-                Otkaži
-              </button>
+                {t("Otkaži")}</button>
             )}
           </div>
         </div>}
@@ -557,8 +549,7 @@ function Customers() {
                     fontWeight: 600,
                   }}
                 >
-                  Naziv
-                </th>
+                  {t("Naziv")}</th>
 
                 <th
                   style={{
@@ -568,8 +559,7 @@ function Customers() {
                     fontWeight: 600,
                   }}
                 >
-                  Adresa
-                </th>
+                  {t("Adresa")}</th>
 
                 <th
                   style={{
@@ -579,8 +569,7 @@ function Customers() {
                     fontWeight: 600,
                   }}
                 >
-                  Status
-                </th>
+                  {t("Status")}</th>
 
                 <th
                   style={{
@@ -590,8 +579,7 @@ function Customers() {
                     fontWeight: 600,
                   }}
                 >
-                  Napomena
-                </th>
+                  {t("Napomena")}</th>
 
                 <th
                   style={{
@@ -601,8 +589,7 @@ function Customers() {
                     fontWeight: 600,
                   }}
                 >
-                  Akcije
-                </th>
+                  {t("Akcije")}</th>
               </tr>
             </thead>
 
@@ -617,8 +604,7 @@ function Customers() {
                       color: "#64748b",
                     }}
                   >
-                    Učitavanje kupaca...
-                  </td>
+                    {t("Učitavanje kupaca...")}</td>
                 </tr>
               ) : customers.length === 0 ? (
                 <tr>
@@ -630,8 +616,7 @@ function Customers() {
                       color: "#64748b",
                     }}
                   >
-                    Nema unesenih kupaca.
-                  </td>
+                    {t("Nema unesenih kupaca.")}</td>
                 </tr>
               ) : (
                 customers.map((customer) => (
@@ -692,8 +677,8 @@ function Customers() {
                         }}
                       >
                         {customer.aktivan !== false
-                          ? "Aktivan"
-                          : "Neaktivan"}
+                          ? t("Aktivan")
+                          : t("Neaktivan")}
                       </span>
                     </td>
 
@@ -734,8 +719,7 @@ function Customers() {
                             cursor: "pointer",
                           }}
                         >
-                          Uredi
-                        </button>}
+                          {t("Uredi")}</button>}
 
                         {canDeleteCustomer && <button
                           type="button"
@@ -752,8 +736,7 @@ function Customers() {
                             cursor: "pointer",
                           }}
                         >
-                          Obriši
-                        </button>}
+                          {t("Obriši")}</button>}
                       </div>
                     </td>
                   </tr>

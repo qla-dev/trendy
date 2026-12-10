@@ -1,3 +1,4 @@
+import { useLanguage, translateText } from "../i18n"
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { useNavigate } from "react-router-dom"
 import { getAllQuotes, type Quote, type QuotePosition } from "../services/quotes"
@@ -72,10 +73,10 @@ function normalizedCode(value: unknown): string {
 
 function statusLabel(status: unknown): string {
   switch (status) {
-    case "draft": return "Nacrt"
-    case "sent": return "Poslana"
-    case "accepted": return "Prihvaćena"
-    case "rejected": return "Odbijena"
+    case "draft": return translateText("Nacrt")
+    case "sent": return translateText("Poslana")
+    case "accepted": return translateText("Prihvaćena")
+    case "rejected": return translateText("Odbijena")
     default: return String(status || "—")
   }
 }
@@ -134,6 +135,8 @@ function deltaLabel(current: number | null, previous: number | null): { text: st
 }
 
 function PositionHistory() {
+  const { t } = useLanguage()
+
   const navigate = useNavigate()
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [loading, setLoading] = useState(true)
@@ -269,54 +272,52 @@ function PositionHistory() {
     <div className="position-history-page">
       <header className="position-history-page-header">
         <div>
-          <span className="position-history-eyebrow">PREGLED CIJENA</span>
-          <h1>Historija kalkulacija</h1>
-          <p>Pregled ranijih ponuda za istu poziciju, sa sačuvanim troškovima i prodajnim cijenama.</p>
+          <span className="position-history-eyebrow">{t("PREGLED CIJENA")}</span>
+          <h1>{t("Historija kalkulacija")}</h1>
+          <p>{t("Pregled ranijih ponuda za istu poziciju, sa sačuvanim troškovima i prodajnim cijenama.")}</p>
         </div>
-        <button type="button" className="position-history-secondary-button" onClick={() => navigate("/positions")}>← Pretraži poziciju</button>
+        <button type="button" className="position-history-secondary-button" onClick={() => navigate("/positions")}>{t("← Pretraži poziciju")}</button>
       </header>
 
       <section className="position-history-search-card">
         <form onSubmit={submitSearch} className="position-history-search-form">
-          <label htmlFor="position-history-code">Šifra pozicije</label>
+          <label htmlFor="position-history-code">{t("Šifra pozicije")}</label>
           <div className="position-history-search-controls">
             <input
               id="position-history-code"
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Unesi šifru artikla, npr. 2185028310"
+              placeholder={t("Unesi šifru artikla, npr. 2185028310")}
               autoComplete="off"
             />
-            <button type="submit" className="position-history-primary-button" disabled={loading}>Prikaži historiju</button>
+            <button type="submit" className="position-history-primary-button" disabled={loading}>{t("Prikaži historiju")}</button>
           </div>
-          <p>Historija se čita iz spremljenih ponuda. Stare cijene se ne preračunavaju prema današnjim cijenama materijala ili satnicama.</p>
+          <p>{t("Historija se čita iz spremljenih ponuda. Stare cijene se ne preračunavaju prema današnjim cijenama materijala ili satnicama.")}</p>
         </form>
       </section>
 
-      {loading && <div className="position-history-state">Učitavanje historije ponuda…</div>}
+      {loading && <div className="position-history-state">{t("Učitavanje historije ponuda…")}</div>}
       {!loading && loadError && <div className="position-history-state is-error" role="alert">{loadError}</div>}
 
       {!loading && !loadError && !searchedCode && (
-        <div className="position-history-state">Unesi šifru pozicije da prikažemo ranije kalkulacije, cijene i kupce kojima je pozicija nuđena.</div>
+        <div className="position-history-state">{t("Unesi šifru pozicije da prikažemo ranije kalkulacije, cijene i kupce kojima je pozicija nuđena.")}</div>
       )}
 
       {!loading && !loadError && searchedCode && allRecords.length === 0 && (
         <div className="position-history-state is-empty">
-          Nije pronađena nijedna spremljena ponuda za šifru <strong>{searchedCode}</strong>. Provjeri šifru ili da li je pozicija ranije bila sačuvana u ponudi.
-        </div>
+          {t("Nije pronađena nijedna spremljena ponuda za šifru")}{" "}<strong>{searchedCode}</strong>{t(". Provjeri šifru ili da li je pozicija ranije bila sačuvana u ponudi.")}</div>
       )}
 
       {!loading && !loadError && allRecords.length > 0 && (
         <>
           <section className="position-history-results-heading">
             <div>
-              <h2>Rezultati za {searchedCode}</h2>
-              <p>Pronađeno kalkulacija: <strong>{records.length}</strong>{customerFilter !== "all" ? ` za kupca ${customerFilter}` : " ukupno za sve kupce"}.</p>
+              <h2>{t("Rezultati za")}{" "}{searchedCode}</h2>
+              <p>{t("Pronađeno kalkulacija:")}{" "}<strong>{records.length}</strong>{customerFilter !== "all" ? ` za kupca ${customerFilter}` : " ukupno za sve kupce"}.</p>
             </div>
             <label className="position-history-customer-filter">
-              Kupac
-              <select value={customerFilter} onChange={(event) => setCustomerFilter(event.target.value)}>
-                <option value="all">Svi kupci</option>
+              {t("Kupac")}<select value={customerFilter} onChange={(event) => setCustomerFilter(event.target.value)}>
+                <option value="all">{t("Svi kupci")}</option>
                 {customerOptions.map((customer) => <option key={customer} value={customer}>{customer}</option>)}
               </select>
             </label>
@@ -326,52 +327,52 @@ function PositionHistory() {
             <section className="position-history-comparison">
               <div className="position-history-comparison-heading">
                 <div>
-                  <h2>Poređenje posljednje dvije kalkulacije</h2>
+                  <h2>{t("Poređenje posljednje dvije kalkulacije")}</h2>
                   <p>{formatDate(previous.date)} → {formatDate(latest.date)} · {previous.quote.kupacNaziv || "Nepoznat kupac"} → {latest.quote.kupacNaziv || "Nepoznat kupac"}</p>
                 </div>
-                <span className="position-history-compare-hint">Poređenje sačuvanih vrijednosti</span>
+                <span className="position-history-compare-hint">{t("Poređenje sačuvanih vrijednosti")}</span>
               </div>
               <div className="position-history-comparison-grid">
                 <div className="position-history-comparison-card">
-                  <span>Prodajna cijena / kom.</span>
+                  <span>{t("Prodajna cijena / kom.")}</span>
                   <strong>{formatMoney(latest.sellingPricePerPiece)}</strong>
                   <small className={`position-history-delta is-${priceDelta.direction}`}>{priceDelta.text}</small>
-                  <small>Prethodno: {formatMoney(previous.sellingPricePerPiece)}</small>
+                  <small>{t("Prethodno:")}{" "}{formatMoney(previous.sellingPricePerPiece)}</small>
                 </div>
                 <div className="position-history-comparison-card">
-                  <span>Trošak / kom.</span>
+                  <span>{t("Trošak / kom.")}</span>
                   <strong>{formatMoney(latest.costPerPiece)}</strong>
                   <small className={`position-history-delta is-${costDelta.direction}`}>{costDelta.text}</small>
-                  <small>Prethodno: {formatMoney(previous.costPerPiece)}</small>
+                  <small>{t("Prethodno:")}{" "}{formatMoney(previous.costPerPiece)}</small>
                 </div>
                 <div className="position-history-comparison-card">
-                  <span>Trošak materijala / kom.</span>
+                  <span>{t("Trošak materijala / kom.")}</span>
                   <strong>{formatMoney(latest.materialCostPerPiece)}</strong>
-                  <small>Prethodno: {formatMoney(previous.materialCostPerPiece)}</small>
+                  <small>{t("Prethodno:")}{" "}{formatMoney(previous.materialCostPerPiece)}</small>
                 </div>
                 <div className="position-history-comparison-card">
-                  <span>Marža</span>
+                  <span>{t("Marža")}</span>
                   <strong>{formatPercent(latest.marginPercent)}</strong>
-                  <small>Prethodno: {formatPercent(previous.marginPercent)}</small>
+                  <small>{t("Prethodno:")}{" "}{formatPercent(previous.marginPercent)}</small>
                 </div>
               </div>
-              <p className="position-history-note">Ako nisu izabrani pojedinačni kupci, poređenje može obuhvatiti dvije ponude za različite kupce. Izaberite kupca u filteru za pregled historije samo tog kupca.</p>
+              <p className="position-history-note">{t("Ako nisu izabrani pojedinačni kupci, poređenje može obuhvatiti dvije ponude za različite kupce. Izaberite kupca u filteru za pregled historije samo tog kupca.")}</p>
             </section>
           )}
 
           <section className="position-history-table-card">
             <div className="position-history-table-heading">
               <div>
-                <h2>Ranije kalkulacije</h2>
-                <p>Najnovija ponuda je na vrhu. Detalji i sačuvane Staffelpreise dostupni su po svakom redu.</p>
+                <h2>{t("Ranije kalkulacije")}</h2>
+                <p>{t("Najnovija ponuda je na vrhu. Detalji i sačuvane Staffelpreise dostupni su po svakom redu.")}</p>
               </div>
-              <button type="button" className="position-history-secondary-button" onClick={() => navigate("/new-quote")}>＋ Nova kalkulacija</button>
+              <button type="button" className="position-history-secondary-button" onClick={() => navigate("/new-quote")}>{t("＋ Nova kalkulacija")}</button>
             </div>
             <div className="position-history-table-scroll">
               <table className="position-history-table">
                 <thead>
                   <tr>
-                    <th>Datum</th><th>Broj ponude</th><th>Kupac</th><th>Status</th><th>Količina</th><th>Materijal</th><th>Mašina</th><th>Trošak / kom.</th><th>Prodajna cijena / kom.</th><th>Ukupno</th><th>Marža</th><th>Akcije</th>
+                    <th>{t("Datum")}</th><th>{t("Broj ponude")}</th><th>{t("Kupac")}</th><th>{t("Status")}</th><th>{t("Količina")}</th><th>{t("Materijal")}</th><th>{t("Mašina")}</th><th>{t("Trošak / kom.")}</th><th>{t("Prodajna cijena / kom.")}</th><th>{t("Ukupno")}</th><th>{t("Marža")}</th><th>{t("Akcije")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -411,6 +412,7 @@ type FragmentRowProps = {
 }
 
 function FragmentRow({ record, index, expanded, tiers, onToggle, onReuse }: FragmentRowProps) {
+  const { t } = useLanguage()
   const p = record.position
   const quote = record.quote
   const total = record.totalSellingPrice
@@ -418,7 +420,7 @@ function FragmentRow({ record, index, expanded, tiers, onToggle, onReuse }: Frag
     <>
       <tr className={index === 0 ? "position-history-row is-latest" : "position-history-row"}>
         <td>{formatDate(record.date)}</td>
-        <td><strong>{quote.brojPonude || "—"}</strong>{index === 0 && <span className="position-history-latest-label">Najnovija</span>}</td>
+        <td><strong>{quote.brojPonude || "—"}</strong>{index === 0 && <span className="position-history-latest-label">{t("Najnovija")}</span>}</td>
         <td>{quote.kupacNaziv || "Kupac nije naveden"}</td>
         <td><span className={statusClass(quote.status)}>{statusLabel(quote.status)}</span></td>
         <td>{record.quantity || "—"}</td>
@@ -430,8 +432,8 @@ function FragmentRow({ record, index, expanded, tiers, onToggle, onReuse }: Frag
         <td>{formatPercent(record.marginPercent)}</td>
         <td>
           <div className="position-history-row-actions">
-            <button type="button" className="position-history-details-button" onClick={onToggle}>{expanded ? "Sakrij" : "Detalji"}</button>
-            <button type="button" className="position-history-reuse-button" onClick={onReuse} title="Preuzmi tehničke podatke i ponovo izračunaj cijenu">Nova ponuda</button>
+            <button type="button" className="position-history-details-button" onClick={onToggle}>{expanded ? "Sakrij" : t("Detalji")}</button>
+            <button type="button" className="position-history-reuse-button" onClick={onReuse} title={t("Preuzmi tehničke podatke i ponovo izračunaj cijenu")}>{t("Nova ponuda")}</button>
           </div>
         </td>
       </tr>
@@ -440,7 +442,7 @@ function FragmentRow({ record, index, expanded, tiers, onToggle, onReuse }: Frag
           <td colSpan={12}>
             <div className="position-history-detail-content">
               <section>
-                <h3>Tehnički podaci sačuvani uz ponudu</h3>
+                <h3>{t("Tehnički podaci sačuvani uz ponudu")}</h3>
                 <div className="position-history-detail-grid">
                   <Detail label="Šifra pozicije" value={String(p.code || "—")} />
                   <Detail label="Naziv" value={String(p.name || "—")} />
@@ -453,7 +455,7 @@ function FragmentRow({ record, index, expanded, tiers, onToggle, onReuse }: Frag
                 </div>
               </section>
               <section>
-                <h3>Troškovi sačuvani uz ponudu (po komadu, gdje je primjenjivo)</h3>
+                <h3>{t("Troškovi sačuvani uz ponudu (po komadu, gdje je primjenjivo)")}</h3>
                 <div className="position-history-detail-grid">
                   <Detail label="Materijal" value={formatMoney(safeNumber(p.materialCost))} />
                   <Detail label="Programiranje" value={formatMoney(safeNumber(p.programmingCost))} />
@@ -472,7 +474,7 @@ function FragmentRow({ record, index, expanded, tiers, onToggle, onReuse }: Frag
               </section>
               {(p.materialSnapshot || p.pricingSnapshot) && (
                 <section>
-                  <h3>Historijski ulazni podaci kalkulacije</h3>
+                  <h3>{t("Historijski ulazni podaci kalkulacije")}</h3>
                   <div className="position-history-detail-grid">
                     <Detail label="Mašina" value={String(p.machineName || p.machine || "—")} />
                     <Detail label="Materijal — naziv" value={String(p.materialSnapshot?.name || p.materialSnapshot?.code || p.material || "—")} />
@@ -498,10 +500,10 @@ function FragmentRow({ record, index, expanded, tiers, onToggle, onReuse }: Frag
               )}
               {tiers.length > 0 && (
                 <section className="position-history-staffel-section">
-                  <h3>Količinske cijene (Staffelpreise)</h3>
+                  <h3>{t("Količinske cijene (Staffelpreise)")}</h3>
                   <div className="position-history-tier-table-scroll">
                     <table className="position-history-tier-table">
-                      <thead><tr><th>Količina</th><th>Trošak / kom.</th><th>Prodajna cijena / kom.</th><th>Ukupan trošak</th><th>Ukupna prodajna vrijednost</th></tr></thead>
+                      <thead><tr><th>{t("Količina")}</th><th>{t("Trošak / kom.")}</th><th>{t("Prodajna cijena / kom.")}</th><th>{t("Ukupan trošak")}</th><th>{t("Ukupna prodajna vrijednost")}</th></tr></thead>
                       <tbody>{tiers.map((tier, tierIndex) => (
                         <tr key={`${record.key}-tier-${tierIndex}`}>
                           <td>{safeNumber(tier.quantity) ?? "—"}</td>
@@ -515,7 +517,7 @@ function FragmentRow({ record, index, expanded, tiers, onToggle, onReuse }: Frag
                   </div>
                 </section>
               )}
-              <p className="position-history-snapshot-note">Ovo su vrijednosti sačuvane u originalnoj ponudi. Ako su neka polja prazna, starija ponuda ih možda nije sadržavala.</p>
+              <p className="position-history-snapshot-note">{t("Ovo su vrijednosti sačuvane u originalnoj ponudi. Ako su neka polja prazna, starija ponuda ih možda nije sadržavala.")}</p>
             </div>
           </td>
         </tr>

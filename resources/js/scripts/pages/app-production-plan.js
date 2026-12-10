@@ -107,6 +107,7 @@ $(function () {
   }
   function formatQuantity(value) { if (value === null || value === undefined || value === '') return ''; var number = Number(value); return Number.isFinite(number) ? number.toLocaleString('bs-BA', { minimumFractionDigits: 0, maximumFractionDigits: 4 }) : ''; }
   function formatDate(value) { var match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return match ? match[3] + '.' + match[2] + '.' + match[1] : ''; }
+  $('#plan-year').select2({ width: '100%', minimumResultsForSearch: Infinity });
   var weekDatesAuto = false;
   var weekInput = $('.f[data-k="kw"]');
   var yearInput = $('.f[data-k="year"]');
@@ -123,8 +124,8 @@ $(function () {
   }
   function syncWeekDates() {
     var rawWeek = String(weekInput.val() || '').trim();
-    var year = Number(yearInput.val()) || new Date().getFullYear();
-    var dates = rawWeek === '' ? ['', ''] : (/^\d{1,2}$/.test(rawWeek) && Number(rawWeek) >= 1 && Number(rawWeek) <= 53 ? isoWeekDates(year, Number(rawWeek)) : null);
+    var year = Number(yearInput.val());
+    var dates = !year || rawWeek === '' ? ['', ''] : (/^\d{1,2}$/.test(rawWeek) && Number(rawWeek) >= 1 && Number(rawWeek) <= 53 ? isoWeekDates(year, Number(rawWeek)) : null);
     if (!dates) return;
     dateInputs.each(function () {
       var value = dates[$(this).data('k') === 'datum_od' ? 0 : 1];
@@ -133,7 +134,7 @@ $(function () {
         else this._flatpickr.clear(false);
       } else $(this).val(value);
     });
-    weekDatesAuto = rawWeek !== '';
+    weekDatesAuto = !!year && rawWeek !== '';
   }
   weekInput.on('input change', syncWeekDates);
   yearInput.on('input change', function () { if (weekInput.val()) syncWeekDates(); });
@@ -581,7 +582,7 @@ $(function () {
   rowColourFilter.on('change', function () {
     table.rows({ page: 'current' }).every(function () { applyRowColour(this.node(), this.data()); });
   });
-  $('#btn-obrisi-filter').on('click', function () { $('.f').each(function () { if (this._flatpickr) this._flatpickr.clear(); else if ($(this).is('select')) $(this).val('').trigger('change'); else $(this).val(''); }); multiSelects.each(function () { var picker = $(this); picker.find('.plan-multiselect-option').each(function () { $(this).prop('checked', picker.data('k') === 'status_rn' ? $(this).data('default-selected') === 1 : true); }); picker.find('.plan-multiselect-search').val('').trigger('input'); syncMultiSelect(picker); }); weekDatesAuto = false; $('.f[data-k="year"]').val(new Date().getFullYear()); table.ajax.reload(); });
+  $('#btn-obrisi-filter').on('click', function () { $('.f').each(function () { if (this._flatpickr) this._flatpickr.clear(); else if ($(this).is('select')) $(this).val('').trigger('change'); else $(this).val(''); }); multiSelects.each(function () { var picker = $(this); picker.find('.plan-multiselect-option').each(function () { $(this).prop('checked', picker.data('k') === 'status_rn' ? $(this).data('default-selected') === 1 : true); }); picker.find('.plan-multiselect-search').val('').trigger('input'); syncMultiSelect(picker); }); weekDatesAuto = false; table.ajax.reload(); });
   tableElement.find('tbody').on('click', 'td', function () {
     var cell = table.cell(this), index = cell.index();
     if (!index) return;

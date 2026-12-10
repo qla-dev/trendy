@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n"
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { useAuth } from "../auth/AuthContext"
 import { hasPermission } from "../auth/permissions"
@@ -33,6 +34,8 @@ const formatNumber = (value: number) =>
   })
 
 function Materials() {
+  const { t } = useLanguage()
+
   const { profile } = useAuth()
   const canCreateMaterial = hasPermission(profile, "materials", "create")
   const canUpdateMaterial = hasPermission(profile, "materials", "update")
@@ -54,7 +57,7 @@ function Materials() {
       setMaterials(await getMaterials())
     } catch (loadError) {
       console.error("Greška pri učitavanju materijala:", loadError)
-      setError("Materijale nije moguće učitati iz Firebasea. Provjeri vezu i Firestore pravila.")
+      setError("Materijale nije moguće učitati iz baze. Provjeri vezu i prava pristupa.")
     } finally {
       setLoading(false)
     }
@@ -134,7 +137,7 @@ function Materials() {
       && item.id !== editingId,
     )
     if (duplicate) {
-      setError(`Materijal s oznakom "${duplicate.oznaka}" već postoji.`)
+      setError(`Materijal s oznakom „${duplicate.oznaka}“ već postoji.`)
       return
     }
 
@@ -154,16 +157,16 @@ function Materials() {
       setSaving(true)
       if (editingId) {
         await updateMaterial(editingId, payload)
-        setMessage(`Materijal "${code}" je ažuriran.`)
+        setMessage(`Materijal „${code}“ je ažuriran.`)
       } else {
         await addMaterial(payload)
-        setMessage(`Materijal "${code}" je dodan.`)
+        setMessage(`Materijal „${code}“ je dodan.`)
       }
       resetForm()
       await loadMaterials()
     } catch (saveError) {
       console.error("Greška pri spremanju materijala:", saveError)
-      setError("Materijal nije spremljen. Provjeri da li si prijavljen kao administrator i da li su Firestore pravila objavljena.")
+      setError("Materijal nije spremljen. Provjeri da li si prijavljen kao administrator.")
     } finally {
       setSaving(false)
     }
@@ -174,8 +177,8 @@ function Materials() {
     const activate = material.aktivno === false
     const confirmed = window.confirm(
       activate
-        ? `Aktivirati materijal "${material.oznaka}"?`
-        : `Deaktivirati materijal "${material.oznaka}"? Materijal ostaje u historijskim ponudama, ali se više neće nuditi za nove kalkulacije.`,
+        ? `Aktivirati materijal „${material.oznaka}“?`
+        : `Deaktivirati materijal „${material.oznaka}“? Materijal ostaje u historijskim ponudama, ali se više neće nuditi za nove kalkulacije.`,
     )
     if (!confirmed) return
 
@@ -183,7 +186,7 @@ function Materials() {
     setMessage("")
     try {
       await updateMaterial(material.id, { aktivno: activate })
-      setMessage(`Materijal "${material.oznaka}" je ${activate ? "aktiviran" : "deaktiviran"}.`)
+      setMessage(`Materijal „${material.oznaka}“ je ${activate ? "aktiviran" : "deaktiviran"}.`)
       await loadMaterials()
     } catch (toggleError) {
       console.error("Greška pri promjeni statusa materijala:", toggleError)
@@ -206,7 +209,7 @@ function Materials() {
       await loadMaterials()
     } catch (seedError) {
       console.error("Greška pri dodavanju početnih materijala:", seedError)
-      setError("Početni materijali nisu u potpunosti dodani. Provjeri Firestore pravila i osvježi stranicu prije ponovnog pokušaja.")
+      setError("Početni materijali nisu u potpunosti dodani. Provjeri prava pristupa i osvježi stranicu prije ponovnog pokušaja.")
       await loadMaterials()
     } finally {
       setSeeding(false)
@@ -217,13 +220,12 @@ function Materials() {
     <div className="materials-page">
       <header className="materials-header">
         <div>
-          <h1>Materijali</h1>
-          <p>Baza materijala i nabavnih cijena za CNC kalkulaciju.</p>
+          <h1>{t("Materijali")}</h1>
+          <p>{t("Baza materijala i nabavnih cijena za CNC kalkulaciju.")}</p>
         </div>
         <div className="materials-header-actions">
           <button type="button" className="materials-button materials-button-secondary" onClick={() => void loadMaterials()} disabled={loading}>
-            Osvježi
-          </button>
+            {t("Osvježi")}</button>
           {canCreateMaterial && missingInitialCount > 0 && (
             <button type="button" className="materials-button materials-button-primary" onClick={() => void handleSeedInitialMaterials()} disabled={seeding || saving}>
               {seeding ? "Dodavanje..." : `Dodaj početne materijale (${missingInitialCount})`}
@@ -233,8 +235,7 @@ function Materials() {
       </header>
 
       <div className="materials-info">
-        <strong>Napomena:</strong> Početne cijene prenesene su iz dosadašnjeg kalkulatora. Prije upotrebe u stvarnim ponudama potvrdi ih prema aktuelnim cijenama dobavljača. Deaktivacija materijala čuva ga u bazi i ne briše historijske ponude.
-      </div>
+        <strong>{t("Napomena:")}</strong> {t("Početne cijene prenesene su iz dosadašnjeg kalkulatora. Prije upotrebe u stvarnim ponudama potvrdi ih prema aktuelnim cijenama dobavljača. Deaktivacija materijala čuva ga u bazi i ne briše historijske ponude.")}</div>
 
       {error && <div className="materials-alert materials-alert-error" role="alert">{error}</div>}
       {message && <div className="materials-alert materials-alert-success" role="status">{message}</div>}
@@ -242,54 +243,46 @@ function Materials() {
       {(canCreateMaterial || canUpdateMaterial) && <section className="materials-card">
         <div className="materials-section-heading">
           <div>
-            <h2>{editingId ? "Uredi materijal" : "Novi materijal"}</h2>
-            <p>{editingId ? "Izmijeni tehničke podatke ili nabavnu cijenu." : "Dodaj materijal koji će se koristiti u kalkulaciji."}</p>
+            <h2>{editingId ? t("Uredi materijal") : t("Novi materijal")}</h2>
+            <p>{editingId ? t("Izmijeni tehničke podatke ili nabavnu cijenu.") : t("Dodaj materijal koji će se koristiti u kalkulaciji.")}</p>
           </div>
-          {editingId && <button type="button" className="materials-button materials-button-secondary" onClick={resetForm}>Odustani od uređivanja</button>}
+          {editingId && <button type="button" className="materials-button materials-button-secondary" onClick={resetForm}>{t("Odustani od uređivanja")}</button>}
         </div>
 
         <form onSubmit={handleSubmit}>
           <div className="materials-form-grid">
             <label>
-              Oznaka materijala *
-              <input required value={form.oznaka} disabled={Boolean(editingId)} onChange={(event) => setForm((previous) => ({ ...previous, oznaka: event.target.value }))} placeholder="npr. S235" />
-              {editingId && <small>Oznaka se ne mijenja nakon kreiranja jer se koristi kao ključ u postojećim pozicijama.</small>}
+              {t("Oznaka materijala *")}<input required value={form.oznaka} disabled={Boolean(editingId)} onChange={(event) => setForm((previous) => ({ ...previous, oznaka: event.target.value }))} placeholder={t("npr. S235")} />
+              {editingId && <small>{t("Oznaka se ne mijenja nakon kreiranja jer se koristi kao ključ u postojećim pozicijama.")}</small>}
             </label>
             <label>
-              Naziv *
-              <input required value={form.naziv} onChange={(event) => setForm((previous) => ({ ...previous, naziv: event.target.value }))} placeholder="npr. Konstrukcijski čelik" />
+              {t("Naziv *")}<input required value={form.naziv} onChange={(event) => setForm((previous) => ({ ...previous, naziv: event.target.value }))} placeholder={t("npr. Konstrukcijski čelik")} />
             </label>
             <label>
-              Grupa
-              <input value={form.grupa} onChange={(event) => setForm((previous) => ({ ...previous, grupa: event.target.value }))} placeholder="Čelik, aluminij..." />
+              {t("Grupa")}<input value={form.grupa} onChange={(event) => setForm((previous) => ({ ...previous, grupa: event.target.value }))} placeholder={t("Čelik, aluminij...")} />
             </label>
             <label>
-              Standard
-              <input value={form.standard} onChange={(event) => setForm((previous) => ({ ...previous, standard: event.target.value }))} placeholder="npr. EN ..." />
+              {t("Standard")}<input value={form.standard} onChange={(event) => setForm((previous) => ({ ...previous, standard: event.target.value }))} placeholder={t("npr. EN ...")} />
             </label>
             <label>
-              Gustina (kg/m³) *
-              <LocalizedNumberInput required min="0.001" step="any" value={form.gustina} onValueChange={(value) => setForm((previous) => ({ ...previous, gustina: value }))} />
+              {t("Gustina (kg/m³) *")}<LocalizedNumberInput required min="0.001" step="any" value={form.gustina} onValueChange={(value) => setForm((previous) => ({ ...previous, gustina: value }))} />
             </label>
             <label>
-              Nabavna cijena (€/kg) *
-              <LocalizedNumberInput required min="0" step="0.0001" value={form.cijenaPoKg} onValueChange={(value) => setForm((previous) => ({ ...previous, cijenaPoKg: value }))} />
+              {t("Nabavna cijena (€/kg) *")}<LocalizedNumberInput required min="0" step="0.0001" value={form.cijenaPoKg} onValueChange={(value) => setForm((previous) => ({ ...previous, cijenaPoKg: value }))} />
             </label>
             <label className="materials-active-toggle">
               <input type="checkbox" checked={form.aktivno} onChange={(event) => setForm((previous) => ({ ...previous, aktivno: event.target.checked }))} />
-              Aktivan materijal
-            </label>
+              {t("Aktivan materijal")}</label>
             <label className="materials-wide-field">
-              Napomena
-              <textarea rows={2} value={form.napomena} onChange={(event) => setForm((previous) => ({ ...previous, napomena: event.target.value }))} placeholder="Dobavljač, komentar ili druge informacije" />
+              {t("Napomena")}<textarea rows={2} value={form.napomena} onChange={(event) => setForm((previous) => ({ ...previous, napomena: event.target.value }))} placeholder={t("Dobavljač, komentar ili druge informacije")} />
             </label>
           </div>
 
           <div className="materials-form-actions">
             {(editingId ? canUpdateMaterial : canCreateMaterial) && <button type="submit" className="materials-button materials-button-primary" disabled={saving || loading}>
-              {saving ? "Spremanje..." : editingId ? "Sačuvaj izmjene" : "Dodaj materijal"}
+              {saving ? t("Spremanje...") : editingId ? t("Sačuvaj izmjene") : t("Dodaj materijal")}
             </button>}
-            {!editingId && canCreateMaterial && <button type="button" className="materials-button materials-button-secondary" onClick={() => setForm(emptyForm)}>Očisti polja</button>}
+            {!editingId && canCreateMaterial && <button type="button" className="materials-button materials-button-secondary" onClick={() => setForm(emptyForm)}>{t("Očisti polja")}</button>}
           </div>
         </form>
       </section>}
@@ -297,29 +290,29 @@ function Materials() {
       <section className="materials-card">
         <div className="materials-section-heading">
           <div>
-            <h2>Pregled materijala</h2>
-            <p>Ukupno u bazi: {materials.length} · Aktivni: {materials.filter((item) => item.aktivno !== false).length}</p>
+            <h2>{t("Pregled materijala")}</h2>
+            <p>{t("Ukupno u bazi:")}{" "}{materials.length} {t("· Aktivni:")}{" "}{materials.filter((item) => item.aktivno !== false).length}</p>
           </div>
           <div className="materials-filters">
-            <input aria-label="Pretraži materijale" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Pretraži oznaku, naziv, grupu..." />
-            <select aria-label="Filter statusa materijala" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}>
-              <option value="active">Aktivni</option>
-              <option value="inactive">Neaktivni</option>
-              <option value="all">Svi</option>
+            <input aria-label={t("Pretraži materijale")} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Pretraži oznaku, naziv, grupu...")} />
+            <select aria-label={t("Filter statusa materijala")} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}>
+              <option value="active">{t("Aktivni")}</option>
+              <option value="inactive">{t("Neaktivni")}</option>
+              <option value="all">{t("Svi")}</option>
             </select>
           </div>
         </div>
 
         {loading ? (
-          <div className="materials-empty-state">Učitavanje materijala...</div>
+          <div className="materials-empty-state">{t("Učitavanje materijala...")}</div>
         ) : filteredMaterials.length === 0 ? (
-          <div className="materials-empty-state">Nema materijala za prikaz u odabranom filteru.</div>
+          <div className="materials-empty-state">{t("Nema materijala za prikaz u odabranom filteru.")}</div>
         ) : (
           <div className="materials-table-wrap">
             <table className="materials-table">
               <thead>
                 <tr>
-                  <th>Oznaka</th><th>Naziv</th><th>Grupa</th><th>Standard</th><th>Gustina (kg/m³)</th><th>Nabavna cijena (€/kg)</th><th>Status</th><th>Akcije</th>
+                  <th>{t("Oznaka")}</th><th>{t("Naziv")}</th><th>{t("Grupa")}</th><th>{t("Standard")}</th><th>{t("Gustina (kg/m³)")}</th><th>{t("Nabavna cijena (€/kg)")}</th><th>{t("Status")}</th><th>{t("Akcije")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -331,12 +324,12 @@ function Materials() {
                     <td>{material.standard || "—"}</td>
                     <td className="materials-number-cell">{formatNumber(material.gustina)}</td>
                     <td className="materials-number-cell">{formatNumber(material.cijenaPoKg)} €</td>
-                    <td><span className={material.aktivno === false ? "materials-status materials-status-inactive" : "materials-status materials-status-active"}>{material.aktivno === false ? "Neaktivan" : "Aktivan"}</span></td>
+                    <td><span className={material.aktivno === false ? "materials-status materials-status-inactive" : "materials-status materials-status-active"}>{material.aktivno === false ? t("Neaktivan") : t("Aktivan")}</span></td>
                     <td>
                       <div className="materials-row-actions">
                         {canUpdateMaterial && <>
-                          <button type="button" className="materials-button materials-button-small materials-button-secondary" onClick={() => editMaterial(material)}>Uredi</button>
-                          <button type="button" className="materials-button materials-button-small materials-button-secondary" onClick={() => void toggleActive(material)}>{material.aktivno === false ? "Aktiviraj" : "Deaktiviraj"}</button>
+                          <button type="button" className="materials-button materials-button-small materials-button-secondary" onClick={() => editMaterial(material)}>{t("Uredi")}</button>
+                          <button type="button" className="materials-button materials-button-small materials-button-secondary" onClick={() => void toggleActive(material)}>{material.aktivno === false ? t("Aktiviraj") : t("Deaktiviraj")}</button>
                         </>}
                       </div>
                     </td>
