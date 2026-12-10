@@ -29,7 +29,7 @@ class AiTokenNavbarCounter
         }
 
         if ($user?->canAccessSaraAi() && Schema::connection('mysql')->hasTable('sara_ai_replies')) {
-            $total += SaraAiReply::query()->where('user_id', $user->id)->whereBetween('created_at', [$start, $end])
+            $total += SaraAiReply::query()->whereBetween('created_at', [$start, $end])
                 ->count() * SaraAiReply::TOKENS_PER_REPLY;
         }
 

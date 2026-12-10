@@ -61,7 +61,7 @@ class AiTokenHistoryController extends Controller
         $perPage = $this->resolvePerPage($request);
         $baseQuery = $this->baseHistoryQuery();
         $historyQuery = clone $baseQuery;
-        $chatQuery = $showSaraAi ? SaraAiReply::query()->where('user_id', $request->user()->id) : null;
+        $chatQuery = $showSaraAi ? SaraAiReply::query() : null;
 
         $this->applyFilters($historyQuery, $filters);
 

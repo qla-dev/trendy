@@ -39,14 +39,17 @@ class SaraAiController extends Controller
     {
         $replies = $this->replies($request);
         $recent = (clone $replies)->select('conversation_id')
-            ->selectRaw('MAX(created_at) AS last_reply, MAX(id) AS last_id')
-            ->groupBy('conversation_id')->orderByDesc('last_reply')->orderByDesc('last_id')->limit(50)->get();
-        $firstReplies = $replies->whereIn('conversation_id', $recent->pluck('conversation_id'))
-            ->where('revision', 0)->get(['conversation_id', 'question'])->keyBy('conversation_id');
+            ->selectRaw('MAX(created_at) AS last_reply, MAX(id) AS last_id')->groupBy('conversation_id');
+        $firstReplies = $replies->where('revision', 0)->select('conversation_id', 'question');
+        $conversations = $recent->getModel()->getConnection()->query()
+            ->fromSub($recent, 'threads')
+            ->joinSub($firstReplies, 'first_replies', 'first_replies.conversation_id', '=', 'threads.conversation_id')
+            ->orderByDesc('threads.last_reply')->orderByDesc('threads.last_id')
+            ->get(['threads.conversation_id', 'threads.last_reply', 'first_replies.question']);
 
-        return $this->json($recent->map(fn ($row) => [
+        return $this->json($conversations->map(fn ($row) => [
             'id' => $row->conversation_id,
-            'title' => Str::limit(Str::squish($firstReplies[$row->conversation_id]->question), 140),
+            'title' => Str::limit(Str::squish($row->question), 140),
             'updatedAt' => $row->last_reply,
         ])->all());
     }
@@ -79,7 +82,7 @@ class SaraAiController extends Controller
         abort_unless($question['role'] === 'user' && mb_strlen($question['content']) <= 3500, 422, 'Unesite pitanje do 3500 znakova.');
         $id = strtolower($data['conversationId']);
         $user = $request->user();
-        $lock = Cache::store('file')->lock("sara-ai:{$user->id}:$id", 180);
+        $lock = Cache::store('file')->lock("sara-ai:$id", 180);
         abort_unless($lock->get(), 409, 'SaraAI već obrađuje zahtjev za ovaj razgovor.');
 
         try {
@@ -114,7 +117,7 @@ class SaraAiController extends Controller
         abort_unless($user?->canAccessSaraAi(), 403);
         abort_unless(Schema::connection('mysql')->hasTable('sara_ai_replies'), 503, 'SaraAI trenutno nije dostupna.');
 
-        return SaraAiReply::query()->where('user_id', $user->id);
+        return SaraAiReply::query();
     }
 
     private function json(array $data, int $status = 200)

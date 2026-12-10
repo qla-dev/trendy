@@ -25,12 +25,13 @@ class SaraAiTest extends TestCase
             '2026_05_22_000001_add_page_metrics_to_order_ai_scans_table.php',
             '2026_05_22_000002_add_inbox_metadata_to_order_ai_scans_table.php',
             '2026_12_04_000001_create_sara_ai_replies_table.php',
+            '2026_12_10_000001_share_sara_ai_conversations.php',
         ] as $migration) {
             (require database_path('migrations/mysql/'.$migration))->up();
         }
     }
 
-    public function test_an_admin_can_use_sara_ai_and_see_their_reply_in_usage_history(): void
+    public function test_admins_share_conversations_and_usage_history(): void
     {
         $this->signIn('trendy-admin');
         OrderAiScan::create([
@@ -41,7 +42,10 @@ class SaraAiTest extends TestCase
             ->push(['choices' => [['message' => ['content' => json_encode([
                 'answer' => '**Pregled radnih naloga.**', 'suggestions' => [], 'charts' => [],
             ])]]]])
-            ->push([], 503)]);
+            ->push([], 503)
+            ->push(['choices' => [['message' => ['content' => json_encode([
+                'answer' => 'Pregled za ovaj mjesec.', 'suggestions' => [], 'charts' => [],
+            ])]]]])]);
 
         $id = (string) Str::uuid();
         $request = ['conversationId' => $id, 'revision' => 0, 'messages' => [
@@ -75,10 +79,51 @@ class SaraAiTest extends TestCase
             ->assertSee(route('sara-ai.frame', [], false));
 
         $this->signIn('qla.dev', id: 43);
-        $this->getJson(route('sara-ai.conversations'))->assertOk()->assertExactJson([]);
-        $this->getJson(route('sara-ai.conversation', ['conversationId' => $id]))->assertNotFound();
+        $this->getJson(route('sara-ai.conversations'))->assertOk()->assertJsonPath('0.id', $id)
+            ->assertJsonPath('0.title', 'Koji su radni nalozi otvoreni?');
+        $this->getJson(route('sara-ai.conversation', ['conversationId' => $id]))->assertOk()
+            ->assertJsonPath('messages.1.content', '**Pregled radnih naloga.**');
         $this->get(route('app-ai-token-history', ['activity' => 'sara_ai']))->assertOk()
-            ->assertSee('SaraAI poruke')->assertDontSee('Koji su radni nalozi otvoreni?');
+            ->assertSee('Koji su radni nalozi otvoreni?')->assertSee('data-ai-token-count="11"', false);
+
+        $followUp = ['conversationId' => $id, 'revision' => 2, 'messages' => [
+            ['role' => 'user', 'content' => 'Prikazi samo ovaj mjesec.'],
+        ]];
+        $this->postJson(route('sara-ai.chat'), $followUp)->assertOk()->assertJsonPath('tokenTotal', 12);
+        $this->assertSame(43, (int) SaraAiReply::query()->where('revision', 2)->firstOrFail()->user_id);
+        $this->signIn('trendy-admin');
+        $this->postJson(route('sara-ai.chat'), $followUp)->assertConflict()
+            ->assertJsonPath('code', 'chat_revision_conflict');
+        $this->getJson(route('sara-ai.conversation', ['conversationId' => $id]))->assertOk()
+            ->assertJsonPath('messages.3.content', 'Pregled za ovaj mjesec.');
+        $this->get(route('app-ai-token-history', ['activity' => 'sara_ai']))->assertOk()
+            ->assertSee('Prikazi samo ovaj mjesec.')->assertSee('data-ai-token-count="12"', false);
+    }
+
+    public function test_sharing_preserves_legacy_threads_that_used_the_same_id(): void
+    {
+        $migration = require database_path('migrations/mysql/2026_12_10_000001_share_sara_ai_conversations.php');
+        $migration->down();
+
+        $id = (string) Str::uuid();
+        foreach ([42, 43] as $userId) {
+            foreach ([0, 2] as $revision) {
+                SaraAiReply::create([
+                    'user_id' => $userId, 'conversation_id' => $id, 'revision' => $revision,
+                    'question' => "Pitanje $userId / $revision",
+                    'reply' => ['answer' => 'Odgovor', 'suggestions' => [], 'charts' => [], 'sources' => []],
+                ]);
+            }
+        }
+
+        $migration->up();
+        $this->signIn('trendy-admin');
+        $this->getJson(route('sara-ai.conversations'))->assertOk()->assertJsonCount(2);
+        $this->getJson(route('sara-ai.conversation', ['conversationId' => $id]))->assertOk()
+            ->assertJsonCount(4, 'messages')->assertJsonPath('messages.2.content', 'Pitanje 42 / 2');
+        $otherId = SaraAiReply::query()->where('user_id', 43)->value('conversation_id');
+        $this->getJson(route('sara-ai.conversation', ['conversationId' => $otherId]))->assertOk()
+            ->assertJsonCount(4, 'messages')->assertJsonPath('messages.2.content', 'Pitanje 43 / 2');
     }
 
     public function test_a_non_admin_with_the_qla_dev_email_cannot_open_sara_ai(): void
