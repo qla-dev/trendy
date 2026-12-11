@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { Edit, MessageCircle } from 'lucide-react';
 import Chat, { type ChatMessage, type ChatReply, type Conversation, type ConversationSummary } from './Chat';
-import { ApiError } from './api';
+import { ApiError, readProgressResponse } from './api';
 import { pickSaraPrompts, saraGreetings } from './saraAiPrompts';
 import './app.css';
 import './sara-ai.css';
@@ -12,16 +12,20 @@ import './sara-ai.css';
 const base = document.querySelector<HTMLMetaElement>('meta[name="sara-ai-base"]')!.content;
 const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')!.content;
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function saraResponse(path: string, options: RequestInit = {}): Promise<Response> {
   const response = await fetch(`${base}/${path}`, {
     ...options,
     headers: { Accept: 'application/json', ...options.headers },
   });
-  const data = await response.json().catch(() => null);
   if (!response.ok) {
+    const data = await response.json().catch(() => null);
     throw new ApiError(response.status === 419 ? 401 : response.status, data?.message || 'Zahtjev nije uspio.', data?.code);
   }
-  return data;
+  return response;
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  return (await saraResponse(path, options)).json();
 }
 
 function refreshTokens(value: number, delta = 0) {
@@ -29,11 +33,17 @@ function refreshTokens(value: number, delta = 0) {
 }
 
 const client = {
-  async send(body: object, signal: AbortSignal) {
-    const result = await request<ChatReply & { tokenTotal: number }>('chat', {
+  async send(body: object, signal: AbortSignal, onMj2: () => void) {
+    const response = await saraResponse('chat?progress=1', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
       body: JSON.stringify(body), signal,
     });
+    type SaraReply = ChatReply & { tokenTotal: number };
+    const result: SaraReply = response.headers.get('Content-Type')?.includes('application/x-ndjson')
+      ? await readProgressResponse<SaraReply, { phase: string }>(response, 'reply', ({ phase }) => {
+        if (phase === 'mj2') onMj2();
+      }, 'SaraAI nije vratila odgovor.')
+      : await response.json();
     refreshTokens(result.tokenTotal, 1);
     return result;
   },

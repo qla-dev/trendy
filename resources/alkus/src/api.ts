@@ -67,6 +67,11 @@ export async function postWithProgress<T>(path: string, csrfToken: string, body:
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
     body: JSON.stringify(body),
   });
+  return readProgressResponse<T, { written: number; total: number }>(response, resultKey, onProgress, missingResult);
+}
+
+export async function readProgressResponse<T, Progress>(response: Response, resultKey: string,
+  onProgress: (progress: Progress) => void, missingResult: string): Promise<T> {
   const reader = response.body?.getReader();
   if (!reader) throw new Error(missingResult);
   const decoder = new TextDecoder();
@@ -79,15 +84,15 @@ export async function postWithProgress<T>(path: string, csrfToken: string, body:
       buffered = events.pop() ?? '';
       for (const event of events) {
         if (!event.trim()) continue;
-        const data: { type: 'progress'; written: number; total: number } | { type: 'result'; catalog?: T; transfer?: T }
-          | { type: 'error'; status: number; message: string } = JSON.parse(event);
+        const data: ({ type: 'progress' } & Progress) | ({ type: 'result' } & Record<string, T | undefined>)
+          | { type: 'error'; status: number; message: string; code?: string } = JSON.parse(event);
         if (data.type === 'progress') onProgress(data);
         else if (data.type === 'result') {
           const result = data[resultKey];
           if (result === undefined) throw new Error(missingResult);
           return result;
         }
-        else if (data.type === 'error') throw new ApiError(data.status, data.message);
+        else if (data.type === 'error') throw new ApiError(data.status, data.message, data.code);
       }
       if (done) throw new Error(missingResult);
     }

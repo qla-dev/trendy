@@ -13,7 +13,7 @@ class BusinessChat
     {
     }
 
-    public function answer(array $history): array
+    public function answer(array $history, ?callable $onMj2 = null): array
     {
         $date = now('Europe/Sarajevo')->toDateString();
         $messages = array_merge([[
@@ -27,6 +27,7 @@ class BusinessChat
                 .'Za konkretan nalog u search pošalji samo broj naloga. Ako se pitanje odnosi na konkretan nalog iz razgovora, ponovi pretragu. '
                 .'Kad alat vrati inline_work_order, aplikacija dodaje tabelu s brojem, proizvodom, statusom i količinama. U odgovoru dodaj traženi kontekst bez prepisivanja tabele. '
                 .'MJ2, JM2, 4B3 i postkalkulacija sumarno po proizvodima označavaju izvještaj mj2. Za profitabilnost po radniku koristi worker_margin. '
+                .'Kod izvještaja MJ2 ostavi search prazno ako je u pitanju naveden samo naziv ispisa, čak i ako je u ranijem odgovoru tretiran kao proizvod. Filtriraj samo po zasebno navedenoj šifri proizvoda. '
                 .'Ako period za te izvještaje nije naveden ni ranije utvrđen, koristi tekuću godinu do danas. Kad alat vrati MJ2, aplikacija prikazuje tabelu i dugme za Excel. U odgovoru ukratko navedi period i obuhvat bez prepisivanja tabele. '
                 .'U answer napiši sažet odgovor u Markdownu. Za više redova s istim kolonama prikaži Markdown tabelu i ne ponavljaj redove u prozi. '
                 .'U charts vrati najviše dva grafikona korisna za poređenje ili trend, s jedinicama i provjerenim vrijednostima. '
@@ -58,8 +59,13 @@ class BusinessChat
                 $id = $call['id'] ?? null;
                 $arguments = $call['function']['arguments'] ?? null;
                 abort_unless(is_string($id) && ($call['function']['name'] ?? null) === 'trendy_report', 502);
+                $input = is_string($arguments) ? json_decode($arguments, true) : null;
+                if ($remainingCalls > 0 && $onMj2 !== null && in_array($input['report'] ?? null, Mj2Report::REPORTS, true)) {
+                    $onMj2();
+                    $onMj2 = null;
+                }
                 $result = $remainingCalls-- > 0
-                    ? $this->reports->run(is_string($arguments) ? json_decode($arguments, true) : null, $sources)
+                    ? $this->reports->run($input, $sources)
                     : ['error' => 'Dosegnuto je ograničenje upita za ovaj odgovor.'];
                 if (!empty($result['inline_work_order'])) {
                     $row = $result['rows'][0];

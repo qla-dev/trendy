@@ -36,12 +36,12 @@ class SaraAiTest extends TestCase
     {
         $this->signIn('trendy-admin');
         $id = (string) Str::uuid();
-        $periods = [['2026-02-01', '2026-02-28'], ['2026-08-01', '2026-08-31']];
+        $periods = [['2026-02-01', '2026-02-28', 'MJ2', ''], ['2026-08-01', '2026-08-31', 'W753188', 'W753188']];
         $report = $this->partialMock(Mj2Report::class);
         $responses = Http::sequence();
-        foreach ($periods as [$from, $to]) {
-            $filters = ['report' => 'mj2', 'from' => $from, 'to' => $to, 'search' => 'W753188'];
-            $report->shouldReceive('build')->with('mj2', $from, $to, 'W753188')->twice()->andReturn([
+        foreach ($periods as [$from, $to, $toolSearch, $product]) {
+            $filters = ['report' => 'mj2', 'from' => $from, 'to' => $to, 'search' => $toolSearch];
+            $report->shouldReceive('build')->with('mj2', $from, $to, $product)->twice()->andReturn([
                 'summary' => ['products' => 1], 'filename' => "MJ2_{$from}_{$to}.xlsx",
                 'sheets' => [['name' => 'MJ2', 'columns' => ['Šifra'],
                     'rows' => [['W753188', 'Proizvod', 20, 30, 10, 5, 'KO', null, null]]]],
@@ -53,15 +53,26 @@ class SaraAiTest extends TestCase
         }
         Http::fake(['*' => $responses]);
 
-        foreach ($periods as $index => [$from, $to]) {
-            $url = route('sara-ai.mj2', ['report' => 'mj2', 'from' => $from, 'to' => $to, 'search' => 'W753188'], false);
-            $reply = $this->postJson(route('sara-ai.chat'), [
+        foreach ($periods as $index => [$from, $to, $toolSearch, $product]) {
+            $url = route('sara-ai.mj2', ['report' => 'mj2', 'from' => $from, 'to' => $to, 'search' => $product], false);
+            $response = $this->postJson(route('sara-ai.chat', $index === 0 ? [] : ['progress' => 1]), [
                 'conversationId' => $id, 'revision' => 2 * $index,
-                'messages' => [['role' => 'user', 'content' => "MJ2 za W753188 od $from do $to"]],
-            ])->assertOk()->assertJsonPath('sources.0.reference', 'Preuzmi MJ2')->assertJsonPath('sources.0.download', true)
-                ->assertJsonPath('sources.0.url', $url);
-            $this->assertStringContainsString("$from – $to", $reply->json('answer'));
-            $this->assertStringContainsString('| Šifra | Izrađeno |', $reply->json('answer'));
+                'messages' => [['role' => 'user', 'content' => "MJ2 od $from do $to $product"]],
+            ])->assertOk();
+            if ($index === 0) {
+                $reply = $response->json();
+            } else {
+                $response->assertHeader('Content-Type', 'application/x-ndjson');
+                $events = array_map(fn ($line) => json_decode($line, true, 512, JSON_THROW_ON_ERROR), explode("\n", trim($response->streamedContent())));
+                $this->assertSame(['type' => 'progress', 'phase' => 'mj2'], $events[0]);
+                $this->assertSame('result', $events[1]['type']);
+                $reply = $events[1]['reply'];
+            }
+            $this->assertSame('Preuzmi MJ2', $reply['sources'][0]['reference']);
+            $this->assertTrue($reply['sources'][0]['download']);
+            $this->assertSame($url, $reply['sources'][0]['url']);
+            $this->assertStringContainsString("$from – $to", $reply['answer']);
+            $this->assertStringContainsString('| Šifra | Izrađeno |', $reply['answer']);
             $this->getJson($url)->assertOk()->assertJsonPath('filename', "MJ2_{$from}_{$to}.xlsx");
             $this->getJson(route('sara-ai.conversation', ['conversationId' => $id]))->assertOk()
                 ->assertJsonPath('messages.'.(2 * $index + 1).'.sources.0.url', $url);
@@ -91,6 +102,9 @@ class SaraAiTest extends TestCase
         $this->postJson(route('sara-ai.chat'), $request)->assertOk()->assertJsonPath('tokenTotal', 11);
         $this->postJson(route('sara-ai.chat'), $request)->assertConflict()
             ->assertJsonPath('code', 'chat_revision_conflict');
+        $streamConflict = $this->postJson(route('sara-ai.chat', ['progress' => 1]), $request)->assertOk()->streamedContent();
+        $this->assertSame(['type' => 'error', 'status' => 409, 'code' => 'chat_revision_conflict', 'message' => 'Razgovor je ažuriran.'],
+            json_decode($streamConflict, true, 512, JSON_THROW_ON_ERROR));
         $this->postJson(route('sara-ai.chat'), ['revision' => 2] + $request)->assertStatus(502);
         $this->assertSame(1, SaraAiReply::count());
         Http::assertSentCount(2);

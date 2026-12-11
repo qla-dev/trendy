@@ -11,6 +11,13 @@ class Mj2Report
 {
     public const REPORTS = ['mj2', 'worker_margin'];
 
+    public static function productFilter(?string $search): string
+    {
+        $search = trim($search ?? '');
+
+        return preg_match('/^(?:(?:MJ|JM)\s*2|4B3)$/iD', $search) ? '' : $search;
+    }
+
     public function build(string $report, string $from, string $to, string $search = ''): array
     {
         $connection = trim((string) config('services.work_order.target_connection')) ?: 'work_order_target';

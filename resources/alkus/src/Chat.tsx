@@ -19,7 +19,7 @@ export type ConversationSummary = { id: string; title: string; updatedAt: string
 export type Conversation = ConversationSummary & { messages: ChatMessage[] };
 export type ChatReply = { answer: string; sources: InvoiceSource[]; suggestions: FollowUp[]; charts?: ChatChart[] };
 type ChatClient = {
-  send: (body: { messages: ReturnType<typeof historyMessage>[]; conversationId?: string; revision: number; draft: string | null }, signal: AbortSignal) => Promise<ChatReply>;
+  send: (body: { messages: ReturnType<typeof historyMessage>[]; conversationId?: string; revision: number; draft: string | null }, signal: AbortSignal, onMj2: () => void) => Promise<ChatReply>;
   load: (id: string, signal: AbortSignal) => Promise<Conversation>;
 };
 
@@ -76,6 +76,24 @@ const thinkingRows: [ThinkingMessage, ThinkingMessage, ThinkingMessage][] = [
 ];
 const messagesPerThinkingRow = thinkingRows[0].length;
 const lastThinkingStep = thinkingRows.length * messagesPerThinkingRow - 1;
+const mj2ThinkingRows: typeof thinkingRows = [
+  [
+    { text: 'istražuje specifikacije MJ2 izvještaja…', icon: Bot },
+    { text: 'provjerava period i filtere…', icon: Bot },
+    { text: 'određuje obuhvat izvještaja…', icon: Bot },
+  ],
+  [
+    { text: 'čita podatke iz Pantheona…', icon: Database },
+    { text: 'povezuje radne naloge i dokumente…', icon: ScanSearch },
+    { text: 'obračunava vrijednosti izvještaja…', icon: TrendingUp },
+  ],
+  [
+    { text: 'priprema sažetu tabelu…', icon: Table2 },
+    { text: 'priprema podatke za Excel…', icon: BarChart3 },
+    { text: 'priprema prikaz izvještaja…', icon: ListChecks },
+  ],
+];
+
 const greetings = [
   'Šta želiš provjeriti?',
   'Kako ti mogu pomoći danas?',
@@ -129,22 +147,25 @@ function renderMessage(content: string) {
     }}>{content}</Markdown></div>;
 }
 
-function Thinking({ name, onUpdate }: {
-  name: string; onUpdate: () => void;
+function Thinking({ name, mj2, onUpdate, onCycleComplete }: {
+  name: string; mj2: boolean; onUpdate: () => void; onCycleComplete: () => void;
 }) {
   const [step, setStep] = useState(0);
   const visible = Math.floor(step / messagesPerThinkingRow) + 1;
   useLayoutEffect(() => { onUpdate(); }, [visible, onUpdate]);
   useEffect(() => {
-    if (step >= lastThinkingStep) return;
-    const timer = window.setTimeout(() => setStep(step + 1), thinkingStepInterval);
+    const timer = window.setTimeout(() => {
+      if (step === lastThinkingStep) onCycleComplete();
+      else setStep(step + 1);
+    }, thinkingStepInterval);
     return () => window.clearTimeout(timer);
-  }, [step]);
+  }, [step, onCycleComplete]);
 
   return <div role="status" aria-label={`${name} priprema odgovor`} aria-atomic="false">
-    {thinkingRows.slice(0, visible).map((phrases, index) => {
+    {(mj2 ? mj2ThinkingRows : thinkingRows).slice(0, visible).map((phrases, index) => {
       const messageIndex = Math.min(step - index * messagesPerThinkingRow, phrases.length - 1);
-      const { text, icon: Icon } = phrases[messageIndex];
+      const { text: phrase, icon: Icon } = phrases[messageIndex];
+      const text = !mj2 && name === 'SaraAI' && step === 0 ? 'čita podatke…' : phrase;
 
       return <p className="chat-thinking" key={phrases[0].text}>
         <Icon size={18} aria-hidden="true" />
@@ -175,6 +196,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
   const location = useLocation();
   const [question, setQuestion] = useState(prefillQuestion ?? '');
   const [pending, setPending] = useState('');
+  const [thinkingMj2, setThinkingMj2] = useState(false);
   const [typingIndex, setTypingIndex] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [starters, setStarters] = useState(() => pickPrompts());
@@ -188,6 +210,12 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
   const automaticScrollTop = useRef<number | null>(null);
   const suggestionArea = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController>(null);
+  const thinkingCompletion = useRef<(() => void) | null>(null);
+  const completeThinking = useCallback(() => {
+    const finish = thinkingCompletion.current;
+    thinkingCompletion.current = null;
+    finish?.();
+  }, []);
   const empty = messages.length === 0 && !pending;
   const questionIndex = pending ? messages.length : messages.length - 2;
   const followUps = !pending && typingIndex === null ? messages.at(-1)?.suggestions ?? [] : [];
@@ -216,7 +244,10 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
     onPrefill?.();
   }, [onPrefill, prefillQuestion]);
 
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => () => {
+    request.current?.abort();
+    completeThinking();
+  }, [completeThinking]);
   useLayoutEffect(() => {
     if (location.state?.focusComposer) textarea.current?.focus({ preventScroll: true });
   }, [location.key, location.state]);
@@ -267,7 +298,15 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
     followHistory.current = true;
     setError('');
     setQuestion('');
+    setThinkingMj2(false);
     setPending(content);
+    const normalCycle = new Promise<void>((resolve) => { thinkingCompletion.current = resolve; });
+    const onMj2 = () => {
+      void normalCycle.then(() => {
+        if (controller.signal.aborted || request.current !== controller) return;
+        setThinkingMj2(true);
+      });
+    };
     try {
       const body = {
         messages: next.slice(-11).map(historyMessage),
@@ -276,7 +315,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
         draft: drafts,
       };
       const { answer, sources, suggestions, charts } = await (client
-        ? client.send(body, controller.signal)
+        ? client.send(body, controller.signal, onMj2)
         : postApi<ChatReply>('ai/chat', token, body, controller.signal));
       if (controller.signal.aborted) return;
       onReplyCompleted();
@@ -304,6 +343,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
     } finally {
       if (!controller.signal.aborted) {
         request.current = null;
+        completeThinking();
         setPending('');
       }
     }
@@ -357,7 +397,8 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
                 </> : <p>{message.content}</p>}
               </article>
             ))}
-            {pending && <Thinking name={name} onUpdate={scrollToReply} />}
+            {pending && <Thinking key={thinkingMj2 ? 'mj2' : 'normal'} name={name} mj2={thinkingMj2}
+              onUpdate={scrollToReply} onCycleComplete={completeThinking} />}
             <div ref={historyEnd} aria-hidden="true" />
           </div>
         </div>

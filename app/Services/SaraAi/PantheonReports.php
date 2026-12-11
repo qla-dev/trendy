@@ -25,7 +25,7 @@ class PantheonReports
                     'report' => ['type' => 'string', 'enum' => self::REPORTS],
                     'from' => ['type' => 'string', 'description' => 'Početni datum dokumenta, YYYY-MM-DD.'],
                     'to' => ['type' => 'string', 'description' => 'Završni datum dokumenta, uključivo, YYYY-MM-DD.'],
-                    'search' => ['type' => 'string', 'description' => 'Pojam za work_orders. Za mj2 i worker_margin opcionalna tačna šifra proizvoda, prazno za sve proizvode.'],
+                    'search' => ['type' => 'string', 'description' => 'Pojam za work_orders. Za mj2 i worker_margin ostavi prazno osim ako korisnik navede zasebnu, tačnu šifru proizvoda (npr. W753188). MJ2, JM2 i 4B3 su nazivi ispisa.'],
                 ],
             ],
         ]];
@@ -50,7 +50,7 @@ class PantheonReports
 
         try {
             if (in_array($data['report'], Mj2Report::REPORTS, true)) {
-                $filters = ['report' => $data['report'], 'from' => $data['from'], 'to' => $data['to'], 'search' => trim($data['search'] ?? '')];
+                $filters = ['report' => $data['report'], 'from' => $data['from'], 'to' => $data['to'], 'search' => Mj2Report::productFilter($data['search'] ?? null)];
                 $result = $this->mj2->build(...$filters);
                 $title = $data['report'] === 'mj2' ? 'MJ2 · Postkalkulacija po proizvodima' : 'Proizvodna marža po radniku';
                 $preview = "**$title · {$data['from']} – {$data['to']}**\n\n".$this->mj2->preview($data['report'], $result);
