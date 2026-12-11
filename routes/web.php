@@ -92,6 +92,7 @@ Route::middleware('auth:web')->group(function () {
         Route::prefix('sara-ai')->name('sara-ai.')->group(function () {
             Route::get('/', [SaraAiController::class, 'index'])->name('index');
             Route::get('frame', [SaraAiController::class, 'frame'])->name('frame');
+            Route::get('mj2', [SaraAiController::class, 'mj2'])->middleware('throttle:12,1')->name('mj2');
             Route::get('conversations', [SaraAiController::class, 'conversations'])->name('conversations');
             Route::get('conversations/{conversationId}', [SaraAiController::class, 'conversation'])
                 ->whereUuid('conversationId')->name('conversation');

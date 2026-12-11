@@ -152,7 +152,7 @@ function SaraAi() {
           }
           setThread((current) => current.id === thread.id ? { ...current, messages } : current);
         }}
-        name="SaraAI" client={client} pickPrompts={pickSaraPrompts} greetingOptions={saraGreetings}
+        name="SaraAI" client={client} pickPrompts={pickSaraPrompts} greetingOptions={saraGreetings} sourceLinkTarget="_blank"
         onSessionExpired={() => setError('Sesija je istekla. Osvježite stranicu i prijavite se ponovo.')}
         onReplyCompleted={() => setHistoryRevision((revision) => revision + 1)} onNewConversation={newConversation} />
     </main>

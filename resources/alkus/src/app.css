@@ -270,7 +270,9 @@ main.shell { padding-block: var(--workspace-inset); }
 .chat-markdown :is(td, th) { padding: .35rem .5rem; white-space: normal; overflow-wrap: anywhere; }
 .chat-markdown :is(td, th):not(:last-child) { border-inline-end: 1px solid var(--line); }
 .chat-sources { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; }
-.chat-sources a { display: inline-flex; align-items: center; gap: .35rem; padding: .17rem .45rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--canvas); font-size: .82rem; }
+.chat-sources :is(a, button) { display: inline-flex; align-items: center; gap: .35rem; padding: .17rem .45rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--canvas); font-size: .82rem; }
+.chat-sources button { color: var(--primary); cursor: pointer; }
+.chat-sources button:disabled { cursor: wait; }
 .composer { --composer-inset: .65rem; flex: none; width: min(100%, calc(var(--chat-column) + 2 * var(--chat-gutter))); margin-inline: auto; padding: var(--composer-inset) var(--chat-gutter); }
 .composer .notice { margin-bottom: .6rem; }
 .composer-input { --composer-control-height: 2.52rem; display: flex; align-items: end; gap: .38rem; padding: .25rem .35rem .25rem .65rem; border: 1px solid var(--line); border-radius: 1.55rem; background: var(--surface); }

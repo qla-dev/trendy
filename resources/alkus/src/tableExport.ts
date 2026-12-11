@@ -2,6 +2,7 @@ import { api } from './api';
 
 export type ExportFormat = 'csv' | 'xlsx' | 'pdf';
 export type ExportData = { columns: string[]; rows: (string | number | null)[][] };
+export type WorkbookExport = { filename: string; sheets: (ExportData & { name: string })[] };
 const decimal = new Intl.NumberFormat('de-DE', { useGrouping: false, maximumFractionDigits: 12 });
 
 export function fetchExport(path: string, signal: AbortSignal) {
@@ -24,6 +25,16 @@ async function excelFile({ columns, rows }: ExportData) {
     stickyRowsCount: 1,
     columns: columns.map((header) => ({ width: Math.max(17, Math.min(40, header.length + 5)) })),
   }).toBlob();
+}
+
+export async function downloadWorkbook({ filename, sheets }: WorkbookExport) {
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
+  return writeXlsxFile(sheets.map(({ name, columns, rows }) => ({
+    sheet: name,
+    data: [columns.map((value) => ({ value, fontWeight: 'bold' as const })), ...rows],
+    stickyRowsCount: 1,
+    columns: columns.map((header) => ({ width: Math.max(17, Math.min(40, header.length + 5)) })),
+  }))).toFile(filename);
 }
 
 async function pdfFile(title: string, { columns, rows }: ExportData) {

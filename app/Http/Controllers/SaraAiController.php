@@ -4,12 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Models\SaraAiReply;
 use App\Services\SaraAi\BusinessChat;
+use App\Services\SaraAi\Mj2Report;
 use App\Support\AiTokenNavbarCounter;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class SaraAiController extends Controller
 {
@@ -66,6 +70,27 @@ class SaraAiController extends Controller
             'updatedAt' => $turns->last()->created_at->toISOString(),
             'messages' => $turns->flatMap(fn (SaraAiReply $turn) => $turn->messages())->all(),
         ]);
+    }
+
+    public function mj2(Request $request, Mj2Report $report)
+    {
+        $this->replies($request);
+        $filters = $request->validate([
+            'report' => ['required', Rule::in(Mj2Report::REPORTS)],
+            'from' => 'required|date_format:Y-m-d',
+            'to' => 'required|date_format:Y-m-d|after_or_equal:from',
+            'search' => 'nullable|string|max:100',
+        ]);
+        abort_if(Carbon::parse($filters['from'])->diffInDays(Carbon::parse($filters['to'])->addDay()) > 732, 422,
+            'Jedan upit može obuhvatiti najviše dvije godine.');
+
+        try {
+            return $this->json($report->build($filters['report'], $filters['from'], $filters['to'], trim($filters['search'] ?? '')));
+        } catch (QueryException $exception) {
+            report($exception);
+
+            abort(503, 'Podaci iz Pantheona trenutno nisu dostupni.');
+        }
     }
 
     public function chat(Request $request, BusinessChat $chat, AiTokenNavbarCounter $counter)

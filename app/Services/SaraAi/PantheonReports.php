@@ -9,13 +9,15 @@ use Illuminate\Support\Facades\Validator;
 
 class PantheonReports
 {
-    private const REPORTS = ['production_status', 'production_trend', 'work_orders', 'sales_trend', 'sales_customers'];
+    private const REPORTS = ['production_status', 'production_trend', 'work_orders', 'sales_trend', 'sales_customers', ...Mj2Report::REPORTS];
+
+    public function __construct(private Mj2Report $mj2) {}
 
     public function tool(): array
     {
         return ['type' => 'function', 'function' => [
             'name' => 'trendy_report',
-            'description' => 'Pantheon Trendy: production_status broji RN po statusu za datum otvaranja, production_trend prikazuje broj RN po mjesecu otvaranja, work_orders traži RN po broju, proizvodu, kupcu ili nazivu i vraća do 15 rezultata, sales_trend broji narudžbe kupaca po mjesecu, sales_customers rangira do 15 kupaca po broju narudžbi.',
+            'description' => 'Pantheon Trendy: production_status broji RN po statusu, production_trend po mjesecu otvaranja, work_orders traži RN po broju, proizvodu, kupcu ili nazivu, sales_trend i sales_customers broje narudžbe kupaca. mj2 daje postkalkulaciju sumarno po proizvodima (ispis 4B3). worker_margin obračunava raspodijeljenu proizvodnu maržu po radniku i RN iz faktura, prijema i evidentiranih minuta. Oba izvještaja imaju tabelu i Excel.',
             'parameters' => [
                 'type' => 'object', 'additionalProperties' => false,
                 'required' => ['report', 'from', 'to'],
@@ -23,7 +25,7 @@ class PantheonReports
                     'report' => ['type' => 'string', 'enum' => self::REPORTS],
                     'from' => ['type' => 'string', 'description' => 'Početni datum dokumenta, YYYY-MM-DD.'],
                     'to' => ['type' => 'string', 'description' => 'Završni datum dokumenta, uključivo, YYYY-MM-DD.'],
-                    'search' => ['type' => 'string', 'description' => 'Opcionalni pojam samo za work_orders.'],
+                    'search' => ['type' => 'string', 'description' => 'Pojam za work_orders. Za mj2 i worker_margin opcionalna tačna šifra proizvoda, prazno za sve proizvode.'],
                 ],
             ],
         ]];
@@ -47,6 +49,16 @@ class PantheonReports
         }
 
         try {
+            if (in_array($data['report'], Mj2Report::REPORTS, true)) {
+                $filters = ['report' => $data['report'], 'from' => $data['from'], 'to' => $data['to'], 'search' => trim($data['search'] ?? '')];
+                $result = $this->mj2->build(...$filters);
+                $title = $data['report'] === 'mj2' ? 'MJ2 · Postkalkulacija po proizvodima' : 'Proizvodna marža po radniku';
+                $preview = "**$title · {$data['from']} – {$data['to']}**\n\n".$this->mj2->preview($data['report'], $result);
+
+                return $filters + ['summary' => $result['summary'], 'inline_mj2' => $preview,
+                    'download_url' => route('sara-ai.mj2', $filters, false)];
+            }
+
             return $this->query($data, $end, $sources);
         } catch (QueryException $exception) {
             report($exception);
@@ -68,6 +80,8 @@ class PantheonReports
         $status = 'UPPER(LTRIM(RTRIM(acStatusMF)))';
         $customer = "COALESCE(NULLIF(LTRIM(RTRIM(acConsignee)), ''), LTRIM(RTRIM(acReceiver)))";
         $limited = in_array($report, ['work_orders', 'sales_customers'], true);
+        $search = trim($data['search'] ?? '');
+        $workOrderKey = $report === 'work_orders' ? $this->workOrderKey($search) : null;
 
         $rows = match ($report) {
             'production_trend', 'sales_trend' => $query->selectRaw("$month AS period, COUNT(*) AS broj")
@@ -76,7 +90,7 @@ class PantheonReports
                 ->groupByRaw($status)->orderByDesc('broj')->get(),
             'sales_customers' => $query->selectRaw("$customer AS kupac, COUNT(*) AS broj")
                 ->groupByRaw($customer)->orderByDesc('broj')->orderBy('kupac')->limit(16)->get(),
-            'work_orders' => $this->workOrders($query, trim($data['search'] ?? ''), $status, $customer),
+            'work_orders' => $this->workOrders($query, $search, $workOrderKey, $status, $customer),
         };
 
         $truncated = $limited && $rows->count() > 15;
@@ -91,23 +105,39 @@ class PantheonReports
             }
         }
 
-        return ['from' => $data['from'], 'to' => $data['to'], 'report' => $report,
+        $result = ['from' => $data['from'], 'to' => $data['to'], 'report' => $report,
             'truncated' => $truncated, 'rows' => $rows->all()];
+        if ($workOrderKey !== null && $rows->count() === 1) {
+            $row = $rows->first();
+            if (trim($row->pantheon_key) === $workOrderKey || trim((string) $row->nalog) === rtrim($search, '?')) {
+                $result['inline_work_order'] = true;
+            }
+        }
+
+        return $result;
     }
 
-    private function workOrders($query, string $search, string $status, string $customer)
+    private function workOrderKey(string $search): ?string
+    {
+        if (!preg_match('/^([0-9]{2})-?(600[01])-?([0-9]{6,7})\??$/D', $search, $number)) {
+            return null;
+        }
+
+        // Pantheon can display six serial digits while storing seven in acKey.
+        return $number[1].$number[2].str_pad($number[3], 7, '0', STR_PAD_LEFT);
+    }
+
+    private function workOrders($query, string $search, ?string $workOrderKey, string $status, string $customer)
     {
         if ($search !== '') {
-            $query->where(function ($matches) use ($search, $customer) {
+            $query->where(function ($matches) use ($search, $workOrderKey, $customer) {
                 $pattern = '%'.strtr($search, ['[' => '[[]', '%' => '[%]', '_' => '[_]']).'%';
                 $matches->where('acKey', 'like', $pattern)->orWhere('acKeyView', 'like', $pattern)
                     ->orWhere('acIdent', 'like', $pattern)->orWhere('acName', 'like', $pattern)
                     ->orWhereRaw("$customer LIKE ?", [$pattern]);
 
-                if (preg_match('/^([0-9]{2})-?(600[01])-?([0-9]{6,7})\??$/D', $search, $number)) {
-                    // Pantheon can display six serial digits while storing seven in acKey.
-                    $key = $number[1].$number[2].str_pad($number[3], 7, '0', STR_PAD_LEFT);
-                    $matches->orWhere('acKey', $key);
+                if ($workOrderKey !== null) {
+                    $matches->orWhere('acKey', $workOrderKey);
                 }
             });
         }

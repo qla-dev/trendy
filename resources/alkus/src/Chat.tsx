@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowUp, BarChart3, Bot, Database, FileText, ListChecks, MessageCircle, Plus, ScanSearch, Shuffle, Table2, TrendingUp, type LucideIcon } from 'lucide-react';
+import { ArrowUp, BarChart3, Bot, Database, Download, FileText, ListChecks, MessageCircle, Plus, ScanSearch, Shuffle, Table2, TrendingUp, type LucideIcon } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -10,8 +10,9 @@ import { pickChatPrompts, type Prompt } from './chatPrompts';
 import { TableFrame } from './records';
 import { TypewriterText } from './TypewriterText';
 import { ChatChartFigure, type ChatChart } from './ChatCharts';
+import { downloadWorkbook, type WorkbookExport } from './tableExport';
 
-type InvoiceSource = { key: string; reference: string; url?: string };
+type InvoiceSource = { key: string; reference: string; url?: string; download?: boolean };
 type FollowUp = { label: string; prompt: string };
 export type ChatMessage = { role: 'user' | 'assistant'; content: string; sources?: InvoiceSource[]; suggestions?: FollowUp[]; charts?: ChatChart[] };
 export type ConversationSummary = { id: string; title: string; updatedAt: string };
@@ -21,6 +22,34 @@ type ChatClient = {
   send: (body: { messages: ReturnType<typeof historyMessage>[]; conversationId?: string; revision: number; draft: string | null }, signal: AbortSignal) => Promise<ChatReply>;
   load: (id: string, signal: AbortSignal) => Promise<Conversation>;
 };
+
+function ReportDownload({ url, label }: { url: string; label: string }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+
+  async function download() {
+    setPending(true);
+    setError('');
+    try {
+      const endpoint = new URL(url, window.location.origin);
+      if (endpoint.origin !== window.location.origin) throw new Error();
+      const response = await fetch(endpoint, { headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error();
+      await downloadWorkbook(await response.json() as WorkbookExport);
+    } catch {
+      setError('Preuzimanje trenutno nije dostupno. Pokušajte ponovo.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <>
+    <button type="button" disabled={pending} aria-busy={pending} onClick={download}>
+      <Download size={14} />{pending ? 'Priprema Excela…' : label}
+    </button>
+    {error && <span role="alert">{error}</span>}
+  </>;
+}
 
 function historyMessage({ role, content, charts }: ChatMessage) {
   const chartContext = charts?.length ? `\n\nPodaci grafikona: ${JSON.stringify(charts)}`.slice(0, 3800) : '';
@@ -127,7 +156,7 @@ function Thinking({ name, onUpdate }: {
 
 export default function Chat({ token, conversationId, messages, onMessages, drafts, onSessionExpired, onReplyCompleted, onRequireLogin,
   prefillQuestion, onPrefill, sidebar = false, name = 'LaraAI', greetingOptions = greetings,
-  pickPrompts = pickChatPrompts, client, onNewConversation }: {
+  pickPrompts = pickChatPrompts, client, onNewConversation, sourceLinkTarget = '_parent' }: {
   token: string; messages: ChatMessage[]; onMessages: (messages: ChatMessage[]) => void;
   conversationId?: string;
   drafts: string | null; onSessionExpired: () => void;
@@ -141,6 +170,7 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
   pickPrompts?: (previous?: Prompt[]) => Prompt[];
   client?: ChatClient;
   onNewConversation?: () => void;
+  sourceLinkTarget?: '_parent' | '_blank';
 }) {
   const location = useLocation();
   const [question, setQuestion] = useState(prefillQuestion ?? '');
@@ -315,9 +345,14 @@ export default function Chat({ token, conversationId, messages, onMessages, draf
                     {message.charts.map((chart, chartIndex) => <ChatChartFigure key={chartIndex} chart={chart} />)}
                   </div>}
                   {index !== typingIndex && !!message.sources?.length && <nav aria-label="Izvorni Pantheon dokumenti" className="chat-sources">
-                    {message.sources.map((source) => source.url
-                      ? <a key={source.key} href={source.url} target="_parent" title={source.key}><FileText size={14} />{source.reference || source.key}</a>
-                      : <Link key={source.key} to={`/fakture/${source.key}`} title={source.key}><FileText size={14} />{source.reference || source.key}</Link>)}
+                    {message.sources.map((source) => {
+                      if (source.url && source.download) return <ReportDownload key={source.key} url={source.url} label={source.reference} />;
+                      return source.url
+                        ? <a key={source.key} href={source.url} target={sourceLinkTarget} rel="noopener" title={source.key}>
+                          <FileText size={14} />{source.reference || source.key}
+                        </a>
+                        : <Link key={source.key} to={`/fakture/${source.key}`} title={source.key}><FileText size={14} />{source.reference || source.key}</Link>;
+                    })}
                   </nav>}
                 </> : <p>{message.content}</p>}
               </article>

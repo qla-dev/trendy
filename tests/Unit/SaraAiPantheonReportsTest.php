@@ -2,14 +2,18 @@
 
 namespace Tests\Unit;
 
+use App\Services\SaraAi\BusinessChat;
 use App\Services\SaraAi\PantheonReports;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class SaraAiPantheonReportsTest extends TestCase
 {
-    public function test_work_order_lookup_accepts_pantheon_and_enalog_number_formats(): void
+    protected function setUp(): void
     {
+        parent::setUp();
+
         config([
             'database.connections.sara_reports_test' => ['driver' => 'sqlite', 'database' => ':memory:'],
             'services.work_order.target_connection' => 'sara_reports_test',
@@ -26,8 +30,12 @@ class SaraAiPantheonReportsTest extends TestCase
         $db->table('work_orders')->insert([
             'acKey' => '2660000003580', 'acKeyView' => '26-6000-003580',
             'acDocType' => '6000', 'acIdent' => 'PRODUCT-01', 'adDate' => '2026-07-03',
+            'acStatusMF' => 'O', 'anPlanQty' => 12, 'anProducedQty' => 0,
         ]);
+    }
 
+    public function test_work_order_lookup_accepts_pantheon_and_enalog_number_formats(): void
+    {
         $reports = app(PantheonReports::class);
         foreach (['26-6000-0003580', '26-6000-003580', '2660000003580', '26-6000-0003580?', 'PRODUCT-01'] as $search) {
             $sources = [];
@@ -39,5 +47,45 @@ class SaraAiPantheonReportsTest extends TestCase
             $this->assertSame('2660000003580', $result['rows'][0]->pantheon_key);
             $this->assertSame('26-6000-003580', $sources['2660000003580']['reference']);
         }
+    }
+
+    public function test_exact_work_order_appears_in_chat_as_a_table_with_its_source(): void
+    {
+        $reply = $this->chatReplyForWorkOrderSearch('26-6000-0003580?');
+
+        $this->assertStringContainsString('| Radni nalog | Proizvod | Status | Planirana količina | Proizvedena količina |', $reply['answer']);
+        $this->assertStringContainsString('| 26-6000-003580 | PRODUCT-01 | Otvoren | 12 | 0 |', $reply['answer']);
+        $this->assertSame('/app/invoice/preview/2660000003580', $reply['sources'][0]['url']);
+    }
+
+    /** @dataProvider searchesWithoutExactWorkOrder */
+    public function test_search_without_an_exact_work_order_does_not_get_an_inline_table(string $search): void
+    {
+        $reply = $this->chatReplyForWorkOrderSearch($search);
+
+        $this->assertSame('Pregled upita.', $reply['answer']);
+    }
+
+    public function searchesWithoutExactWorkOrder(): array
+    {
+        return ['product code' => ['PRODUCT-01'], 'unknown work order' => ['26-6000-0009999']];
+    }
+
+    private function chatReplyForWorkOrderSearch(string $search): array
+    {
+        config(['ai-order-scan.openrouter.api_key' => 'test-key']);
+        Http::fake(['*' => Http::sequence()
+            ->push(['choices' => [['message' => ['tool_calls' => [[
+                'id' => 'work-order-lookup', 'type' => 'function', 'function' => [
+                    'name' => 'trendy_report', 'arguments' => json_encode([
+                        'report' => 'work_orders', 'from' => '2026-01-01', 'to' => '2026-12-11', 'search' => $search,
+                    ]),
+                ],
+            ]]]]]])
+            ->push(['choices' => [['message' => ['content' => json_encode([
+                'answer' => 'Pregled upita.', 'suggestions' => [], 'charts' => [],
+            ])]]]])]);
+
+        return app(BusinessChat::class)->answer([['role' => 'user', 'content' => $search]]);
     }
 }

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\OrderAiScan;
 use App\Models\SaraAiReply;
 use App\Models\User;
+use App\Services\SaraAi\Mj2Report;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -28,6 +29,42 @@ class SaraAiTest extends TestCase
             '2026_12_10_000001_share_sara_ai_conversations.php',
         ] as $migration) {
             (require database_path('migrations/mysql/'.$migration))->up();
+        }
+    }
+
+    public function test_mj2_chat_uses_each_requested_period_and_preserves_its_download(): void
+    {
+        $this->signIn('trendy-admin');
+        $id = (string) Str::uuid();
+        $periods = [['2026-02-01', '2026-02-28'], ['2026-08-01', '2026-08-31']];
+        $report = $this->partialMock(Mj2Report::class);
+        $responses = Http::sequence();
+        foreach ($periods as [$from, $to]) {
+            $filters = ['report' => 'mj2', 'from' => $from, 'to' => $to, 'search' => 'W753188'];
+            $report->shouldReceive('build')->with('mj2', $from, $to, 'W753188')->twice()->andReturn([
+                'summary' => ['products' => 1], 'filename' => "MJ2_{$from}_{$to}.xlsx",
+                'sheets' => [['name' => 'MJ2', 'columns' => ['Šifra'],
+                    'rows' => [['W753188', 'Proizvod', 20, 30, 10, 5, 'KO', null, null]]]],
+            ]);
+            $responses->push(['choices' => [['message' => ['tool_calls' => [[
+                'id' => 'mj2', 'type' => 'function', 'function' => ['name' => 'trendy_report', 'arguments' => json_encode($filters)],
+            ]]]]]]);
+            $responses->push(['choices' => [['message' => ['content' => '{"answer":"","suggestions":[],"charts":[]}']]]]);
+        }
+        Http::fake(['*' => $responses]);
+
+        foreach ($periods as $index => [$from, $to]) {
+            $url = route('sara-ai.mj2', ['report' => 'mj2', 'from' => $from, 'to' => $to, 'search' => 'W753188'], false);
+            $reply = $this->postJson(route('sara-ai.chat'), [
+                'conversationId' => $id, 'revision' => 2 * $index,
+                'messages' => [['role' => 'user', 'content' => "MJ2 za W753188 od $from do $to"]],
+            ])->assertOk()->assertJsonPath('sources.0.reference', 'Preuzmi MJ2')->assertJsonPath('sources.0.download', true)
+                ->assertJsonPath('sources.0.url', $url);
+            $this->assertStringContainsString("$from – $to", $reply->json('answer'));
+            $this->assertStringContainsString('| Šifra | Izrađeno |', $reply->json('answer'));
+            $this->getJson($url)->assertOk()->assertJsonPath('filename', "MJ2_{$from}_{$to}.xlsx");
+            $this->getJson(route('sara-ai.conversation', ['conversationId' => $id]))->assertOk()
+                ->assertJsonPath('messages.'.(2 * $index + 1).'.sources.0.url', $url);
         }
     }
 
@@ -133,6 +170,7 @@ class SaraAiTest extends TestCase
         $this->get(route('sara-ai.index'))->assertForbidden();
         $this->get(route('sara-ai.frame'))->assertForbidden();
         $this->getJson(route('sara-ai.conversations'))->assertForbidden();
+        $this->getJson(route('sara-ai.mj2'))->assertForbidden();
         $this->getJson(route('sara-ai.conversation', ['conversationId' => (string) Str::uuid()]))->assertForbidden();
         $this->postJson(route('sara-ai.chat'), [])->assertForbidden();
         $this->get(route('app-ai-token-history', ['activity' => 'sara_ai']))->assertOk()

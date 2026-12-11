@@ -24,6 +24,10 @@ class BusinessChat
                 .'Ako podaci nedostaju ili upit nije uspio, reci šta nije moguće provjeriti. Nema upisa u Pantheon. '
                 .'Za sažetke koristi zbirne izvještaje, za pojedinačne naloge koristi pretragu. Statusi su šifre: N novo, O otvoren, '
                 .'D i S raspisan, E u radu, P u toku, R djelomično zaključen, F, I i Z zaključen, C otkazan. '
+                .'Za konkretan nalog u search pošalji samo broj naloga. Ako se pitanje odnosi na konkretan nalog iz razgovora, ponovi pretragu. '
+                .'Kad alat vrati inline_work_order, aplikacija dodaje tabelu s brojem, proizvodom, statusom i količinama. U odgovoru dodaj traženi kontekst bez prepisivanja tabele. '
+                .'MJ2, JM2, 4B3 i postkalkulacija sumarno po proizvodima označavaju izvještaj mj2. Za profitabilnost po radniku koristi worker_margin. '
+                .'Ako period za te izvještaje nije naveden ni ranije utvrđen, koristi tekuću godinu do danas. Kad alat vrati MJ2, aplikacija prikazuje tabelu i dugme za Excel. U odgovoru ukratko navedi period i obuhvat bez prepisivanja tabele. '
                 .'U answer napiši sažet odgovor u Markdownu. Za više redova s istim kolonama prikaži Markdown tabelu i ne ponavljaj redove u prozi. '
                 .'U charts vrati najviše dva grafikona korisna za poređenje ili trend, s jedinicama i provjerenim vrijednostima. '
                 .'Za mjesečne oznake koristi YYYY-MM. Ako grafikon ne pomaže vrati []. '
@@ -32,6 +36,8 @@ class BusinessChat
         ]], $history);
         $tools = [$this->reports->tool()];
         $sources = [];
+        $workOrders = [];
+        $mj2 = [];
         $remainingCalls = 6;
 
         for ($round = 0; $round < 3; $round++) {
@@ -43,7 +49,7 @@ class BusinessChat
             ]);
             $calls = $message['tool_calls'] ?? [];
             if ($calls === []) {
-                return $this->reply($message, $sources);
+                return $this->reply($message, $sources, $workOrders, $mj2);
             }
 
             abort_unless($round < 2 && is_array($calls) && array_is_list($calls) && count($calls) <= 8, 502);
@@ -55,6 +61,17 @@ class BusinessChat
                 $result = $remainingCalls-- > 0
                     ? $this->reports->run(is_string($arguments) ? json_decode($arguments, true) : null, $sources)
                     : ['error' => 'Dosegnuto je ograničenje upita za ovaj odgovor.'];
+                if (!empty($result['inline_work_order'])) {
+                    $row = $result['rows'][0];
+                    $workOrders[trim($row->pantheon_key)] = $row;
+                }
+                if (isset($result['inline_mj2'], $result['download_url'])) {
+                    $url = $result['download_url'];
+                    $mj2[$url] = $result['inline_mj2'];
+                    $sources = [$url => ['key' => $url, 'reference' => 'Preuzmi MJ2', 'url' => $url, 'download' => true]] + $sources;
+                    unset($result['inline_mj2'], $result['download_url']);
+                    $result['inline_report'] = true;
+                }
                 $messages[] = ['role' => 'tool', 'tool_call_id' => $id,
                     'content' => json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)];
             }
@@ -89,11 +106,17 @@ class BusinessChat
         return $message;
     }
 
-    private function reply(array $message, array $sources): array
+    private function reply(array $message, array $sources, array $workOrders, array $mj2): array
     {
         $content = $message['content'] ?? null;
         $data = is_string($content) ? json_decode($content, true) : null;
         $answer = is_string($data['answer'] ?? null) ? trim($data['answer']) : '';
+        if ($workOrders !== []) {
+            $answer = ltrim($answer."\n\n".$this->workOrderTable($workOrders));
+        }
+        if ($mj2 !== []) {
+            $answer = ltrim($answer."\n\n".implode("\n\n", $mj2));
+        }
         $charts = InvoiceChatCharts::validated($data['charts'] ?? null);
         abort_if($answer === '' && $charts === [], 502, 'SaraAI nije vratila odgovor.');
         $suggestions = Validator::make(['suggestions' => $data['suggestions'] ?? null], [
@@ -109,6 +132,43 @@ class BusinessChat
             'suggestions' => $suggestions->passes() ? array_values($suggestions->validated()['suggestions']) : [],
             'charts' => $charts,
         ];
+    }
+
+    private function workOrderTable(array $workOrders): string
+    {
+        $lines = [
+            '| Radni nalog | Proizvod | Status | Planirana količina | Proizvedena količina |',
+            '| --- | --- | --- | ---: | ---: |',
+        ];
+        foreach ($workOrders as $row) {
+            $status = match ($row->status) {
+                'N' => 'Novo',
+                'O' => 'Otvoren',
+                'D', 'S' => 'Raspisan',
+                'E' => 'U radu',
+                'P' => 'U toku',
+                'R' => 'Djelomično zaključen',
+                'F', 'I', 'Z' => 'Zaključen',
+                'C' => 'Otkazan',
+                default => $row->status,
+            };
+            $cells = [trim((string) $row->nalog) ?: $row->pantheon_key, $row->proizvod, $status,
+                $this->workOrderQuantity($row->planirano), $this->workOrderQuantity($row->proizvedeno)];
+            $cells = array_map(function ($value) {
+                $value = htmlspecialchars(trim((string) $value), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+                return strtr($value, ["\r" => ' ', "\n" => ' ', '|' => '&#124;', '\\' => '&#92;',
+                    '[' => '&#91;', ']' => '&#93;', '`' => '&#96;', '_' => '&#95;', '*' => '&#42;', '~' => '&#126;']);
+            }, $cells);
+            $lines[] = '| '.implode(' | ', $cells).' |';
+        }
+
+        return implode("\n", $lines);
+    }
+
+    private function workOrderQuantity($quantity): string
+    {
+        return is_numeric($quantity) ? rtrim(rtrim(number_format((float) $quantity, 6, '.', ''), '0'), '.') : '—';
     }
 
     private function replyFormat(): array
