@@ -103,6 +103,12 @@ class PantheonReports
                 $matches->where('acKey', 'like', $pattern)->orWhere('acKeyView', 'like', $pattern)
                     ->orWhere('acIdent', 'like', $pattern)->orWhere('acName', 'like', $pattern)
                     ->orWhereRaw("$customer LIKE ?", [$pattern]);
+
+                if (preg_match('/^([0-9]{2})-?(600[01])-?([0-9]{6,7})\??$/D', $search, $number)) {
+                    // Pantheon can display six serial digits while storing seven in acKey.
+                    $key = $number[1].$number[2].str_pad($number[3], 7, '0', STR_PAD_LEFT);
+                    $matches->orWhere('acKey', $key);
+                }
             });
         }
 

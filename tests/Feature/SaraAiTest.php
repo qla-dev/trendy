@@ -97,7 +97,8 @@ class SaraAiTest extends TestCase
         $this->getJson(route('sara-ai.conversation', ['conversationId' => $id]))->assertOk()
             ->assertJsonPath('messages.3.content', 'Pregled za ovaj mjesec.');
         $this->get(route('app-ai-token-history', ['activity' => 'sara_ai']))->assertOk()
-            ->assertSee('Prikazi samo ovaj mjesec.')->assertSee('data-ai-token-count="12"', false);
+            ->assertSee('Prikazi samo ovaj mjesec.')
+            ->assertViewHas('tokenHistorySummary', fn (array $summary) => $summary['charged_tokens'] === 12);
     }
 
     public function test_sharing_preserves_legacy_threads_that_used_the_same_id(): void
@@ -142,6 +143,7 @@ class SaraAiTest extends TestCase
     {
         $user = new User(['name' => 'Preview', 'username' => $username, 'email' => $email, 'role' => $role]);
         $user->id = $id;
+        $user->setRelation('cncProfile', null);
         $this->actingAs($user, 'web');
     }
 }
