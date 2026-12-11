@@ -79,6 +79,45 @@ class SaraAiTest extends TestCase
         }
     }
 
+    public function test_a2i_and_worker_activity_show_names_and_use_distinct_downloads(): void
+    {
+        $this->signIn('trendy-admin');
+        $service = $this->partialMock(Mj2Report::class);
+        $work = ['name' => 'Evidencija rada', 'columns' => ['Radni nalog', 'Radnik', 'Minute'],
+            'rows' => [['26-6000-000009', 'Testni Radnik', 15.0]]];
+        $orders = ['name' => 'A2I', 'columns' => ['Radni nalog', 'Izrada (KM)'],
+            'rows' => [['26-6000-000009', 25.0]]];
+        $responses = Http::sequence();
+        $id = (string) Str::uuid();
+
+        foreach ([
+            ['a2i', 'A2I', '', 'A2I.xlsx', [$orders, $work]],
+            ['worker_activity', '26-6000-000009', '26-6000-000009', 'Evidencija_rada.xlsx', [$work]],
+        ] as [$report, $toolSearch, $search, $filename, $sheets]) {
+            $filters = ['report' => $report, 'from' => '2026-01-01', 'to' => '2026-12-11', 'search' => $toolSearch];
+            $service->shouldReceive('build')->with($report, $filters['from'], $filters['to'], $search)->twice()->andReturn([
+                'summary' => ['orders' => 1, 'cost' => 25, 'sales' => 50, 'margin' => 25],
+                'filename' => $filename, 'sheets' => $sheets,
+            ]);
+            $responses->push(['choices' => [['message' => ['tool_calls' => [[
+                'id' => $report, 'type' => 'function', 'function' => ['name' => 'trendy_report', 'arguments' => json_encode($filters)],
+            ]]]]]]);
+            $responses->push(['choices' => [['message' => ['content' => '{"answer":"","suggestions":[],"charts":[]}']]]]);
+        }
+        Http::fake(['*' => $responses]);
+
+        foreach (['Prikaži A2I' => 'Preuzmi A2I', 'Ko je radio na nalogu?' => 'Preuzmi evidenciju rada'] as $question => $label) {
+            $revision = $question === 'Prikaži A2I' ? 0 : 2;
+            $reply = $this->postJson(route('sara-ai.chat'), [
+                'conversationId' => $id, 'revision' => $revision,
+                'messages' => [['role' => 'user', 'content' => $question]],
+            ])->assertOk()->assertJsonPath('sources.0.reference', $label);
+            $this->assertStringContainsString('Testni Radnik', $reply->json('answer'));
+            $this->getJson($reply->json('sources.0.url'))->assertOk()
+                ->assertJsonPath('filename', $revision === 0 ? 'A2I.xlsx' : 'Evidencija_rada.xlsx');
+        }
+    }
+
     public function test_admins_share_conversations_and_usage_history(): void
     {
         $this->signIn('trendy-admin');

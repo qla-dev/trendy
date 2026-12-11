@@ -26,9 +26,13 @@ class BusinessChat
                 .'D i S raspisan, E u radu, P u toku, R djelomično zaključen, F, I i Z zaključen, C otkazan. '
                 .'Za konkretan nalog u search pošalji samo broj naloga. Ako se pitanje odnosi na konkretan nalog iz razgovora, ponovi pretragu. '
                 .'Kad alat vrati inline_work_order, aplikacija dodaje tabelu s brojem, proizvodom, statusom i količinama. U odgovoru dodaj traženi kontekst bez prepisivanja tabele. '
-                .'MJ2, JM2, 4B3 i postkalkulacija sumarno po proizvodima označavaju izvještaj mj2. Za profitabilnost po radniku koristi worker_margin. '
-                .'Kod izvještaja MJ2 ostavi search prazno ako je u pitanju naveden samo naziv ispisa, čak i ako je u ranijem odgovoru tretiran kao proizvod. Filtriraj samo po zasebno navedenoj šifri proizvoda. '
-                .'Ako period za te izvještaje nije naveden ni ranije utvrđen, koristi tekuću godinu do danas. Kad alat vrati MJ2, aplikacija prikazuje tabelu i dugme za Excel. U odgovoru ukratko navedi period i obuhvat bez prepisivanja tabele. '
+                .'MJ2, JM2, 4B3 i postkalkulacija sumarno po proizvodima znače mj2. A2I i Postkalkulacija - Lejla znače a2i, postkalkulaciju po radnom nalogu s evidencijom radnika. Za profitabilnost koristi worker_margin. '
+                .'Za „ko je radio?“ ili „koja su imena radnika?“ koristi worker_activity. Preuzmi šifru artikla ili broj naloga i period iz razgovora ako ih korisnik ne ponovi. Ako korisnik traži samo radnike uključene u obračun marže, koristi worker_margin. Za broj osoba koristi workers, a worker_entries je broj redova evidencije po nalogu i radniku. '
+                .'Raniji MJ2 služi kao kontekst za pitanje o radnicima; ponovo ga pokreni samo ako korisnik zatraži MJ2. '
+                .'Za finansijsku vrijednost narudžbi i preostalih isporuka koristi sales_delivery_value. „Interesuje me finansijski“ zadržava mjesece i razliku između naručenog i preostalog iz prethodnog pitanja. Koristi rok isporuke, puni mjesec uključujući buduće datume i iznose bez PDV-a u KM. '
+                .'Primjer: za „koliko još za isporučiti u decembru a koliko naručeno u januaru 2027“ uz finansijski nastavak, koristi decembar 2026 – januar 2027 i odgovori preostalom vrijednošću decembra i ukupnom naručenom vrijednošću januara. Ako obračun prijavi stavke bez kursa, napomeni da su iznosi nepotpuni. '
+                .'U search za postkalkulaciju stavi samo zasebno navedenu šifru artikla, nikad naziv ispisa. Ako period za postkalkulaciju ili radnike nije naveden ni ranije utvrđen, koristi tekuću godinu do danas. '
+                .'Kad alat vrati inline_report, aplikacija dodaje tabelu i Excel. Ukratko navedi obuhvat i relevantan zaključak. Imena i brojčane podatke iz prikaza prepusti tabeli. Za A2I i MJ2 zovi razliku prodaje i izrade „razlika“. Ako ispis nije među podržanim alatima, reci da ga SaraAI trenutno ne generiše. '
                 .'U answer napiši sažet odgovor u Markdownu. Za više redova s istim kolonama prikaži Markdown tabelu i ne ponavljaj redove u prozi. '
                 .'U charts vrati najviše dva grafikona korisna za poređenje ili trend, s jedinicama i provjerenim vrijednostima. '
                 .'Za mjesečne oznake koristi YYYY-MM. Ako grafikon ne pomaže vrati []. '
@@ -74,8 +78,8 @@ class BusinessChat
                 if (isset($result['inline_mj2'], $result['download_url'])) {
                     $url = $result['download_url'];
                     $mj2[$url] = $result['inline_mj2'];
-                    $sources = [$url => ['key' => $url, 'reference' => 'Preuzmi MJ2', 'url' => $url, 'download' => true]] + $sources;
-                    unset($result['inline_mj2'], $result['download_url']);
+                    $sources = [$url => ['key' => $url, 'reference' => $result['download_label'], 'url' => $url, 'download' => true]] + $sources;
+                    unset($result['inline_mj2'], $result['download_url'], $result['download_label']);
                     $result['inline_report'] = true;
                 }
                 $messages[] = ['role' => 'tool', 'tool_call_id' => $id,

@@ -78,7 +78,7 @@ const messagesPerThinkingRow = thinkingRows[0].length;
 const lastThinkingStep = thinkingRows.length * messagesPerThinkingRow - 1;
 const mj2ThinkingRows: typeof thinkingRows = [
   [
-    { text: 'istražuje specifikacije MJ2 izvještaja…', icon: Bot },
+    { text: 'priprema traženi izvještaj…', icon: Bot },
     { text: 'provjerava period i filtere…', icon: Bot },
     { text: 'određuje obuhvat izvještaja…', icon: Bot },
   ],

@@ -4,6 +4,9 @@ namespace Tests\Unit;
 
 use App\Services\SaraAi\BusinessChat;
 use App\Services\SaraAi\PantheonReports;
+use App\Services\SaraAi\SalesDeliveryValue;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -69,6 +72,20 @@ class SaraAiPantheonReportsTest extends TestCase
     public function searchesWithoutExactWorkOrder(): array
     {
         return ['product code' => ['PRODUCT-01'], 'unknown work order' => ['26-6000-0009999']];
+    }
+
+    public function test_delivery_value_keeps_ordered_and_pending_amounts_distinct_across_years(): void
+    {
+        $db = \Mockery::mock(ConnectionInterface::class);
+        $db->shouldReceive('select')->once()->with(\Mockery::type('string'), ['20261201', '20270201'])->andReturn([
+            (object) ['period' => '2026-12', 'ordered_km' => '125.50', 'pending_km' => '25.50', 'missing_rates' => '1', 'lines' => '2'],
+        ]);
+        $result = (new SalesDeliveryValue())->build($db, '2026-12-01', Carbon::parse('2027-02-01'));
+
+        $this->assertSame([
+            ['period' => '2026-12', 'ordered_km' => 125.50, 'pending_km' => 25.50, 'missing_rates' => 1, 'lines' => 2],
+            ['period' => '2027-01', 'ordered_km' => 0.0, 'pending_km' => 0.0, 'missing_rates' => 0, 'lines' => 0],
+        ], $result['rows']);
     }
 
     private function chatReplyForWorkOrderSearch(string $search): array

@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Validator;
 
 class PantheonReports
 {
-    private const REPORTS = ['production_status', 'production_trend', 'work_orders', 'sales_trend', 'sales_customers', ...Mj2Report::REPORTS];
+    private const REPORTS = ['production_status', 'production_trend', 'work_orders', 'sales_trend', 'sales_customers', 'sales_delivery_value', ...Mj2Report::REPORTS];
 
     public function __construct(private Mj2Report $mj2) {}
 
@@ -17,15 +17,15 @@ class PantheonReports
     {
         return ['type' => 'function', 'function' => [
             'name' => 'trendy_report',
-            'description' => 'Pantheon Trendy: production_status broji RN po statusu, production_trend po mjesecu otvaranja, work_orders traži RN po broju, proizvodu, kupcu ili nazivu, sales_trend i sales_customers broje narudžbe kupaca. mj2 daje postkalkulaciju sumarno po proizvodima (ispis 4B3). worker_margin obračunava raspodijeljenu proizvodnu maržu po radniku i RN iz faktura, prijema i evidentiranih minuta. Oba izvještaja imaju tabelu i Excel.',
+            'description' => 'Pantheon Trendy: production_status i production_trend broje RN, work_orders traži RN, sales_trend i sales_customers broje narudžbe. sales_delivery_value daje naručenu i preostalu vrijednost bez PDV-a u KM po mjesecu roka isporuke. mj2 je postkalkulacija po proizvodima (4B3), a2i je Postkalkulacija - Lejla po RN i proizvodu s radnicima, worker_activity daje imena radnika i minute po proizvodu ili RN, worker_margin raspodjeljuje proizvodnu maržu iz faktura, prijema i evidentiranih minuta.',
             'parameters' => [
                 'type' => 'object', 'additionalProperties' => false,
                 'required' => ['report', 'from', 'to'],
                 'properties' => [
                     'report' => ['type' => 'string', 'enum' => self::REPORTS],
-                    'from' => ['type' => 'string', 'description' => 'Početni datum dokumenta, YYYY-MM-DD.'],
-                    'to' => ['type' => 'string', 'description' => 'Završni datum dokumenta, uključivo, YYYY-MM-DD.'],
-                    'search' => ['type' => 'string', 'description' => 'Pojam za work_orders. Za mj2 i worker_margin ostavi prazno osim ako korisnik navede zasebnu, tačnu šifru proizvoda (npr. W753188). MJ2, JM2 i 4B3 su nazivi ispisa.'],
+                    'from' => ['type' => 'string', 'description' => 'Početni datum, YYYY-MM-DD. Za sales_delivery_value filtrira rok isporuke.'],
+                    'to' => ['type' => 'string', 'description' => 'Završni datum, uključivo, YYYY-MM-DD. Za sales_delivery_value filtrira rok isporuke.'],
+                    'search' => ['type' => 'string', 'description' => 'Pojam za work_orders. Za mj2, a2i i worker_margin prihvata tačnu šifru proizvoda. Za worker_activity prihvata tačnu šifru proizvoda ili broj RN.'],
                 ],
             ],
         ]];
@@ -52,11 +52,23 @@ class PantheonReports
             if (in_array($data['report'], Mj2Report::REPORTS, true)) {
                 $filters = ['report' => $data['report'], 'from' => $data['from'], 'to' => $data['to'], 'search' => Mj2Report::productFilter($data['search'] ?? null)];
                 $result = $this->mj2->build(...$filters);
-                $title = $data['report'] === 'mj2' ? 'MJ2 · Postkalkulacija po proizvodima' : 'Proizvodna marža po radniku';
-                $preview = "**$title · {$data['from']} – {$data['to']}**\n\n".$this->mj2->preview($data['report'], $result);
+                [$title, $label] = match ($data['report']) {
+                    'a2i' => ['A2I · Postkalkulacija - Lejla', 'Preuzmi A2I'],
+                    'worker_activity' => ['Evidencija rada po radniku', 'Preuzmi evidenciju rada'],
+                    'worker_margin' => ['Proizvodna marža po radniku', 'Preuzmi maržu po radniku'],
+                    'mj2' => ['MJ2 · Postkalkulacija po proizvodima', 'Preuzmi MJ2'],
+                };
+                $subject = $filters['search'] === '' ? '' : ' · '.$this->mj2->inlineText($filters['search']);
+                $preview = "**$title · {$data['from']} – {$data['to']}$subject**\n\n".$this->mj2->preview($data['report'], $result);
 
                 return $filters + ['summary' => $result['summary'], 'inline_mj2' => $preview,
-                    'download_url' => route('sara-ai.mj2', $filters, false)];
+                    'download_url' => route('sara-ai.mj2', $filters, false), 'download_label' => $label];
+            }
+
+            if ($data['report'] === 'sales_delivery_value') {
+                $db = DB::connection(config('services.work_order.target_connection') ?: 'work_order_target');
+
+                return $data + (new SalesDeliveryValue())->build($db, $data['from'], $end);
             }
 
             return $this->query($data, $end, $sources);
@@ -81,7 +93,7 @@ class PantheonReports
         $customer = "COALESCE(NULLIF(LTRIM(RTRIM(acConsignee)), ''), LTRIM(RTRIM(acReceiver)))";
         $limited = in_array($report, ['work_orders', 'sales_customers'], true);
         $search = trim($data['search'] ?? '');
-        $workOrderKey = $report === 'work_orders' ? $this->workOrderKey($search) : null;
+        $workOrderKey = $report === 'work_orders' ? self::workOrderKey($search) : null;
 
         $rows = match ($report) {
             'production_trend', 'sales_trend' => $query->selectRaw("$month AS period, COUNT(*) AS broj")
@@ -117,7 +129,7 @@ class PantheonReports
         return $result;
     }
 
-    private function workOrderKey(string $search): ?string
+    public static function workOrderKey(string $search): ?string
     {
         if (!preg_match('/^([0-9]{2})-?(600[01])-?([0-9]{6,7})\??$/D', $search, $number)) {
             return null;

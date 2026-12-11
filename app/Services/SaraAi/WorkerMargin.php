@@ -54,11 +54,13 @@ class WorkerMargin
             SQL, [...$binding, $binding[1], $binding[1]]));
         $work = collect($db->select(self::COHORT.<<<'SQL'
             SELECT c.acKey, RTRIM(LTRIM(x.acWorker)) AS worker, x.anTime, x.anMoveItemQId,
+                LTRIM(RTRIM(CONCAT(p.acName, ' ', p.acSurname))) AS worker_name,
                 CASE WHEN m.acDocType = '6600' AND m.acCurrency = 'KM' AND EXISTS (
                     SELECT 1 FROM dbo.tHF_LinkMoveWOEx l WHERE l.acKey = m.acKey AND l.acLnkKey = c.acKey
                 ) THEN mi.anPVOCVATBase END AS operation_cost
             FROM Cohort c JOIN dbo.tHF_WOExItem i ON i.acKey = c.acKey
             JOIN dbo.tHF_WOExItemWork x ON x.anWOExItemQid = i.anQId
+            LEFT JOIN dbo.tHR_Prsn p ON p.acWorker = x.acWorker
             LEFT JOIN dbo.tHE_MoveItem mi ON mi.anQId = x.anMoveItemQId
             LEFT JOIN dbo.tHE_Move m ON m.acKey = mi.acKey
             WHERE x.anTime > 0 AND x.adDate < ?
@@ -126,10 +128,11 @@ class WorkerMargin
         $totals['cost'] = round($totals['cost'], 2);
         uasort($workerTotals, fn ($a, $b) => ($b['revenue'] - $b['cost']) <=> ($a['revenue'] - $a['cost']));
         $workerRows = [];
+        $workerNames = $work->collapse()->pluck('worker_name', 'worker');
         foreach ($workerTotals as $name => $values) {
             $hours = $values['minutes'] / 60;
             $margin = $values['revenue'] - $values['cost'];
-            $workerRows[] = [(string) $name ?: 'Neraspoređeno', $values['orders'], round($hours, 2),
+            $workerRows[] = [$workerNames->get($name) ?: ((string) $name ?: 'Neraspoređeno'), $values['orders'], round($hours, 2),
                 round($values['revenue'], 2), round($values['cost'], 2), round($margin, 2), round($margin / $hours, 2)];
         }
         usort($orderRows, fn ($a, $b) => $a[0] <=> $b[0]);
