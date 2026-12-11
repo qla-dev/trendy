@@ -68,7 +68,7 @@ class Mj2Report
                 '', 'Marža je prikazana prije neraspoređenih knjižnih odobrenja, stvarnih plaća i režije.',
             ]);
 
-            return $totals."\n\n".$this->table($result['sheets'][1], 15, 'Nema obračunate marže po radniku.');
+            return $this->table($result['sheets'][1], null, 'Nema obračunate marže po radniku.')."\n\n".$totals;
         }
 
         if ($report === 'worker_activity') {
@@ -119,7 +119,7 @@ class Mj2Report
             trim(str_replace(["\r", "\n"], ' ', $value)));
     }
 
-    private function table(array $sheet, int $limit, string $empty): string
+    private function table(array $sheet, ?int $limit, string $empty): string
     {
         $rows = $sheet['rows'];
         if ($rows === []) {
@@ -135,7 +135,7 @@ class Mj2Report
             }, $row);
             $lines[] = '| '.implode(' | ', $cells).' |';
         }
-        if (count($rows) > $limit) {
+        if ($limit !== null && count($rows) > $limit) {
             $lines[] = "\nPrikazano $limit od ".count($rows).' redova. Potpuni ispis je u Excelu.';
         }
 

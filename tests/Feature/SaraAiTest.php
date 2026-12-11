@@ -118,6 +118,37 @@ class SaraAiTest extends TestCase
         }
     }
 
+    public function test_initial_worker_margin_request_shows_every_worker_and_their_margin_in_chat(): void
+    {
+        $this->signIn('trendy-admin');
+        $filters = ['report' => 'worker_margin', 'from' => '2026-01-01', 'to' => '2026-12-11', 'search' => ''];
+        $rows = array_map(fn ($index) => ["Testni Radnik $index", 100.0 - $index], range(1, 16));
+        $this->partialMock(Mj2Report::class)->shouldReceive('build')
+            ->with('worker_margin', '2026-01-01', '2026-12-11', '')->once()->andReturn([
+                'summary' => ['orders' => 10, 'workers' => 16, 'revenue' => 2000, 'cost' => 600,
+                    'margin' => 1400, 'margin_percent' => 70],
+                'sheets' => [
+                    ['name' => 'MJ2'],
+                    ['name' => 'Po radniku', 'columns' => ['Radnik', 'Proizvodna marža (KM)'], 'rows' => $rows],
+                ],
+            ]);
+        Http::fake(['*' => Http::sequence()
+            ->push(['choices' => [['message' => ['tool_calls' => [[
+                'id' => 'worker_margin', 'type' => 'function',
+                'function' => ['name' => 'trendy_report', 'arguments' => json_encode($filters)],
+            ]]]]]])
+            ->push(['choices' => [['message' => ['content' => '{"answer":"","suggestions":[],"charts":[]}']]]])]);
+
+        $reply = $this->postJson(route('sara-ai.chat'), [
+            'conversationId' => (string) Str::uuid(), 'revision' => 0,
+            'messages' => [['role' => 'user', 'content' => 'Možeš li mi dati profitabilnost po radniku za period od 01.01.2026 pa do danas?']],
+        ])->assertOk()->assertJsonPath('sources.0.reference', 'Preuzmi maržu po radniku');
+        $answer = $reply->json('answer');
+        $this->assertStringContainsString('| Testni Radnik 1 | 99,00 |', $answer);
+        $this->assertStringContainsString('| Testni Radnik 16 | 84,00 |', $answer);
+        $this->assertLessThan(strpos($answer, '| Obračun | Vrijednost |'), strpos($answer, '| Radnik | Proizvodna marža (KM) |'));
+    }
+
     public function test_admins_share_conversations_and_usage_history(): void
     {
         $this->signIn('trendy-admin');

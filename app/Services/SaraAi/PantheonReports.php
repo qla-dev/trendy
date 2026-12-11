@@ -17,7 +17,7 @@ class PantheonReports
     {
         return ['type' => 'function', 'function' => [
             'name' => 'trendy_report',
-            'description' => 'Pantheon Trendy: production_status i production_trend broje RN, work_orders traži RN, sales_trend i sales_customers broje narudžbe. sales_delivery_value daje naručenu i preostalu vrijednost bez PDV-a u KM po mjesecu roka isporuke. mj2 je postkalkulacija po proizvodima (4B3), a2i je Postkalkulacija - Lejla po RN i proizvodu s radnicima, worker_activity daje imena radnika i minute po proizvodu ili RN, worker_margin raspodjeljuje proizvodnu maržu iz faktura, prijema i evidentiranih minuta.',
+            'description' => 'Pantheon Trendy: production_status i production_trend broje RN, work_orders traži RN, sales_trend i sales_customers broje narudžbe. sales_delivery_value daje naručenu i preostalu vrijednost bez PDV-a u KM po mjesecu roka isporuke. mj2 je postkalkulacija po proizvodima (4B3), a2i je Postkalkulacija - Lejla po RN i proizvodu s radnicima. worker_margin je izvještaj profitabilnosti i marže s imenima i finansijskim iznosima po radniku. worker_activity je evidencija radnika i minuta po proizvodu ili RN.',
             'parameters' => [
                 'type' => 'object', 'additionalProperties' => false,
                 'required' => ['report', 'from', 'to'],
