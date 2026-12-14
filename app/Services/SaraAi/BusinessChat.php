@@ -3,6 +3,7 @@
 namespace App\Services\SaraAi;
 
 use App\Services\Alkus\InvoiceChatCharts;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
@@ -15,7 +16,12 @@ class BusinessChat
 
     public function answer(array $history, ?callable $onMj2 = null): array
     {
-        $date = now('Europe/Sarajevo')->toDateString();
+        $today = CarbonImmutable::now('Europe/Sarajevo');
+        $date = $today->toDateString();
+        $question = end($history)['content'] ?? '';
+        $period = SalesPeriod::fromQuestion($question, $today);
+        $periodHint = $period === null ? '' : "Traženi period u novom pitanju je {$period['from']} – {$period['to']}. ";
+        $wantsValue = (bool) preg_match('/vrijednost|iznos|bez PDV|finansij|koliko vrijed/iu', $question);
         $messages = array_merge([[
             'role' => 'system',
             'content' => "Ti si SaraAI, asistent za poslovanje Trendy d.o.o. u eNalog.app. Datum u Sarajevu je $date. "
@@ -32,7 +38,10 @@ class BusinessChat
                 .'Za evidenciju ko je radio na artiklu ili nalogu koristi worker_activity. Ako se „koja su to imena radnika?“ odnosi na prethodni obračun marže, ponovi worker_margin s istim filterima. Preuzmi šifru artikla ili broj naloga i period iz razgovora ako ih korisnik ne ponovi. Za broj osoba koristi workers. '
                 .'Raniji MJ2 služi kao kontekst za pitanje o radnicima. Ponovo ga pokreni samo ako korisnik zatraži MJ2. '
                 .'Za broj i vrijednost narudžbi po kupcu koristi sales_customers po datumu narudžbe. Za prvih N po broju narudžbi pošalji top=N u jednom pozivu. '
-                .'Za vrijednost tih kupaca ponovi sales_customers s istim datumima i top. Zadrži utvrđeni kvartal iz razgovora i u odgovoru napiši koje mjesece obuhvata. Zbir prikazanih kupaca je returned_total_km. Za jednog kupca koristi tačan naziv u search. Iznos za sve kupce nikad ne pripisuj pojedinom kupcu. '
+                .'Period iz novog pitanja ima prednost. Raniji period preuzmi samo za nastavak bez novog perioda. Prvi, drugi, treći i četvrti kvartal počinju u januaru, aprilu, julu i oktobru. '
+                .'Posljednji kvartal navedene godine je oktobar–decembar. Posljednji završeni kvartal je prethodni cijeli kvartal. Za tekući kvartal navedi datum presjeka i da je kvartal u toku. '
+                .$periodHint
+                .'Za top kupce u novom periodu ponovo rangiraj kupce pomoću sales_customers. Ako korisnik izričito traži iste kupce u drugom periodu, koristi njihove tačne nazive u search. Zbir prikazanih kupaca je returned_total_km. Iznos za sve kupce nikad ne pripisuj pojedinom kupcu. '
                 .'Za kašnjenje isporuke, npr. „koliko pozicija kasnimo sa isporukom?“, koristi sales_overdue. Bez izričitog perioda izostavi from i to i obuhvati sve rokove, čak i nakon pitanja o kvartalu. '
                 .'Navedi overdue_lines na datum as_of. Izdvoji current_year_lines i starije rokove kao stanje evidencije u Pantheonu. lines u mjesečnom izvještaju broji sve pozicije, a pending_km je iznos u KM. Nijedno ne mjeri kašnjenje. '
                 .'Za mjesečnu vrijednost po roku isporuke i preostalu vrijednost koristi sales_delivery_value. „Interesuje me finansijski“ zadržava mjesece i razliku između naručenog i preostalog iz prethodnog pitanja. Koristi puni mjesec uključujući buduće datume i iznose bez PDV-a u KM. '
@@ -69,7 +78,7 @@ class BusinessChat
                 }
                 $reply = $this->reply($message, $sources, $workOrders, $mj2);
                 if ($sales !== null) {
-                    $reply['suggestions'] = $this->salesSuggestions($sales);
+                    $reply['suggestions'] = $this->salesSuggestions($sales, $wantsValue);
                 }
 
                 return $reply;
@@ -82,6 +91,9 @@ class BusinessChat
                 $arguments = $call['function']['arguments'] ?? null;
                 abort_unless(is_string($id) && ($call['function']['name'] ?? null) === 'trendy_report', 502);
                 $input = is_string($arguments) ? json_decode($arguments, true) : null;
+                if ($period !== null && count($calls) === 1 && is_string($input['report'] ?? null) && str_starts_with($input['report'], 'sales_')) {
+                    $input = $period + $input;
+                }
                 if ($remainingCalls > 0 && $onMj2 !== null && in_array($input['report'] ?? null, Mj2Report::REPORTS, true)) {
                     $onMj2();
                     $onMj2 = null;
@@ -89,12 +101,12 @@ class BusinessChat
                 $result = $remainingCalls-- > 0
                     ? $this->reports->run($input, $sources)
                     : ['error' => 'Dosegnuto je ograničenje upita za ovaj odgovor.'];
-                if (isset($result['error'])) {
-                    $lastError = $result['error'];
-                } else {
-                    $hasResult = true;
-                    if (str_starts_with($result['report'], 'sales_')) {
-                        $sales = $result;
+                $lastError = $result['error'] ?? $lastError;
+                $hasResult = $hasResult || !isset($result['error']);
+                if (str_starts_with($result['report'] ?? '', 'sales_')) {
+                    $sales = $result;
+                    if ($round === 0 && count($calls) === 1 && $period !== null && $this->isCustomerRanking($sales, $question)) {
+                        return $this->customerRanking($sales, $today, $wantsValue);
                     }
                 }
                 if (!empty($result['inline_work_order'])) {
@@ -116,7 +128,42 @@ class BusinessChat
         abort(502, 'SaraAI nije vratila odgovor.');
     }
 
-    private function salesSuggestions(array $sales): array
+    private function isCustomerRanking(array $sales, string $question): bool
+    {
+        return $sales['report'] === 'sales_customers' && isset($sales['top']) && $sales['customer'] === null
+            && !preg_match('/graf|trend|udio|postot|procen|prosje|po mjesec|analiz/iu', $question);
+    }
+
+    private function customerRanking(array $sales, CarbonImmutable $today, bool $withValue): array
+    {
+        $lines = [SalesPeriod::label($sales, $today)];
+        if ($sales['rows'] === []) {
+            $lines[] = 'U ovom periodu nema evidentiranih narudžbi.';
+        } else {
+            $lines[] = 'Kupci su poredani po broju narudžbi evidentiranih u tom periodu.';
+            $table = [
+                '| Kupac | Broj narudžbi |'.($withValue ? ' Vrijednost bez PDV-a (KM) |' : ''),
+                '| --- | ---: |'.($withValue ? ' ---: |' : ''),
+            ];
+            foreach ($sales['rows'] as $row) {
+                $name = $this->tableCell($row->kupac);
+                $amount = $withValue ? ' '.number_format($row->ordered_km, 2, ',', '.').' |' : '';
+                $table[] = "| $name | {$row->broj} |$amount";
+            }
+            $lines[] = implode("\n", $table);
+            if ($withValue) {
+                $lines[] = 'Ukupno za prikazane kupce **'.number_format($sales['returned_total_km'], 2, ',', '.').' KM bez PDV-a**.';
+                if ($sales['missing_rates'] > 0) {
+                    $lines[] = 'Iznosi su nepotpuni jer za neke narudžbe nedostaje kurs.';
+                }
+            }
+        }
+
+        return ['answer' => implode("\n\n", $lines), 'charts' => [], 'sources' => [],
+            'suggestions' => $this->salesSuggestions($sales, $withValue)];
+    }
+
+    private function salesSuggestions(array $sales, bool $withValue): array
     {
         $today = now('Europe/Sarajevo');
         $from = $sales['from'] ?? $today->format('Y-01-01');
@@ -129,7 +176,7 @@ class BusinessChat
             'sales_overdue' => ['label' => 'Kašnjenja isporuke', 'prompt' => "Koliko pozicija svih kupaca sada kasni s isporukom za rokove $period?"],
         ];
         unset($prompts[$sales['report']]);
-        if ($sales['report'] === 'sales_customers' && $sales['customer'] === null && $sales['rows'] !== []) {
+        if ($sales['report'] === 'sales_customers' && !$withValue && $sales['customer'] === null && $sales['rows'] !== []) {
             $count = count($sales['rows']);
             array_unshift($prompts, ['label' => 'Vrijednost narudžbi po kupcu',
                 'prompt' => "Za top $count po broju narudžbi $period prema datumu narudžbe prikaži vrijednost bez PDV-a po kupcu i ukupno."]);
@@ -212,16 +259,19 @@ class BusinessChat
             };
             $cells = [trim((string) $row->nalog) ?: $row->pantheon_key, $row->proizvod, $status,
                 $this->workOrderQuantity($row->planirano), $this->workOrderQuantity($row->proizvedeno)];
-            $cells = array_map(function ($value) {
-                $value = htmlspecialchars(trim((string) $value), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-
-                return strtr($value, ["\r" => ' ', "\n" => ' ', '|' => '&#124;', '\\' => '&#92;',
-                    '[' => '&#91;', ']' => '&#93;', '`' => '&#96;', '_' => '&#95;', '*' => '&#42;', '~' => '&#126;']);
-            }, $cells);
+            $cells = array_map([$this, 'tableCell'], $cells);
             $lines[] = '| '.implode(' | ', $cells).' |';
         }
 
         return implode("\n", $lines);
+    }
+
+    private function tableCell($value): string
+    {
+        $value = htmlspecialchars(trim((string) $value), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        return strtr($value, ["\r" => ' ', "\n" => ' ', '|' => '&#124;', '\\' => '&#92;',
+            '[' => '&#91;', ']' => '&#93;', '`' => '&#96;', '_' => '&#95;', '*' => '&#42;', '~' => '&#126;']);
     }
 
     private function workOrderQuantity($quantity): string

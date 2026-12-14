@@ -5,6 +5,8 @@ namespace Tests\Unit;
 use App\Services\SaraAi\BusinessChat;
 use App\Services\SaraAi\PantheonReports;
 use App\Services\SaraAi\SalesDeliveryValue;
+use App\Services\SaraAi\SalesPeriod;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -132,6 +134,70 @@ class SaraAiPantheonReportsTest extends TestCase
         $this->assertSame(1, $result['missing_rates']);
         $this->assertStringContainsString('top 2 po broju narudžbi', $reply['suggestions'][0]['prompt']);
         $this->assertStringContainsString('2026-07-01 do 2026-09-30', $reply['suggestions'][0]['prompt']);
+    }
+
+    public function test_calendar_quarters_and_last_completed_quarters_are_distinct(): void
+    {
+        $today = CarbonImmutable::parse('2026-12-14', 'Europe/Sarajevo');
+        $q3 = ['from' => '2026-07-01', 'to' => '2026-09-30'];
+        $q4 = ['from' => '2026-10-01', 'to' => '2026-12-31'];
+        $this->assertSame($q3, SalesPeriod::fromQuestion('U posljednjem završenom kvartalu?', $today));
+        $this->assertSame($q3, SalesPeriod::fromQuestion('za 3. kvartal 2026.', $today));
+        foreach (['posljednjeg kvartala 2026', 'zadnji kvartal 2026.', 'četvrti kvartal 2026', 'Q4 2026'] as $phrase) {
+            $this->assertSame($q4, SalesPeriod::fromQuestion($phrase, $today));
+        }
+        $january = $today->addMonth();
+        $this->assertSame($q4, SalesPeriod::fromQuestion('Zadnji zavrseni kvartal', $january));
+        $this->assertStringNotContainsString('u toku', SalesPeriod::label($q4, $january));
+        $this->assertNull(SalesPeriod::fromQuestion('Uporedi Q3 i Q4 2026.', $today));
+        $this->assertNull(SalesPeriod::fromQuestion('Poređenje posljednja dva završena kvartala', $today));
+        $this->assertNull(SalesPeriod::fromQuestion('Koliko vrijede njihove narudžbe?', $today));
+    }
+
+    public function test_rankings_use_the_new_quarter_even_if_the_model_repeats_old_dates(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-14 13:00:00', 'Europe/Sarajevo'));
+        config(['ai-order-scan.openrouter.api_key' => 'test-key']);
+        $db = \Mockery::mock(ConnectionInterface::class);
+        DB::shouldReceive('connection')->with('sara_reports_test')->andReturn($db);
+        $db->shouldReceive('select')->twice()->with(\Mockery::type('string'), ['20260701', '20261001'])
+            ->andReturn([(object) ['kupac' => 'Kupac A', 'broj' => 9, 'ordered_km' => 100, 'missing_rates' => 0]]);
+        $db->shouldReceive('select')->once()->with(\Mockery::type('string'), ['20261001', '20270101'])
+            ->andReturn([(object) ['kupac' => 'Kupac B', 'broj' => 7, 'ordered_km' => 1200.25, 'missing_rates' => 0]]);
+        $sequence = Http::sequence();
+        foreach (['2026-10-01', '2026-07-01', '2026-10-01'] as $wrongStart) {
+            $sequence->push(['choices' => [['message' => ['tool_calls' => [[
+                'id' => 'sales', 'type' => 'function', 'function' => [
+                    'name' => 'trendy_report', 'arguments' => json_encode([
+                        'report' => 'sales_customers', 'from' => $wrongStart, 'to' => '2026-12-31', 'top' => 5,
+                    ]),
+                ],
+            ]]]]]]);
+        }
+        Http::fake(['*' => $sequence]);
+        $chat = app(BusinessChat::class);
+        $history = [['role' => 'user', 'content' => 'Koji kupci imaju najviše narudžbi u posljednjem završenom kvartalu? Prikaži prvih pet s brojem narudžbi.']];
+        $first = $chat->answer($history);
+        $this->assertStringContainsString('3. kvartal 2026. (juli–septembar)', $first['answer']);
+        $this->assertStringContainsString('| Kupac A | 9 |', $first['answer']);
+        $this->assertStringNotContainsString('KM', $first['answer']);
+        $history[] = ['role' => 'assistant', 'content' => $first['answer']];
+
+        $second = $chat->answer([...$history, ['role' => 'user',
+            'content' => 'Kolika je ukupna vrijednost narudžbi top 5 kupaca iz posljednjeg kvartala 2026 bez PDV-a?']]);
+        $this->assertStringContainsString('4. kvartal 2026. (oktobar–decembar)', $second['answer']);
+        $this->assertStringContainsString('Kvartal je u toku. Stanje na 14.12.2026.', $second['answer']);
+        $this->assertStringContainsString('| Kupac B | 7 | 1.200,25 |', $second['answer']);
+        $this->assertStringContainsString('1.200,25 KM bez PDV-a', $second['answer']);
+        $this->assertNotContains('Vrijednost narudžbi po kupcu', array_column($second['suggestions'], 'label'));
+        foreach ($second['suggestions'] as $suggestion) {
+            $this->assertStringContainsString('2026-10-01 do 2026-12-31', $suggestion['prompt']);
+        }
+
+        $followUp = $chat->answer([...$history, ['role' => 'user', 'content' => $first['suggestions'][0]['prompt']]]);
+        $this->assertStringContainsString('3. kvartal 2026. (juli–septembar)', $followUp['answer']);
+        $this->assertStringContainsString('100,00 KM bez PDV-a', $followUp['answer']);
+        Http::assertSentCount(3);
     }
 
     public function test_overdue_counts_each_outstanding_past_due_line_once_across_all_years(): void
