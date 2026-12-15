@@ -149,7 +149,9 @@ export default function ScanHistory({ onSessionExpired, canGenerateInvoice }: {
       loading={result.initialLoading} empty={scans.length ? undefined : result.error
         ? <span role="alert">{result.error.message}</span> : 'Nema aktivnosti za prikaz.'}>
       {scans.map((scan) => <tr key={scan.id}>
-        <th scope="row">{scan.sourceName}</th>
+        <th scope="row">{!scan.isChatReply
+          ? <Link to={`/obrada?scan=${scan.calculationSourceId ?? scan.id}`}>{scan.sourceName}</Link>
+          : scan.sourceName}</th>
         <td>{formatDateTime(scan.historyAt ?? scan.createdAt)}</td>
         <td><span className={scan.workflowStatus === 'duplicate' ? 'status warning' : scan.status === 'completed' ? 'status success' : 'status'}>
           {scan.isChatReply ? 'Odgovor u chatu' : scan.calculationSourceId != null ? 'Proračun iznosa' : scanStatusLabels[scan.workflowStatus ?? scan.status]}</span>

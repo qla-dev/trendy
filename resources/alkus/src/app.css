@@ -210,6 +210,8 @@ main.shell { padding-block: var(--workspace-inset); }
 .workspace-identity .wordmark { font-size: clamp(.91rem, 3.6vw, 1.2rem); }
 .topbar-actions { flex: none; }
 .crumb { padding-left: .65rem; border-left: 1px solid var(--line); margin-left: .15rem; color: var(--muted); font-size: .85rem; font-weight: 550; }
+.crumb-link { color: inherit; text-decoration: none; }
+.crumb-link:hover { color: var(--ink); text-decoration: underline; }
 .workspace-content { padding: var(--workspace-inset); }
 .workspace-page { display: grid; align-content: start; gap: var(--workspace-section-gap); min-width: 0; }
 .optimization-table :is(th, td) { white-space: normal; }

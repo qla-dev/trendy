@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowUp, ArrowUpDown, FileScan, ReceiptText, SlidersHorizontal } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, BadgeCheck, ChevronDown, FileScan, FileText, ReceiptText, SlidersHorizontal } from 'lucide-react';
 import { api, ApiError, postApi, invoiceNumber, type InvoiceDetail, type InvoiceDocumentLine, type InvoicePage } from './api';
-import { formatDate, formatNumber, invoiceStatusLabel } from './format';
+import { formatDate, formatNumber, invoiceStatusClass, invoiceStatusLabel } from './format';
 import './order-dashboard.css';
 
 import InvoiceFilters from './InvoiceFilters';
-import { ExportButton, HeaderSearch, RecordTable, ScreenHeader } from './records';
+import { ExportButton, FilterPopover, HeaderSearch, RecordTable, ScreenHeader } from './records';
 import { fetchExport } from './tableExport';
 import { collectRows, InfiniteTail, useInfinitePages } from './InfiniteList';
 import { useDisplayedContent } from './contentTransition';
 import { checkGross, checkInvoice, checkLine, invoiceCheckLabel, InvoiceCheck, InvoiceTotalChecks, parseInvoiceAmount } from './InvoiceChecks';
+import { InvoiceOriginalPanel } from './InvoiceOriginalPanel';
 
 function useInvoiceData<T>(path: string) {
   const [result, setResult] = useState<{ path: string; data?: T; error?: Error }>();
@@ -108,7 +109,7 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
                       <td>{display(invoice.acDoc1)}</td>
                       <td><span className="status">{data?.types[invoice.acDocType.trim()]}</span></td>
                       <td>{invoice.origin ?? 'Pantheon'}</td>
-                      <td><span className={invoice.acVerifyStatus?.trim() === 'P' ? 'status success' : 'status'}>
+                      <td><span className={`status ${invoiceStatusClass(invoice.acVerifyStatus)}`}>
                         {invoiceStatusLabel(invoice.acVerifyStatus)}
                       </span></td>
                       <td>{display(invoice.acCurrency)}</td>
@@ -179,20 +180,45 @@ export function InvoiceDocument({ onSessionExpired, token }: { onSessionExpired:
   const document = result?.data?.document;
   const invoice = document?.invoice;
   const [search, setSearch] = useState('');
-  const [statusOverride, setStatusOverride] = useState<string>();
+  const statusButton = useRef<HTMLButtonElement>(null);
+  const [statusAnchor, setStatusAnchor] = useState<HTMLButtonElement>();
+  const [statusSelection, setStatusSelection] = useState<{ key: string | undefined; value: string | null }>();
   const [statusPending, setStatusPending] = useState(false);
   const [statusError, setStatusError] = useState('');
-  const currentStatus = statusOverride ?? invoice?.acVerifyStatus?.trim() ?? '';
-  useEffect(() => { setStatusOverride(undefined); setStatusError(''); }, [key]);
+  const [panelMode, setPanelMode] = useState<'document' | 'note' | null>(null);
+  const [noteSelection, setNoteSelection] = useState<{ key: string; note: string | null }>();
+  const [notePending, setNotePending] = useState(false);
+  const [noteError, setNoteError] = useState('');
+  const currentStatus = statusSelection && statusSelection.key === key ? statusSelection.value ?? '' : invoice?.acVerifyStatus?.trim() ?? '';
+  useEffect(() => { setStatusSelection(undefined); setStatusAnchor(undefined); setStatusError(''); }, [key]);
+  useEffect(() => { setPanelMode(null); setNoteSelection(undefined); setNoteError(''); }, [key]);
+  const currentNote = noteSelection && noteSelection.key === key ? noteSelection.note ?? '' : document?.note ?? '';
 
-  async function toggleStatus() {
+  async function saveNote(value: string) {
+    if (!invoice || notePending) return;
+    setNotePending(true);
+    setNoteError('');
+    try {
+      const path = document?.scanId != null
+        ? `scans/${document.scanId}/note` : `invoices/${encodeURIComponent(key ?? '')}/note`;
+      const updated = await postApi<{ note: string | null }>(path, token, { note: value.trim() || null });
+      setNoteSelection({ key: key ?? '', note: updated.note });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) onSessionExpired();
+      else setNoteError(error instanceof ApiError ? error.message : 'Napomenu nije moguće sačuvati.');
+    } finally {
+      setNotePending(false);
+    }
+  }
+
+  async function changeStatus(next: string | null) {
     if (!invoice || statusPending) return;
-    const next = currentStatus === 'P' ? 'N' : 'P';
     setStatusPending(true);
     setStatusError('');
     try {
-      const updated = await postApi<{ status: string }>(`invoices/${encodeURIComponent(key ?? '')}/status`, token, { status: next });
-      setStatusOverride(updated.status);
+      const updated = await postApi<{ status: string | null }>(`invoices/${encodeURIComponent(key ?? '')}/status`, token, { status: next });
+      setStatusSelection({ key, value: updated.status });
+      setStatusAnchor(undefined);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onSessionExpired();
       else setStatusError(error instanceof ApiError ? error.message : 'Status nije moguće promijeniti.');
@@ -210,12 +236,10 @@ export function InvoiceDocument({ onSessionExpired, token }: { onSessionExpired:
   const orderLinks = (line: InvoiceDocumentLine) => (document?.links[line.anQId] ?? []).map((link) =>
     `${link.acLnkKey.trim()} / ${link.anLnkNo} · ${formatNumber(link.anQty, 0, 6)}`);
   const summary = [
-    ['Dobavljač', invoice && display(invoice.acIssuer)],
     ['Referenca', invoice && display(invoice.acDoc1)],
-    ['Datum unosa u Pantheon', invoice && formatDate(invoice.adTimeIns)],
+    ['Unos u Pantheon', invoice && formatDate(invoice.adTimeIns)],
     ['Datum dokumenta', invoice && formatDate(invoice.adDate)],
     ['Dospijeće valute', invoice && formatDate(invoice.adDateDue)],
-    ['Status', invoice && invoiceStatusLabel(currentStatus)],
     ...(discount ? [
       ['Dodatni rabat (%)', formatLineValue(discount.pct, 'percent', currency)],
       ['Dodatni rabat', formatLineValue(discount.amount, 'money', currency)],
@@ -226,18 +250,16 @@ export function InvoiceDocument({ onSessionExpired, token }: { onSessionExpired:
   ];
   return (
     <section className="workspace-page">
-      <ScreenHeader icon={ReceiptText} title={invoice ? invoiceNumber(invoice) : key ?? 'Faktura'} description={invoice ? result?.data?.types[invoice.acDocType.trim()] : undefined}>
+      <ScreenHeader icon={ReceiptText} title={invoice ? invoiceNumber(invoice) : key ?? 'Faktura'} description={invoice ? display(invoice.acIssuer) : undefined}
+        breadcrumbs={<><Link to={'/fakture' + (state?.listSearch ?? '')}>Ulazne fakture</Link><span aria-hidden="true">›</span>
+          <span>{invoice ? invoiceNumber(invoice) : key ?? 'Faktura'}</span></>}>
         <HeaderSearch label="Pretraži stavke…" value={search} onSearch={setSearch} />
-        <Link className="button secondary" to={'/fakture' + (state?.listSearch ?? '')}>
-          <ReceiptText size={17} aria-hidden="true" />Ulazne fakture
-        </Link>
-        {document?.scanId != null && <Link className="button secondary" to={`/obrada?scan=${document.scanId}`} target="_blank" rel="noopener">
-          <FileScan size={17} aria-hidden="true" />Orderflow sken
-        </Link>}
-        {invoice && document?.statusChangeEnabled && <button type="button" className="button secondary" disabled={statusPending}
-          aria-busy={statusPending || undefined} title="Promijeni status potvrde u Pantheonu" onClick={toggleStatus}>
-          {statusPending ? 'Mijenjam…' : currentStatus === 'P' ? 'Označi kao nepotvrđen' : 'Označi kao potvrđen'}
-        </button>}
+        <button type="button" className="button secondary" disabled={!document?.source?.hasSource}
+          title={!document?.source?.hasSource ? 'Originalni dokument nije skeniran u Orderflowu.' : 'Prikaži originalni dokument'}
+          onClick={() => setPanelMode('document')}><FileScan size={17} aria-hidden="true" />Originalni dokument</button>
+        <button type="button" className="button secondary" disabled={!invoice} onClick={() => { setNoteError(''); setPanelMode('note'); }}>
+          <FileText size={17} aria-hidden="true" />Napomena
+        </button>
         <ExportButton disabled={!lines.length} title="Stavke dokumenta" filename={`alkus-${key}-stavke`}
           getData={() => ({ columns: headings,
             rows: lines.map((line) => {
@@ -246,6 +268,31 @@ export function InvoiceDocument({ onSessionExpired, token }: { onSessionExpired:
                 invoiceCheckLabel(checkGross(amounts).state), orderLinks(line).join('\n') || null];
             }),
           })} />
+        {invoice && document?.statusChangeEnabled && <button ref={statusButton} type="button"
+          className={`button status invoice-status-trigger ${invoiceStatusClass(currentStatus)}`}
+          disabled={statusPending} aria-busy={statusPending || undefined} aria-haspopup="dialog"
+          aria-expanded={Boolean(statusAnchor)} aria-controls={statusAnchor ? 'pantheon-status-options' : undefined}
+          title="Promijeni status u Pantheonu"
+          onClick={() => setStatusAnchor(statusAnchor ? undefined : statusButton.current ?? undefined)}>
+          {statusPending ? 'Mijenjam…' : invoiceStatusLabel(currentStatus)}
+          <ChevronDown className="invoice-status-chevron" size={15} aria-hidden="true" />
+        </button>}
+        {invoice && statusAnchor && <FilterPopover anchor={statusAnchor} id="pantheon-status-options" title="Status u Pantheonu"
+          icon={BadgeCheck} onClose={() => setStatusAnchor(undefined)}>
+          <div className="pantheon-status-options" role="group" aria-label="Status u Pantheonu">
+            {([
+              { value: 'P', label: 'Potvrđen' },
+              { value: 'N', label: 'Nepotvrđen' },
+              { value: null, label: 'Bez statusa' },
+            ] as const).map((option) => <button key={option.value ?? 'empty'} type="button"
+              className={`status ${invoiceStatusClass(option.value)}`}
+              aria-pressed={currentStatus === (option.value ?? '')}
+              data-filter-focus={currentStatus === (option.value ?? '') ? '' : undefined}
+              onClick={() => void changeStatus(option.value)}>
+              {option.label}
+            </button>)}
+          </div>
+        </FilterPopover>}
       </ScreenHeader>
         {(!result || invoice) && (
             <dl className="summary panel invoice-panel" aria-busy={!result}>
@@ -255,10 +302,6 @@ export function InvoiceDocument({ onSessionExpired, token }: { onSessionExpired:
             </dl>
         )}
         {statusError && <p className="notice" role="alert">{statusError}</p>}
-        {document?.note && <div className="panel invoice-note-display">
-          <h3>Napomena</h3>
-          <p>{document.note}</p>
-        </div>}
         <InvoiceTotalChecks totals={verification} loading={!result} recordedLabel="Pantheon" />
               <RecordTable title="Stavke dokumenta" headings={headings} className="invoice-table" loading={!result}
                 empty={result?.error ? <ErrorNotice error={result.error} onSessionExpired={onSessionExpired} />
@@ -281,6 +324,9 @@ export function InvoiceDocument({ onSessionExpired, token }: { onSessionExpired:
                   );
                 })}
               </RecordTable>
+      {panelMode && <InvoiceOriginalPanel key={`${key}-${panelMode}`} scan={document?.source ?? undefined} mode={panelMode}
+        note={currentNote} notePending={notePending} noteError={noteError} onSaveNote={(value) => void saveNote(value)}
+        onClose={() => setPanelMode(null)} />}
     </section>
   );
 }

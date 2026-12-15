@@ -32,9 +32,23 @@ function WarehouseArticleDialog({ token, warehouse, onSaved, onClose, onSessionE
   const [form, setForm] = useState<ArticleForm>({ code: '', name: '', unit: '', vatPct: '17' });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [autoCodePreview, setAutoCodePreview] = useState('');
+  const [codePreviewError, setCodePreviewError] = useState(false);
   const name = form.name.trim();
   const unit = form.unit.trim();
   const canSave = Boolean(name && unit);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api<{ code: string }>('warehouse/article-code-preview', { signal: controller.signal }).then((result) => {
+      if (!controller.signal.aborted) setAutoCodePreview(result.code);
+    }).catch((failure: Error) => {
+      if (controller.signal.aborted) return;
+      if (failure instanceof ApiError && [401, 419].includes(failure.status)) onSessionExpired();
+      else setCodePreviewError(true);
+    });
+    return () => controller.abort();
+  }, [onSessionExpired]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -59,7 +73,7 @@ function WarehouseArticleDialog({ token, warehouse, onSaved, onClose, onSessionE
       <div><dt>Skladište</dt><dd>{warehouse}</dd></div>
       <div><dt>Početno stanje</dt><dd>0</dd></div>
       <div><dt>Artikal</dt><dd>{name || '—'}</dd></div>
-      <div><dt>Šifra artikla</dt><dd>{form.code.trim() || 'Automatska'}</dd></div>
+      <div><dt>Šifra artikla</dt><dd>{form.code.trim() || autoCodePreview || (codePreviewError ? 'Pri čuvanju' : 'Učitavanje…')}</dd></div>
     </dl>
     <label htmlFor="article-code">Šifra (opcionalno)</label>
     <input id="article-code" maxLength={16} disabled={pending} placeholder="Automatski (MAT…)"
@@ -77,7 +91,9 @@ function WarehouseArticleDialog({ token, warehouse, onSaved, onClose, onSessionE
           <option value="17">17%</option><option value="0">0%</option>
         </select></div>
     </div>
-    <p className="muted">Artikal se dodaje u Pantheon šifrarnik i evidentira u skladištu (stanje 0).</p>
+    <p className="muted" title="Artikal se dodaje u Pantheon šifrarnik i evidentira u skladištu (stanje 0).">
+      Artikal se dodaje u Pantheon šifrarnik i evidentira u skladištu (stanje 0).
+    </p>
     {error && <p className="notice" role="alert">{error}</p>}
     <footer className="stock-adjustment-actions">
       <button type="button" className="button secondary" data-dialog-dismiss disabled={pending}>Zatvori</button>

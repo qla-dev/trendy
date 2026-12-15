@@ -55,7 +55,7 @@ function SupplierCodeDialog({ token, supplier, onSaved, onClose, onSessionExpire
     <label htmlFor="supplier-code">Šifra dobavljača</label>
     <input data-dialog-select id="supplier-code" value={value} maxLength={30} required disabled={pending}
       aria-invalid={!next} onChange={(event) => setValue(event.target.value)} />
-    <p className="muted">Šifra se mijenja u Pantheon šifrarniku dobavljača.</p>
+    <p className="muted" title="Šifra se mijenja u Pantheon šifrarniku dobavljača.">Šifra se mijenja u Pantheon šifrarniku dobavljača.</p>
     {error && <p className="notice" role="alert">{error}</p>}
     <footer className="stock-adjustment-actions">
       <button type="button" className="button secondary" data-dialog-dismiss disabled={pending}>Zatvori</button>

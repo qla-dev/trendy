@@ -41,7 +41,7 @@ function ArticleRenameDialog({ token, code, name, onSaved, onClose, onSessionExp
     <label htmlFor="article-rename">Naziv artikla</label>
     <input data-dialog-select id="article-rename" value={value} maxLength={80} required disabled={pending}
       aria-invalid={!next} onChange={(event) => setValue(event.target.value)} />
-    <p className="muted">Naziv se mijenja u Pantheon šifrarniku i vrijedi za sve dokumente.</p>
+    <p className="muted" title="Naziv se mijenja u Pantheon šifrarniku i vrijedi za sve dokumente.">Naziv se mijenja u Pantheon šifrarniku i vrijedi za sve dokumente.</p>
     {error && <p className="notice" role="alert">{error}</p>}
     <footer className="stock-adjustment-actions">
       <button type="button" className="button secondary" data-dialog-dismiss disabled={pending}>Zatvori</button>

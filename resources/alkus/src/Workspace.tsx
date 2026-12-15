@@ -9,7 +9,7 @@ import { DropdownSkeleton } from './records';
 import { useSuppliers } from './SupplierPicker';
 import { InfiniteTail } from './InfiniteList';
 import type { ConversationSummary } from './Chat';
-import { formatDate, formatDateTime } from './format';
+import { formatDate, formatDateTime, formatPantheonKeyInput } from './format';
 import { scanStatusLabels, type ScanSummary } from './ScanHistory';
 import { ThemeToggle } from './ThemeToggle';
 import type { RecentWarehouseArticles } from './Warehouse';
@@ -35,7 +35,7 @@ function contentKey({ pathname, search }: Location, conversationId: string) {
   return pathname;
 }
 
-export function Workspace({ user, busy, onLogout, onSessionExpired, conversations, conversationId, scanUsageRevision,
+export function Workspace({ user, busy, onLogout, onSessionExpired, conversations, conversationId, scanUsageRevision, breadcrumb,
   conversationsLoading, conversationsError, onOpenConversation, onNewConversation, onLogin, children }: {
   user: Session['user'];
   busy: boolean;
@@ -46,6 +46,7 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
   conversationsLoading?: boolean;
   conversationsError?: string;
   scanUsageRevision: number;
+  breadcrumb?: string;
   onOpenConversation: (id: string) => void;
   onNewConversation: () => void;
   onLogin?: () => void;
@@ -86,6 +87,12 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
   const usesViewport = isChat || isExtraction;
   const activePath = isChat ? '/' : isExtraction ? '/historija-skeniranja' : pageLocation.pathname;
   const active = navigation.find(({ to }) => to === activePath) ?? navigation[0];
+  const invoiceKey = !isExtraction && /^\/fakture\/([^/]+)$/.exec(pageLocation.pathname)?.[1];
+  const currentBreadcrumb = breadcrumb || (invoiceKey ? formatPantheonKeyInput(decodeURIComponent(invoiceKey)) : '');
+  const extractionScan = isExtraction ? new URLSearchParams(pageLocation.search).get('scan') : null;
+  const sectionHref = isExtraction
+    ? extractionScan ? `/obrada?scan=${encodeURIComponent(extractionScan)}` : '/obrada'
+    : invoiceKey ? '/fakture' : active.to;
   const docked = Boolean(user) && dockPreference && canDock;
   const dockedSection = dockPreview?.locationKey === location.key ? dockPreview.section : active.to;
   const panelSection = user ? (docked ? dockedSection : hovered ?? opened) : null;
@@ -445,7 +452,8 @@ export function Workspace({ user, busy, onLogout, onSessionExpired, conversation
       <div className="workspace-main">
         <header className="workspace-topbar">
           <div className="workspace-identity"><Link to="/" className="wordmark">Orderflow<span>.ai</span></Link>
-            {!docked && <span className="crumb">{isExtraction ? 'AI obrada' : active.label}</span>}</div>
+            {!docked && <span className="crumb"><Link className="crumb-link" to={sectionHref}>{isExtraction ? 'AI obrada' : active.label}</Link>
+              {currentBreadcrumb && <> <span aria-hidden="true">›</span> {currentBreadcrumb}</>}</span>}</div>
           <div className="topbar-actions">
             <ThemeToggle />
             {user ? <>

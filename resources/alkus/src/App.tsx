@@ -85,8 +85,13 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession, 
   const [conversationError, setConversationError] = useState<{ id: string; message: string }>();
   const [conversationRevision, setConversationRevision] = useState(0);
   const navigate = useNavigate();
+  const location = useLocation();
   const refreshUsage = () => setScanUsageRevision((revision) => revision + 1);
   const selectedConversation = conversations.find(({ id }) => id === conversationId);
+  const selectedScanId = new URLSearchParams(location.search).get('scan');
+  const selectedReview = selectedScanId ? reviews.find(({ id }) => id === selectedScanId) : undefined;
+  const extractionBreadcrumb = location.pathname === '/obrada' && selectedReview
+    ? selectedReview.draft.reference?.trim() || selectedReview.scan.invoice?.number || selectedReview.scan.sourceName : undefined;
   const needMessages = Boolean(selectedConversation && !selectedConversation.messages);
 
   useEffect(() => {
@@ -150,7 +155,7 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession, 
   return (
     <Workspace user={session.user} busy={busy} onLogout={signOut} onSessionExpired={expireSession}
       conversations={conversations} conversationId={conversationId} conversationsLoading={conversationsLoading} conversationsError={conversationsError}
-      scanUsageRevision={scanUsageRevision}
+      scanUsageRevision={scanUsageRevision} breadcrumb={extractionBreadcrumb}
       onOpenConversation={openConversation} onNewConversation={startConversation}>
       {(location, actionSlot, displayedConversationId) => {
         const displayedConversation = conversations.find(({ id }) => id === displayedConversationId);

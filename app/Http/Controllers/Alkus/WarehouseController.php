@@ -73,6 +73,14 @@ class WarehouseController extends Controller
         return response()->json($article)->header('Cache-Control', 'private, no-store');
     }
 
+    public function articleCodePreview(Request $request, PantheonInvoiceArticles $articles)
+    {
+        $user = Auth::guard('alkus')->user();
+        abort_unless($user?->canAccessApplication('alkus'), 403);
+
+        return response()->json(['code' => $articles->nextItemCodePreview()])->header('Cache-Control', 'private, no-store');
+    }
+
     public function history(Request $request, PantheonInvoices $pantheon, WarehouseStockHistory $history)
     {
         $filter = $request->validate(self::FILTERS + ['page' => 'nullable|integer|min:1|max:10000', 'source' => 'nullable|in:manual,invoice']);

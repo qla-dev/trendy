@@ -66,6 +66,16 @@ class PantheonInvoiceArticles
         return $this->pantheon->db()->getDatabaseName() === PantheonInvoices::TEST_DATABASE;
     }
 
+    /** Return the next MAT code using the same sequence logic as article creation. */
+    public function nextItemCodePreview(): string
+    {
+        abort_unless($this->canCreate(), 403, 'Pregled automatske šifre je dostupan samo u Alkus testnoj bazi.');
+        $db = $this->pantheon->db();
+        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === PantheonInvoices::TEST_DATABASE, 403);
+
+        return self::ITEM_CODE_PREFIX.str_pad((string) ($this->maxItemSequence($db) + 1), 5, '0', STR_PAD_LEFT);
+    }
+
     /**
      * Rename an existing Pantheon catalog article. Test database only, idempotent and
      * guarded by the same application lock used when creating catalog articles.

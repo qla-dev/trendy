@@ -14,7 +14,14 @@ export function invoiceStatusLabel(value: string | null | undefined) {
   const code = value?.trim();
   if (code === 'P') return 'Potvrđen';
   if (code === 'N') return 'Nepotvrđen';
-  return code || '—';
+  return code || 'Bez statusa';
+}
+
+export function invoiceStatusClass(value: string | null | undefined) {
+  const code = value?.trim();
+  if (code === 'P') return 'success';
+  if (code === 'N') return 'warning';
+  return '';
 }
 
 export function formatMonth(value: string, includeYear = true) {

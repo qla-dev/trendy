@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, Calculator, Check, ChevronDown, FileScan, FileText, LoaderCircle, Package, Percent, Rocket, Truck, UploadCloud, X } from 'lucide-react';
+import { Bot, Calculator, Check, ChevronDown, Coins, FileScan, FileText, LoaderCircle, Package, Percent, Rocket, Truck, UploadCloud, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError, postApi, postWithProgress, uploadApi } from './api';
 import type { ChatMessage } from './Chat';
@@ -56,6 +56,30 @@ const POPULAR_CURRENCIES = ['KM', 'BAM', 'EUR', 'USD', 'HRK', 'RSD', 'CHF', 'GBP
 function currencyOptions(current: string): string[] {
   const value = current.trim();
   return value && !POPULAR_CURRENCIES.includes(value) ? [value, ...POPULAR_CURRENCIES] : POPULAR_CURRENCIES;
+}
+
+function InvoiceCurrencyBadge({ value, locked, onChange }: {
+  value: string; locked: boolean; onChange: (value: string) => void;
+}) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  const id = 'invoice-currency-options';
+
+  return <>
+    <button type="button" className="status invoice-discount-badge" aria-label={`Valuta: ${value || 'nije odabrana'}`}
+      aria-haspopup="dialog" aria-expanded={Boolean(anchor)} aria-controls={anchor ? id : undefined} disabled={locked}
+      onClick={(event) => setAnchor(anchor ? undefined : event.currentTarget)}>
+      <Coins size={14} aria-hidden="true" />Valuta · {value || '—'}<ChevronDown size={13} aria-hidden="true" />
+    </button>
+    {anchor && <FilterPopover anchor={anchor} id={id} icon={Coins} title="Valuta" onClose={() => setAnchor(undefined)}>
+      <div className="filter-options" role="group" aria-label="Valuta">
+        {currencyOptions(value).map((code, index) => <button key={code} type="button"
+          aria-pressed={code === value} data-filter-focus={code === value || (value === '' && index === 0) ? '' : undefined}
+          onClick={() => { onChange(code); setAnchor(undefined); anchor.focus({ preventScroll: true }); }}>
+          <Coins size={16} aria-hidden="true" /><span>{code}</span>{code === value && <Check size={16} aria-hidden="true" />}
+        </button>)}
+      </div>
+    </FilterPopover>}
+  </>;
 }
 const maxUploadSize = 10 * 1024 * 1024;
 const allowedMimeTypes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
@@ -207,7 +231,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const [scanPhase, setScanPhase] = useState<ScanPhase>('uploading');
   const [uploadProgress, setUploadProgress] = useState(0);
   const [newInvoiceTransition, setNewInvoiceTransition] = useState<'exit' | 'enter'>();
-  const [documentScanId, setDocumentScanId] = useState<number | null>(null);
+  const [sidebarMode, setSidebarMode] = useState<{ scanId: number; mode: 'document' | 'note' } | null>(null);
   const [scanChat, setScanChat] = useState<{ id: string; label: string; question: string }>();
   const [directoryPicker, setDirectoryPicker] = useState<{ reviewId: string; field: 'supplier' }
     | { reviewId: string; field: 'article'; index: number }>();
@@ -248,7 +272,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const transferOption = transferPreview?.options?.find((option) => option.type === documentType);
   const openScanChat = scanChat?.id === review?.id ? scanChat : undefined;
   const openDirectory = directoryPicker?.reviewId === review?.id ? directoryPicker : undefined;
-  const documentOpen = review?.scan.id === documentScanId;
+  const documentOpen = review?.scan.id === sidebarMode?.scanId && sidebarMode?.mode === 'document';
+  const noteOpen = review?.scan.id === sidebarMode?.scanId && sidebarMode?.mode === 'note';
   const lines = review?.draft.lines.map((line, index) => ({ line, index })).filter(({ line, index }) =>
     [line.code, line.name, line.unit, line.page, index + 1].some((value) => String(value ?? '').toLocaleLowerCase().includes(search.toLocaleLowerCase()))) ?? [];
   const headings = invoiceLineHeadings;
@@ -267,6 +292,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const content = useRef<HTMLDivElement>(null);
   const completedScan = useRef<string | null>(null);
   const documentButton = useRef<HTMLButtonElement>(null);
+  const noteButton = useRef<HTMLButtonElement>(null);
   const scanChatButton = useRef<HTMLButtonElement>(null);
   const requestId = useRef('');
   const uploadLocked = pending;
@@ -484,8 +510,9 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   }
 
   function closeDocument() {
-    setDocumentScanId(null);
-    documentButton.current?.focus({ preventScroll: true });
+    const wasNote = sidebarMode?.mode === 'note';
+    setSidebarMode(null);
+    (wasNote ? noteButton.current : documentButton.current)?.focus({ preventScroll: true });
   }
 
   function closeScanChat() {
@@ -537,8 +564,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
     if (currentStep === 4) void checkArticles(updated, false);
   }
 
-  async function saveNote(review: Review) {
-    const current = noteEdit?.id === review.id ? noteEdit.text : (review.scan.note ?? '');
+  async function saveNote(review: Review, draft?: string) {
+    const current = draft ?? (noteEdit?.id === review.id ? noteEdit.text : (review.scan.note ?? ''));
     const value = current.trim() === '' ? null : current.trim();
     if (value === (review.scan.note ?? null)) {
       setNoteEdit(undefined);
@@ -559,7 +586,6 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   }
 
   async function confirmReview(review: Review) {
-    await saveNote(review);
     await checkArticles(review, false);
   }
 
@@ -570,7 +596,6 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
 
   async function transferExpense(review: Review, option: TransferOption) {
     if (transferring) return;
-    await saveNote(review);
     setTransferDialogId(undefined);
     setTransferError(undefined);
     setTransferWritten(0);
@@ -603,8 +628,13 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
           })} />
         <button ref={documentButton} type="button" className="button secondary" disabled={!review?.scan.hasSource}
           aria-expanded={documentOpen} aria-controls={documentOpen ? 'invoice-original-panel' : undefined}
-          onClick={() => { if (documentOpen) closeDocument(); else if (review) setDocumentScanId(review.scan.id); }}>
+          onClick={() => { if (documentOpen) closeDocument(); else if (review) setSidebarMode({ scanId: review.scan.id, mode: 'document' }); }}>
           <FileText size={16} aria-hidden="true" /> Originalni dokument
+        </button>
+        <button ref={noteButton} type="button" className="button secondary" disabled={!review}
+          aria-expanded={noteOpen} aria-controls={noteOpen ? 'invoice-original-panel' : undefined}
+          onClick={() => { if (noteOpen) closeDocument(); else if (review) { setNoteError(''); setSidebarMode({ scanId: review.scan.id, mode: 'note' }); } }}>
+          <FileText size={16} aria-hidden="true" /> Napomena
         </button>
       </ScreenHeader>
       {actionSlot && createPortal(<button type="button" className="button primary topbar-action"
@@ -613,7 +643,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             picker.current?.click();
             return;
           }
-          setDocumentScanId(null);
+          setSidebarMode(null);
           setError('');
           if (prefersReducedMotion()) {
             openIntake();
@@ -704,7 +734,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
       {loadingReview && <section className="panel review-panel invoice-review-loading" aria-busy="true">
           <h2>AI nacrt</h2>
           <div className="draft-fields" aria-hidden="true">
-            {Object.entries(headerFields).map(([key, label]) => <div key={key} className="draft-field-skeleton">
+            {Object.entries(headerFields).filter(([key]) => key !== 'currency').map(([key, label]) => <div key={key} className="draft-field-skeleton">
               <span>{label}</span><span className="skeleton-cell" />
             </div>)}
           </div>
@@ -713,6 +743,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             <div className="section-heading">
               <h2>AI nacrt</h2>
               <div className="invoice-draft-badges">
+                <InvoiceCurrencyBadge value={(review.draft.currency ?? '').trim()} locked={draftLocked}
+                  onChange={(value) => edit(review, 'currency', value)} />
                 <InvoiceDiscountBadge key={review.id} draft={review.draft} locked={draftLocked} onApply={(discount) => {
                   setTransferError(undefined);
                   onChange({ ...review, checked: false, draft: { ...review.draft, ...discount } });
@@ -723,6 +755,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
             <div className="draft-fields">
               {Object.entries(headerFields).map(([field, label]) => {
                 const key = field as keyof typeof headerFields;
+                if (key === 'currency') return null;
                 const value = review.draft[key];
                 const update = (next: string) => edit(review, key, next);
                 if (key === 'supplier') return <div key={key} className="draft-supplier-field">
@@ -737,16 +770,6 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
                     </button>
                   </div>
                 </div>;
-                if (key === 'currency') {
-                  const current = ((value as string | null) ?? '').trim();
-                  return <label key={key}>{label}
-                    <select className="invoice-currency-select" value={current} disabled={draftLocked}
-                      onChange={(event) => update(event.target.value)}>
-                      {current === '' && <option value="">—</option>}
-                      {currencyOptions(current).map((code) => <option key={code} value={code}>{code}</option>)}
-                    </select>
-                  </label>;
-                }
                 return <label key={key}>{label}
                   {key === 'date' || key === 'dueDate' ? <DateField label={label} value={(value as string | null) ?? ''} onChange={update} disabled={draftLocked} />
                     : numeric.has(key) ? <DecimalField value={(value ?? null) as number | null} onChange={update} disabled={draftLocked} />
@@ -754,15 +777,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
                 </label>;
               })}
             </div>
-            <div className="invoice-note">
-              <label htmlFor="invoice-note-field">Napomena (interno)</label>
-              <textarea id="invoice-note-field" maxLength={2000} rows={2}
-                placeholder="Npr. Materijal za projekat kompanije MAD SOLUTIONS Istra."
-                value={noteText} disabled={noteSaving}
-                onChange={(event) => { setNoteError(''); setNoteEdit({ id: review.id, text: event.target.value }); }} />
-              <span className="muted">Napomena se prikazuje uz fakturu, ali se ne prenosi u Pantheon. Sprema se kada potvrdite provjeru.</span>
-              {noteError && <p className="notice" role="alert">{noteError}</p>}
-            </div>
+
       </section>}
       {(review || loadingReview) && <>
         <InvoiceTotalChecks totals={totals} loading={loadingReview} />
@@ -864,8 +879,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
           <button ref={scanChatButton} type="button" className="button secondary" aria-haspopup="dialog"
             aria-expanded={Boolean(openScanChat)} aria-controls={openScanChat ? 'scan-chat-sidebar' : undefined}
             onClick={() => askAboutScan(review)}><Bot size={17} aria-hidden="true" />Pitaj LaraAI</button>
-          {currentStep === 3 && <button className="button primary" type="button" disabled={!review.draft.lines.length || draftLocked || noteSaving}
-            onClick={() => void confirmReview(review)}>{checkingArticles || noteSaving ? 'Provjera artikala…' : 'Potvrdi provjeru'}</button>}
+          {currentStep === 3 && <button className="button primary" type="button" disabled={!review.draft.lines.length || draftLocked}
+            onClick={() => void confirmReview(review)}>{checkingArticles ? 'Provjera artikala…' : 'Potvrdi provjeru'}</button>}
           {currentStep === 4 && hasMissingArticles && !review.articleCreationEnabled &&
             <p className="muted">Upis artikala je dostupan samo u Alkus testnoj bazi.</p>}
           {currentStep === 4 && <button className="button primary" type="button"
@@ -925,7 +940,9 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
         selectedId={review.draft.lines[openDirectory.index]?.pantheonCode ?? undefined}
         onSelect={(item) => selectArticle(review, openDirectory.index, item)}
         onSessionExpired={onSessionExpired} onClose={() => setDirectoryPicker(undefined)} />}
-      {documentOpen && review && <InvoiceOriginalPanel key={review.scan.id} scan={review.scan} onClose={closeDocument} />}
+      {review && (documentOpen || noteOpen) && <InvoiceOriginalPanel key={`${review.scan.id}-${sidebarMode?.mode}`}
+        scan={review.scan} mode={sidebarMode?.mode} note={noteText} notePending={noteSaving} noteError={noteError}
+        onSaveNote={(value) => void saveNote(review, value)} onClose={closeDocument} />}
       {openScanChat && review && <ScanChatSidebar key={review.id} token={token} scanLabel={openScanChat.label} question={openScanChat.question}
         context={draftContext(review)} onClose={closeScanChat} onMessages={onChatMessages}
         onSessionExpired={onSessionExpired} onReplyCompleted={onScanCompleted} />}

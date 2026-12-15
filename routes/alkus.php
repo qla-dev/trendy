@@ -20,6 +20,7 @@ Route::middleware('alkus')->prefix('api')->name('api.')->group(function () {
         Route::get('profile/database', [ProfileController::class, 'database'])->name('profile.database');
         Route::get('invoices', [InvoiceController::class, 'index'])->name('invoices');
         Route::get('warehouse', WarehouseController::class)->name('warehouse');
+        Route::get('warehouse/article-code-preview', [WarehouseController::class, 'articleCodePreview'])->name('warehouse.article-code-preview');
         Route::post('warehouse', [WarehouseController::class, 'store'])->name('warehouse.store');
         Route::get('warehouse/history', [WarehouseController::class, 'history'])->name('warehouse.history');
         Route::get('warehouse/export', [WarehouseController::class, 'export'])->name('warehouse.export');
@@ -39,6 +40,8 @@ Route::middleware('alkus')->prefix('api')->name('api.')->group(function () {
             ->where('key', '[A-Za-z0-9]{1,20}')->name('invoices.show');
         Route::post('invoices/{key}/status', [InvoiceController::class, 'setStatus'])
             ->where('key', '[A-Za-z0-9]{1,20}')->name('invoices.status');
+        Route::post('invoices/{key}/note', [InvoiceController::class, 'saveNote'])
+            ->where('key', '[A-Za-z0-9]{1,20}')->name('invoices.note');
         Route::get('users', UserDirectoryController::class)->name('users');
         Route::get('users/export', [UserDirectoryController::class, 'export'])->name('users.export');
         Route::post('ai/chat', [AiController::class, 'chat'])->name('ai.chat');

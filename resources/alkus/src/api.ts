@@ -25,6 +25,7 @@ export type InvoiceDetail = {
     lines: InvoiceDocumentLine[];
     links: Record<string, OrderLink[]>;
     scanId?: number | null;
+    source?: { id: number; sourceName: string; sourceMime: string; hasSource: boolean } | null;
     note?: string | null;
     statusChangeEnabled?: boolean;
   };

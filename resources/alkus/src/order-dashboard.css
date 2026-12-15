@@ -3,13 +3,14 @@
 .summary > div { padding: .85rem; border-radius: .65rem; background: var(--canvas); overflow-wrap: anywhere; }
 .summary dt { color: var(--muted); font-size: .85rem; }
 .summary dd { margin: .3rem 0 0; font-weight: 700; }
+.invoice-status-trigger { display: inline-flex !important; flex: 0 0 auto; flex-flow: row nowrap; min-width: max-content; min-height: 2.55rem; align-items: center; gap: .6rem; padding: .46rem .8rem !important; border-radius: .57rem; font-size: .87rem; font-weight: 700; line-height: 1.2; white-space: nowrap; cursor: pointer; }
+.invoice-status-trigger .invoice-status-chevron { display: block; flex: none; margin-left: .1rem; align-self: center; transform: none; }
+.invoice-status-trigger:hover:not(:disabled) { filter: brightness(.96); }
+.pantheon-status-options { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; padding: .1rem; }
+.pantheon-status-options .status { cursor: pointer; }
+.pantheon-status-options .status[aria-pressed="true"] { outline: 2px solid var(--accent-line); outline-offset: 1px; }
 .invoice-table .number { font-variant-numeric: tabular-nums; }
 .invoice-table .invoice-line-note { min-width: 13rem; max-width: 24rem; white-space: normal; overflow-wrap: anywhere; }
 .invoice-table a { font-weight: 650; }
 .invoice-link-row { position: relative; }
 .invoice-link-row .invoice-row-link::after { content: ''; position: absolute; inset: 0; }
-
-/* Internal note shown on an invoice (added from Orderflow, not stored in Pantheon). */
-.invoice-note-display { margin-bottom: 1rem; }
-.invoice-note-display h3 { margin: 0 0 0.35rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.03em; opacity: 0.75; }
-.invoice-note-display p { margin: 0; white-space: pre-wrap; }

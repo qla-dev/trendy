@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\LazyCollection;
 use Illuminate\Support\Str;
@@ -186,12 +187,21 @@ class InvoiceController extends Controller
         abort_if($document === null, 404);
         $requestId = $this->scanRequestId($document['invoice']);
         $user = Auth::guard('alkus')->user();
+        $hasLinkedScan = false;
         if ($user && $requestId !== null) {
-            $scan = $this->linkedScans()->visibleTo($user)->where('request_id', $requestId)->first(['id', 'note']);
+            $scan = $this->linkedScans()->visibleTo($user)->where('request_id', $requestId)
+                ->first(['id', 'note', 'source_name', 'source_mime', 'source_path']);
             if ($scan !== null) {
+                $hasLinkedScan = true;
                 $document['scanId'] = $scan->id;
                 $document['note'] = $scan->note;
+                $document['source'] = ['id' => $scan->id, 'sourceName' => $scan->source_name,
+                    'sourceMime' => $scan->source_mime, 'hasSource' => $scan->source_path !== null];
             }
+        }
+        if (!$hasLinkedScan) {
+            $document['note'] = DB::connection('mysql')->table('alkus_pantheon_invoice_notes')
+                ->where('pantheon_key', strtolower(trim($document['invoice']['acKey'])))->value('note');
         }
         $document['statusChangeEnabled'] = $this->read(fn () => $pantheon->canModify());
 
@@ -203,7 +213,7 @@ class InvoiceController extends Controller
 
     public function setStatus(Request $request, string $key, PantheonInvoices $pantheon)
     {
-        $status = $request->validate(['status' => 'required|in:P,N'])['status'];
+        $status = $request->validate(['status' => 'present|nullable|in:P,N'])['status'];
         $user = Auth::guard('alkus')->user();
         $result = $this->read(fn () => $pantheon->setVerifyStatus($key, $status, (string) $user->username));
         Log::info('Alkus invoice verification status changed.', [
@@ -211,6 +221,20 @@ class InvoiceController extends Controller
         ]);
 
         return response()->json($result)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function saveNote(Request $request, string $key)
+    {
+        $note = $request->validate(['note' => 'present|nullable|string|max:2000'])['note'];
+        $document = DB::connection('mysql')->table('alkus_pantheon_invoice_notes');
+        $normalizedKey = strtolower(trim($key));
+        if ($note === null || trim($note) === '') {
+            $document->where('pantheon_key', $normalizedKey)->delete();
+            $note = null;
+        } else {
+            $document->updateOrInsert(['pantheon_key' => $normalizedKey], ['note' => $note, 'updated_at' => now(), 'created_at' => now()]);
+        }
+        return response()->json(['note' => $note])->header('Cache-Control', 'private, no-store');
     }
 
     public function storeSupplier(Request $request, PantheonInvoices $pantheon)

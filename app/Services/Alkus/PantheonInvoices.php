@@ -177,9 +177,9 @@ class PantheonInvoices
      * Flip the Pantheon verification flag (P = Potvrđen, N = Nepotvrđen) on an input
      * invoice. Test database only, idempotent and guarded by an application lock.
      */
-    public function setVerifyStatus(string $key, string $status, ?string $username = null): array
+    public function setVerifyStatus(string $key, ?string $status, ?string $username = null): array
     {
-        abort_unless(in_array($status, ['P', 'N'], true), 422, 'Status mora biti P (Potvrđen) ili N (Nepotvrđen).');
+        abort_unless(in_array($status, ['P', 'N', null], true), 422, 'Status mora biti Potvrđen, Nepotvrđen ili bez statusa.');
         abort_unless($this->canModify(), 403, 'Promjena statusa je dostupna samo na Alkus testnoj bazi.');
         $db = $this->db();
         abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === self::TEST_DATABASE, 403);

@@ -6,12 +6,13 @@ import './records.css';
 
 export { ExportButton } from './ExportButton';
 
-export function ScreenHeader({ icon: Icon, title, description, children }: {
-  icon: LucideIcon; title: string; description?: ReactNode; children?: ReactNode;
+export function ScreenHeader({ icon: Icon, title, description, breadcrumbs, children }: {
+  icon: LucideIcon; title: string; description?: ReactNode; breadcrumbs?: ReactNode; children?: ReactNode;
 }) {
   return <header className="record-header">
     <div className="record-title"><span className="record-icon"><Icon size={20} aria-hidden="true" /></span>
-      <div><h1>{title}</h1>{description && <p>{description}</p>}</div>
+      <div>{breadcrumbs && <nav className="record-breadcrumbs" aria-label="Putanja stranice">{breadcrumbs}</nav>}
+        <h1>{title}</h1>{description && <p>{description}</p>}</div>
     </div>
     {children && <div className="record-actions">{children}</div>}
   </header>;

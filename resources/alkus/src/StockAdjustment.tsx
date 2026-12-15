@@ -142,12 +142,12 @@ export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onCo
       <label htmlFor="stock-adjustment-name">Naziv artikla</label>
       <input id="stock-adjustment-name" value={name} maxLength={80} aria-describedby="stock-adjustment-name-help"
         aria-invalid={renamed && !nextName} disabled={pending || stale} onChange={(event) => setName(event.target.value)} />
-      <p id="stock-adjustment-name-help" className="muted">Naziv se mijenja u Pantheon šifrarniku i vrijedi za sva skladišta.</p>
+      <p id="stock-adjustment-name-help" className="muted" title="Naziv se mijenja u Pantheon šifrarniku i vrijedi za sva skladišta.">Naziv se mijenja u Pantheon šifrarniku i vrijedi za sva skladišta.</p>
       <label htmlFor="stock-adjustment-quantity">Nova zaliha</label>
       <input data-dialog-select id="stock-adjustment-quantity" inputMode="decimal" value={value} required maxLength={21}
         aria-describedby="stock-adjustment-help" aria-invalid={value !== '' && !valid} disabled={pending || stale}
         onChange={(event) => setValue(event.target.value)} />
-      <p id="stock-adjustment-help" className="muted">Unesi novo stanje za ovo skladište. Dozvoljene su negativne vrijednosti.</p>
+      <p id="stock-adjustment-help" className="muted" title="Unesi novo stanje za ovo skladište. Dozvoljene su negativne vrijednosti.">Unesi novo stanje za ovo skladište. Dozvoljene su negativne vrijednosti.</p>
       {error && <p className="notice" role="alert">{error}</p>}
       <footer className="stock-adjustment-actions">
         <button type="button" className="button secondary" data-dialog-dismiss disabled={pending}>Zatvori</button>
