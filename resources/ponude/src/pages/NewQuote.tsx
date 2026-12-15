@@ -1,3 +1,4 @@
+import { downloadQuotePdf } from "../utils/downloadQuotePdf"
 import { useLanguage, translateHtmlContent, translateText, type AppLanguage } from "../i18n"
 import {
   useEffect,
@@ -18,7 +19,7 @@ import { LocalizedNumberInput } from "../components/LocalizedNumberInput"
 import { formatLocalizedNumber, parseLocalizedNumber } from "../utils/numericInput"
 import { getQuoteExportCostBreakdown } from "../utils/quoteExportCosts"
 import { extractUniversalPdfInquiry } from "../utils/universalPdfInquiryParser"
-import { getPdfTemplate, buildPdfTemplateCss } from "../services/pdfTemplates"
+import { getDefaultPdfTemplateCatalog, getPdfTemplate, getPdfTemplateCatalog, buildPdfTemplateCss, type PdfTemplate, type PdfTemplateCatalog } from "../services/pdfTemplates"
 import { formatDeliveryTerm, parseDeliveryDays } from "../utils/deliveryTerm"
 
 import "./NewQuote.css"
@@ -167,7 +168,6 @@ function formatQuotePreparationClock(durationMs: number): string {
 }
 
 const QUOTE_PREPARATION_TIMER_STORAGE_KEY = "cnc_quote_preparation_started_at"
-const QUOTE_PREPARATION_LAST_NEW_TOKEN_STORAGE_KEY = "cnc_quote_preparation_last_new_token"
 
 
 const DEFAULT_STAFFEL_QUANTITIES = "1, 2, 3, 5, 10, 15, 20"
@@ -191,6 +191,7 @@ type Position = {
   positionNumber: string
   code: string
   name: string
+  comment: string
   quantity: number
   /** Marža za ovu poziciju; undefined nasljeđuje staru/globalnu zadanu vrijednost. */
   marginPercent?: number
@@ -303,6 +304,7 @@ function createEmptyPosition(
 
     code: "",
     name: "",
+    comment: "",
     quantity: 1,
     staffelQuantityText: "",
 
@@ -1080,6 +1082,9 @@ function convertDatabasePosition(
       savedPosition.naziv ||
       "",
 
+    comment:
+      currentPosition.comment || "",
+
     quantity:
       currentPosition.quantity,
     staffelQuantityText:
@@ -1482,15 +1487,14 @@ function applyAdditionalMarkupForPdfTg(quote: Quote, markupPercent: number): Quo
 }
 
 /** Popunjava unaprijed otvoren prozor za štampu kako blokada pop-up prozora ne bi spriječila PDF izvoz. */
-function writeQuotePdf(
-  printWindow: Window,
+function buildQuotePdfHtml(
   quote: Quote,
   documentHeading: string,
-  templateCss: string,
-  footerText: string,
+  template: PdfTemplate,
   deliveryDays: number,
   language: AppLanguage,
-): void {
+): string {
+  const templateCss = buildPdfTemplateCss(template)
   const deliveryTerm = formatDeliveryTerm(deliveryDays, language)
   const hasStaffelPrices = Boolean(
     (quote as any).staffelpreiseAktivno ||
@@ -1502,7 +1506,7 @@ function writeQuotePdf(
     const tiers = Array.isArray(position.staffelpreise) ? position.staffelpreise : []
 
     if (hasStaffelPrices && tiers.length > 0) {
-      return tiers.map((tier: any) => `
+      return tiers.map((tier: any, tierIndex: number) => `
         <tr>
           <td>${escapeExportHtml(positionNumber)}</td>
           <td>${escapeExportHtml(position.code || "-")}</td>
@@ -1511,6 +1515,7 @@ function writeQuotePdf(
           <td class="number">${escapeExportHtml(tier.quantity ?? 0)}</td>
           <td class="money">${escapeExportHtml(formatExportMoney(Number(tier.sellingPricePerPiece) || 0))}</td>
           <td class="money">${escapeExportHtml(formatExportMoney(Number(tier.totalSellingPrice) || 0))}</td>
+          ${tierIndex === 0 ? `<td class="comment" rowspan="${tiers.length}">${escapeExportHtml(String(position.comment || "").trim())}</td>` : ""}
         </tr>
       `)
     }
@@ -1524,6 +1529,7 @@ function writeQuotePdf(
         <td class="number">-</td>
         <td class="money">${escapeExportHtml(formatExportMoney(Number(position.sellingPricePerPiece) || 0))}</td>
         <td class="money">${escapeExportHtml(formatExportMoney(Number(position.totalSellingPrice) || 0))}</td>
+        <td class="comment">${escapeExportHtml(String(position.comment || "").trim())}</td>
       </tr>
     `]
   }).join("")
@@ -1534,7 +1540,6 @@ function writeQuotePdf(
   <meta charset="utf-8">
   <title>${escapeExportHtml(documentHeading)} ${escapeExportHtml(quote.brojPonude || "")}</title>
   <style>
-    @page { size: A4 landscape; margin: 12mm; }
     * { box-sizing: border-box; }
     body { font-family: Arial, Helvetica, sans-serif; color: #172033; margin: 0; font-size: 10pt; }
     .topline { border-bottom: 3px solid #4f46e5; padding-bottom: 12px; margin-bottom: 20px; }
@@ -1548,10 +1553,12 @@ function writeQuotePdf(
     table { border-collapse: collapse; width: 100%; margin-top: 12px; }
     thead { display: table-header-group; }
     tr { page-break-inside: avoid; }
+    .quote-table { table-layout: fixed; }
     th { text-align: left; background: #eef2ff; color: #1e293b; font-size: 8pt; }
     th, td { border: 1px solid #cbd5e1; padding: 7px 6px; vertical-align: top; }
     td { font-size: 8.5pt; }
     .number, .money { text-align: right; white-space: nowrap; }
+    .comment { white-space: normal; overflow-wrap: anywhere; }
     .totals { margin: 22px 0 0 auto; width: 300px; border-top: 2px solid #4f46e5; padding-top: 12px; }
     .total-row { display: flex; justify-content: space-between; gap: 20px; font-size: 13pt; font-weight: 700; }
     .footer { margin-top: 32px; color: #64748b; font-size: 8pt; border-top: 1px solid #cbd5e1; padding-top: 8px; }
@@ -1566,39 +1573,35 @@ function writeQuotePdf(
   </div>
   <div class="meta">
     <div class="meta-block"><div class="label">Kupac</div><div class="value">${escapeExportHtml(quote.kupacNaziv || "-")}</div></div>
-    ${String((quote as any).brojUpitaKupca || "").trim() ? `<div class="meta-block"><div class="label">Broj upita kupca</div><div class="value">${escapeExportHtml(String((quote as any).brojUpitaKupca).trim())}</div></div>` : ""}
+    ${String((quote as any).brojUpitaKupca || "").trim() ? `<div class="meta-block customer-inquiry-meta"><div class="label">Broj upita kupca</div><div class="value">${escapeExportHtml(String((quote as any).brojUpitaKupca).trim())}</div></div>` : ""}
     <div class="meta-block"><div class="label">Datum ponude</div><div class="value">${escapeExportHtml(formatExportDate(quote.datum))}</div></div>
-    <div class="meta-block"><div class="label">Broj pozicija</div><div class="value">${(quote.positions || []).length}</div></div>
+    <div class="meta-block position-count-meta"><div class="label">Broj pozicija</div><div class="value">${(quote.positions || []).length}</div></div>
   </div>
   <p class="delivery-term">${escapeExportHtml(deliveryTerm)}</p>
   <table class="quote-table">
-    <thead><tr><th>Br.</th><th>Šifra</th><th>Naziv</th><th>Required Qty</th><th>Price Scale Qty</th><th>Cijena / kom (€)</th><th>Ukupno za količinu (€)</th></tr></thead>
-    <tbody>${rows || '<tr><td colspan="7">Ponuda nema pozicija.</td></tr>'}</tbody>
+    <colgroup><col style="width:4%"><col style="width:16%"><col style="width:18%"><col style="width:9%"><col style="width:10%"><col style="width:12%"><col style="width:15%"><col style="width:16%"></colgroup>
+    <thead><tr><th>Br.</th><th>Šifra</th><th>Naziv</th><th>Required Qty</th><th>Price Scale Qty</th><th>Cijena / kom (€)</th><th>Ukupno za količinu (€)</th><th>Komentar</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="8">Ponuda nema pozicija.</td></tr>'}</tbody>
   </table>
   ${hasStaffelPrices
     ? '<div class="footer"><strong>Napomena:</strong> Navedene količine su alternativni cjenovni nivoi za isti artikal. Ukupne vrijednosti različitih količina se ne sabiraju.</div>'
     : `<div class="totals"><div class="total-row"><span>Ukupna vrijednost</span><span>${escapeExportHtml(formatExportMoney(Number(quote.totalSellingPrice) || 0))} €</span></div></div>`}
-  <div class="footer pdf-footer">${escapeExportHtml(footerText)}</div>
-  <script>window.addEventListener('load', function () { window.focus(); setTimeout(function () { window.print(); }, 250); });</script>
+  <div class="footer pdf-footer">${escapeExportHtml(template.footerText)}</div>
 </body>
 </html>`
 
-  printWindow.document.open()
-  printWindow.document.write(translateHtmlContent(html, language))
-  printWindow.document.close()
+  return translateHtmlContent(html, language)
 }
 
 /**
  * Namjenski TG obrazac prema dostavljenom Trendy Germany Angebot.pdf.
- * Standardni PDF koristi writeQuotePdf i ostaje potpuno nepromijenjen.
  */
-function writeTgQuotePdf(
-  printWindow: Window,
+function buildTgQuotePdfHtml(
   quote: Quote,
   customer: Customer | undefined,
   templateCss: string,
   deliveryDays: number,
-): void {
+): string {
   const deliveryTerm = formatDeliveryTerm(deliveryDays, "de")
   const hasStaffelPrices = Boolean(
     (quote as any).staffelpreiseAktivno ||
@@ -1859,18 +1862,10 @@ function writeTgQuotePdf(
       <p class="signature">Edvin Čakić.</p>
     </footer>
   </main>
-  <script>
-    window.addEventListener('load', function () {
-      window.focus();
-      setTimeout(function () { window.print(); }, 300);
-    });
-  </script>
 </body>
 </html>`
 
-  printWindow.document.open()
-  printWindow.document.write(html)
-  printWindow.document.close()
+  return html
 }
 
 function NewQuote() {
@@ -2111,6 +2106,7 @@ const [
   const [draftSyncStatus, setDraftSyncStatus] = useState<"loading" | "idle" | "local" | "saving" | "saved" | "error">("loading")
   const [draftSyncMessage, setDraftSyncMessage] = useState("")
   const draftHasStartedRef = useRef(false)
+  const draftRestoredRef = useRef(false)
   const draftCreatedAtMsRef = useRef(Date.now())
   const draftWriteTimerRef = useRef<number | null>(null)
   const draftWriteQueueRef = useRef<Promise<void>>(Promise.resolve())
@@ -2129,10 +2125,15 @@ const [
   // Pamti ID ponude odmah nakon prvog spremanja, kako naredni klikovi
   // na Sačuvaj / Izvezi ažuriraju istu ponudu umjesto da prave duplikate.
   const [savedQuoteId, setSavedQuoteId] = useState<string | null>(editQuoteId)
+  const quoteSaveInFlightRef = useRef<Promise<Quote | null> | null>(null)
   const [exportingFormat, setExportingFormat] = useState<"pdf" | "excel" | null>(null)
   const [showPdfDeliveryModal, setShowPdfDeliveryModal] = useState(false)
   const [pdfDeliveryDaysText, setPdfDeliveryDaysText] = useState("")
   const [pdfDeliveryError, setPdfDeliveryError] = useState("")
+  const [pdfTemplateCatalog, setPdfTemplateCatalog] = useState<PdfTemplateCatalog | null>(null)
+  const [selectedPdfTemplateId, setSelectedPdfTemplateId] = useState("")
+  const [pdfTemplateLoading, setPdfTemplateLoading] = useState(false)
+  const [pdfTemplateError, setPdfTemplateError] = useState("")
   const [showTgExportModal, setShowTgExportModal] = useState(false)
   const [tgMarkupPercentText, setTgMarkupPercentText] = useState("")
   const [tgDeliveryDaysText, setTgDeliveryDaysText] = useState("")
@@ -2145,64 +2146,51 @@ const [
   const quotePreparationStartedAtRef = useRef<Date | null>(null)
   const quotePreparationStartedAtMsRef = useRef<number | null>(null)
   const quotePreparationTimerFinalizedRef = useRef(false)
+  const quotePreparationStorageKey = `${QUOTE_PREPARATION_TIMER_STORAGE_KEY}_${currentUserUid}_${quoteDraftId}`
   const [quotePreparationElapsedMs, setQuotePreparationElapsedMs] = useState(0)
+  const [quotePreparationTimerStarted, setQuotePreparationTimerStarted] = useState(false)
   const [quotePreparationTimerFinished, setQuotePreparationTimerFinished] = useState(false)
 
   useEffect(() => {
-    if (!isNewQuoteTimerSessionRef.current) {
-      // Stari, nedovršeni tajmer ne smije se prenijeti na uređivanje stare ponude.
+    if (!isNewQuoteTimerSessionRef.current || quotePreparationTimerFinalizedRef.current) return
+
+    // Tajmer ne počinje dok korisnik prvi put ne odabere kupca.
+    // Kada jednom počne, promjena ili ponovno biranje kupca ga ne resetuje.
+    if (quotePreparationStartedAtMsRef.current === null && !selectedCustomerId) return
+
+    if (quotePreparationStartedAtMsRef.current === null) {
+      let startedAtMs = Date.now()
       try {
-        window.sessionStorage.removeItem(QUOTE_PREPARATION_TIMER_STORAGE_KEY)
+        const storedStart = Number(
+          window.sessionStorage.getItem(quotePreparationStorageKey),
+        )
+        if (Number.isFinite(storedStart) && storedStart > 0 && storedStart <= startedAtMs) {
+          // Osvježavanje ili povratak na radnu ponudu nastavlja postojeće mjerenje.
+          startedAtMs = storedStart
+        } else {
+          window.sessionStorage.setItem(quotePreparationStorageKey, String(startedAtMs))
+        }
       } catch {
         // Tajmer radi i bez sessionStorage podrške.
       }
-      return
+      quotePreparationStartedAtMsRef.current = startedAtMs
+      quotePreparationStartedAtRef.current = new Date(startedAtMs)
     }
 
-    let startedAtMs = Date.now()
-    try {
-      // Reset only once for each explicit "new" navigation. The query token
-      // remains in the URL on refresh, so remembering it prevents the timer
-      // from restarting every time the browser reloads the page.
-      const newQuoteToken = new URLSearchParams(window.location.search).get("new")
-      if (
-        newQuoteToken &&
-        window.sessionStorage.getItem(QUOTE_PREPARATION_LAST_NEW_TOKEN_STORAGE_KEY) !== newQuoteToken
-      ) {
-        window.sessionStorage.removeItem(QUOTE_PREPARATION_TIMER_STORAGE_KEY)
-        window.sessionStorage.setItem(QUOTE_PREPARATION_LAST_NEW_TOKEN_STORAGE_KEY, newQuoteToken)
-      }
-
-      const storedStart = Number(
-        window.sessionStorage.getItem(QUOTE_PREPARATION_TIMER_STORAGE_KEY),
-      )
-      if (Number.isFinite(storedStart) && storedStart > 0 && storedStart <= startedAtMs) {
-        // Ako se stranica osvježi tokom izrade, nastavljamo mjeriti od prvog otvaranja.
-        startedAtMs = storedStart
-      } else {
-        window.sessionStorage.setItem(
-          QUOTE_PREPARATION_TIMER_STORAGE_KEY,
-          String(startedAtMs),
-        )
-      }
-    } catch {
-      // Ograničeni preglednici mogu blokirati sessionStorage; koristimo vrijeme trenutne sesije.
-    }
-
-    quotePreparationStartedAtMsRef.current = startedAtMs
-    quotePreparationStartedAtRef.current = new Date(startedAtMs)
-    setQuotePreparationElapsedMs(Math.max(0, Date.now() - startedAtMs))
+    setQuotePreparationTimerStarted(true)
+    const startMs = quotePreparationStartedAtMsRef.current
+    if (startMs !== null) setQuotePreparationElapsedMs(Math.max(0, Date.now() - startMs))
 
     const intervalId = window.setInterval(() => {
       if (quotePreparationTimerFinalizedRef.current) return
-      const startMs = quotePreparationStartedAtMsRef.current
-      if (startMs !== null) {
-        setQuotePreparationElapsedMs(Math.max(0, Date.now() - startMs))
+      const currentStartMs = quotePreparationStartedAtMsRef.current
+      if (currentStartMs !== null) {
+        setQuotePreparationElapsedMs(Math.max(0, Date.now() - currentStartMs))
       }
     }, 1000)
 
     return () => window.clearInterval(intervalId)
-  }, [])
+  }, [selectedCustomerId, quotePreparationStorageKey])
 
   const [
     editingQuote,
@@ -2378,6 +2366,7 @@ const [
   ] = useState<GeneralSettings>({
     transportPricePerKg: 0,
     ensatPricePerPiece: 0,
+    defaultMarginPercent: 20,
   })
 
   // Materijali se učitavaju iz baze; stare vrijednosti služe samo
@@ -2674,7 +2663,7 @@ const [
         setEditingQuote(isEditing ? quote : null)
 
         setMarginPercent(
-          Number(quote.marginPercent) || 20,
+          Number(quote.marginPercent ?? 20),
         )
         setTransportIncluded(quote.transportIncluded !== false)
 
@@ -2714,11 +2703,12 @@ const [
 
               code: saved.code || "",
               name: saved.name || "",
+              comment: String(saved.comment || ""),
               quantity:
                 Number(saved.quantity) || 1,
               marginPercent: Number.isFinite(Number(saved.marginPercent ?? saved.pricingSnapshot?.marginPercent))
                 ? Number(saved.marginPercent ?? saved.pricingSnapshot?.marginPercent)
-                : (Number(quote.marginPercent) || 20),
+                : (Number(quote.marginPercent ?? 20)),
               transportIncluded: typeof saved.transportIncluded === "boolean"
                 ? saved.transportIncluded
                 : typeof saved.pricingSnapshot?.transportIncluded === "boolean"
@@ -2903,6 +2893,7 @@ const [
     return positions.some((item) => Boolean(
       item.code.trim() ||
       item.name.trim() ||
+      String(item.comment || "").trim() ||
       Number(item.length) > 0 ||
       Number(item.width) > 0 ||
       Number(item.height) > 0 ||
@@ -2937,6 +2928,7 @@ const [
   }
 
   const applyDraftState = (rawState: Record<string, unknown>) => {
+    draftRestoredRef.current = true
     const state = rawState as any
     const restoredPositions = Array.isArray(state.positions)
       ? state.positions.map((item: any, index: number) => ({
@@ -2993,9 +2985,10 @@ const [
       quotePreparationStartedAtMsRef.current = startedAtMs
       quotePreparationStartedAtRef.current = new Date(startedAtMs)
       quotePreparationTimerFinalizedRef.current = false
+      setQuotePreparationTimerStarted(true)
       setQuotePreparationElapsedMs(Math.max(0, Date.now() - startedAtMs))
       try {
-        window.sessionStorage.setItem(QUOTE_PREPARATION_TIMER_STORAGE_KEY, String(startedAtMs))
+        window.sessionStorage.setItem(quotePreparationStorageKey, String(startedAtMs))
       } catch {
         // Firestore/local draft already contains the original start timestamp.
       }
@@ -3210,6 +3203,7 @@ const [
       draftWriteTimerRef.current = null
     }
 
+    latestDraftEnvelopeRef.current = null
     let remoteDraftRemoved = true
     try {
       await draftWriteQueueRef.current.catch(() => undefined)
@@ -3223,11 +3217,12 @@ const [
       // Konačna ponuda je već sigurno spremljena u /quotes. Lokalnu kopiju
       // uvijek uklanjamo da se nakon F5 ne bi ponudila kao nova ponuda/duplikat.
       try {
-        if (localDraftStorageKey) window.localStorage.removeItem(localDraftStorageKey)
+        if (localDraftStorageKey && !latestDraftEnvelopeRef.current) {
+          window.localStorage.removeItem(localDraftStorageKey)
+        }
       } catch (error) {
         console.warn("Lokalnu kopiju radne ponude nije moguće ukloniti:", error)
       }
-      latestDraftEnvelopeRef.current = null
     }
 
     if (remoteDraftRemoved) {
@@ -3425,6 +3420,9 @@ const [
       try {
         const data = await getGeneralSettings()
         setGeneralSettings(data)
+        if (!sourceQuoteId && !draftRestoredRef.current) {
+          setMarginPercent(data.defaultMarginPercent)
+        }
       } catch (error) {
         console.error(
           "Greška pri učitavanju općih postavki:",
@@ -4975,8 +4973,8 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
  * ==========================================
  */
 
-const saveQuote = async (silent = false): Promise<Quote | null> => {
-  // Vrijeme se bilježi na korisnikov klik; ne uključujemo čekanje Firebase odgovora.
+const persistQuote = async (silent: boolean): Promise<Quote | null> => {
+  // Vrijeme se bilježi na korisnikov klik, prije čekanja odgovora servera.
   const saveActionAt = new Date()
 
   try {
@@ -5210,6 +5208,9 @@ const saveQuote = async (silent = false): Promise<Quote | null> => {
 
             name:
               item.name,
+
+            comment:
+              String(item.comment || "").trim(),
 
             quantity:
               item.quantity,
@@ -5719,7 +5720,7 @@ if (
             setQuotePreparationElapsedMs(quotePreparationSnapshot.durationMs)
             setQuotePreparationTimerFinished(true)
             try {
-              window.sessionStorage.removeItem(QUOTE_PREPARATION_TIMER_STORAGE_KEY)
+              window.sessionStorage.removeItem(quotePreparationStorageKey)
             } catch {
               // Čuvanje u bazi je već uspješno; čišćenje sessionStorage nije obavezno.
             }
@@ -5824,6 +5825,16 @@ if (
 }
 
 
+  const saveQuote = (silent = false): Promise<Quote | null> => {
+    if (quoteSaveInFlightRef.current) return quoteSaveInFlightRef.current
+
+    const request = persistQuote(silent).finally(() => {
+      quoteSaveInFlightRef.current = null
+    })
+    quoteSaveInFlightRef.current = request
+    return request
+  }
+
   const handleExportExcel = async () => {
     if (exportingFormat) return
 
@@ -5845,7 +5856,24 @@ if (
     if (exportingFormat) return
     setPdfDeliveryDaysText("")
     setPdfDeliveryError("")
+    setPdfTemplateError("")
     setShowPdfDeliveryModal(true)
+    setPdfTemplateLoading(true)
+    void getPdfTemplateCatalog()
+      .then((catalog) => {
+        setPdfTemplateCatalog(catalog)
+        setSelectedPdfTemplateId((current) => catalog.templates.some((item) => item.id === current)
+          ? current
+          : catalog.defaultTemplateId)
+      })
+      .catch((error) => {
+        console.warn("PDF šabloni nisu učitani; koristi se standardni dizajn.", error)
+        const fallbackCatalog = getDefaultPdfTemplateCatalog()
+        setPdfTemplateCatalog(fallbackCatalog)
+        setSelectedPdfTemplateId(fallbackCatalog.defaultTemplateId)
+        setPdfTemplateError(t("Šabloni nisu učitani. Koristi se standardni dizajn."))
+      })
+      .finally(() => setPdfTemplateLoading(false))
   }
 
   const handleExportPdf = async (event: FormEvent<HTMLFormElement>) => {
@@ -5858,29 +5886,22 @@ if (
       return
     }
 
-    // Prozor se otvara direktno iz submit događaja kako ga browser ne bi blokirao.
-    const printWindow = window.open("", "_blank", "width=1050,height=800")
-    if (!printWindow) {
-      setPdfDeliveryError(t("Pregled za PDF je blokiran. Dozvoli iskačuće prozore za ovu aplikaciju i pokušaj ponovo."))
+    const selectedTemplate = pdfTemplateCatalog?.templates.find((item) => item.id === selectedPdfTemplateId)
+    if (!selectedTemplate) {
+      setPdfTemplateError(t("Izaberi sačuvani izgled PDF ponude."))
       return
     }
 
-    printWindow.document.write("<!doctype html><html><body style='font-family:Arial;padding:24px'>Priprema PDF dokumenta...</body></html>")
-    printWindow.document.close()
     setShowPdfDeliveryModal(false)
     setExportingFormat("pdf")
     try {
       const savedQuote = await saveQuote(true)
-      if (!savedQuote) {
-        printWindow.close()
-        return
-      }
+      if (!savedQuote) return
 
-      const pdfTemplate = await getPdfTemplate()
-      writeQuotePdf(printWindow, savedQuote, "PONUDA", buildPdfTemplateCss(pdfTemplate), pdfTemplate.footerText, deliveryDays, language)
+      const html = buildQuotePdfHtml(savedQuote, "PONUDA", selectedTemplate, deliveryDays, language)
+      await downloadQuotePdf(html, savedQuote.brojPonude)
     } catch (error) {
       console.error("Greška pri izvozu ponude u PDF:", error)
-      printWindow.close()
       alert(t("Ponuda je sačuvana, ali izvoz u PDF nije uspio."))
     } finally {
       setExportingFormat(null)
@@ -5912,34 +5933,21 @@ if (
       return
     }
 
-    // Prozor otvaramo prije prvog await-a kako pregled PDF-a ne bi blokirao browser.
-    const printWindow = window.open("", "_blank", "width=1050,height=800")
-    if (!printWindow) {
-      setTgExportError(t("Pregled PDF-a je blokiran. Dozvoli iskačuće prozore za ovu aplikaciju i pokušaj ponovo."))
-      return
-    }
-
-    printWindow.document.write("<!doctype html><html lang='bs'><body style='font-family:Arial;padding:24px'>Priprema PDF TG dokumenta...</body></html>")
-    printWindow.document.close()
-
     setShowTgExportModal(false)
     setExportingFormat("pdf")
     try {
       // Sačuvamo aktuelne izmjene standardnom logikom. TG cijene se primjenjuju
       // samo na kopiju vraćenog objekta i nikada se ne upisuju u ponudu u bazi.
       const savedQuote = await saveQuote(true)
-      if (!savedQuote) {
-        printWindow.close()
-        return
-      }
+      if (!savedQuote) return
 
       const tgQuote = applyAdditionalMarkupForPdfTg(savedQuote, markupPercent)
       const tgCustomer = customers.find((customer) => customer.id === selectedCustomerId)
       const pdfTemplate = await getPdfTemplate()
-      writeTgQuotePdf(printWindow, tgQuote, tgCustomer, buildPdfTemplateCss(pdfTemplate), deliveryDays)
+      const html = buildTgQuotePdfHtml(tgQuote, tgCustomer, buildPdfTemplateCss(pdfTemplate), deliveryDays)
+      await downloadQuotePdf(html, `Angebot-${savedQuote.brojPonude}`)
     } catch (error) {
       console.error("Greška pri izvozu ponude u PDF TG:", error)
-      printWindow.close()
       alert("Ponuda je sačuvana, ali izvoz u PDF TG nije uspio.")
     } finally {
       setExportingFormat(null)
@@ -6010,6 +6018,19 @@ if (
               </div>
             </div>
             <form onSubmit={(event) => void handleExportPdf(event)}>
+              <label className="quote-tg-margin-field quote-tg-delivery-field">
+                {t("Izgled PDF ponude")}
+                <select
+                  value={selectedPdfTemplateId}
+                  onChange={(event) => setSelectedPdfTemplateId(event.target.value)}
+                  disabled={pdfTemplateLoading || !pdfTemplateCatalog}
+                  aria-label={t("Izgled PDF ponude")}
+                >
+                  {(pdfTemplateCatalog?.templates || []).map((item) => <option key={item.id} value={item.id}>{item.name}{item.id === pdfTemplateCatalog?.defaultTemplateId ? ` · ${t("Podrazumijevani")}` : ""}</option>)}
+                </select>
+              </label>
+              {pdfTemplateLoading && <p className="quote-tg-modal-example" role="status">{t("Učitavanje šablona...")}</p>}
+              {pdfTemplateError && <p className="quote-tg-modal-error" role="alert">{pdfTemplateError}</p>}
               <label className="quote-tg-margin-field">
                 {t("Rok isporuke (dana)")}
                 <input
@@ -6026,7 +6047,7 @@ if (
               {pdfDeliveryError && <p className="quote-tg-modal-error" role="alert">{pdfDeliveryError}</p>}
               <div className="quote-tg-modal-actions">
                 <button type="button" className="secondary-button" onClick={() => setShowPdfDeliveryModal(false)}>{t("Odustani")}</button>
-                <button type="submit" className="primary-button" disabled={exportingFormat !== null}>{t("Generiši PDF")}</button>
+                <button type="submit" className="primary-button" disabled={exportingFormat !== null || pdfTemplateLoading || !pdfTemplateCatalog}>{t("Generiši PDF")}</button>
               </div>
             </form>
           </section>
@@ -6456,12 +6477,12 @@ if (
         </div>
 
         {isNewQuoteTimerSessionRef.current && (
-          <div className={`quote-preparation-timer ${quotePreparationTimerFinished ? "is-finished" : "is-running"}`}>
+          <div className={`quote-preparation-timer ${quotePreparationTimerFinished ? "is-finished" : quotePreparationTimerStarted ? "is-running" : "is-waiting"}`}>
             <span className="quote-preparation-timer-icon" aria-hidden="true">◷</span>
             <div className="quote-preparation-timer-copy">
               <span>{t("Vrijeme izrade ponude")}</span>
               <strong>{formatQuotePreparationClock(quotePreparationElapsedMs)}</strong>
-              <small>{quotePreparationTimerFinished ? "Vrijeme sačuvano" : "Mjerenje je u toku"}</small>
+              <small>{quotePreparationTimerFinished ? t("Vrijeme sačuvano") : quotePreparationTimerStarted ? t("Mjerenje je u toku") : t("Odaberi kupca za početak")}</small>
             </div>
           </div>
         )}
@@ -8254,6 +8275,16 @@ if (
             {!(typeof position.transportIncluded === "boolean" ? position.transportIncluded : transportIncluded) && (
               <p className="transport-excluded-note" role="status">{t("Transport nije uključen u trošak ni prodajnu cijenu ove pozicije.")}</p>
             )}
+            <label className="position-comment-label">
+              {t("Komentar uz poziciju")}
+              <textarea
+                rows={4}
+                value={position.comment}
+                placeholder={t("Opciono: napomena za ovu poziciju")}
+                onChange={(event) => updatePosition({ comment: event.target.value })}
+              />
+            </label>
+            <p className="position-comment-hint">{t("Komentar će se prikazati u PDF ponudi uz ovu poziciju.")}</p>
           </div>
 
         </div>
