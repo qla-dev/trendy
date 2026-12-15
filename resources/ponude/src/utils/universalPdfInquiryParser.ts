@@ -39,6 +39,7 @@ type PdfTextPage = {
 
 type PdfColumnKey =
   | "position"
+  | "account"
   | "article"
   | "name"
   | "quantity"
@@ -71,6 +72,7 @@ const QUANTITY_HEADER_ALIASES = [
 ]
 
 const CODE_HEADER_ALIASES = [
+  "referencearticle", "artikelreferenz", "reference", "referenz", "nref", "ref",
   "materialnummer", "materialnr", "materialno", "materialnumber", "matnr", "material",
   "sapartikelnummer", "sapmaterial", "sapnummer", "sapno", "sapnumber",
   "artikelnummer", "artikelnr", "artikelno", "artnr", "artikelcode",
@@ -99,6 +101,7 @@ const PRICE_SCALE_HEADER_ALIASES = [
 const UNIT_HEADER_ALIASES = ["einheit", "unit", "uom", "mengeneinheit"]
 const PRICE_HEADER_ALIASES = ["einzelpreis", "preisproeinheit", "priceperunit", "unitprice", "price", "preis"]
 const DELIVERY_HEADER_ALIASES = ["lieferdatum", "deliverydate", "liefertermin", "delivery", "delai"]
+const ACCOUNT_HEADER_ALIASES = ["affaire", "case", "dossier"]
 
 function normalizeHeader(value: unknown): string {
   return String(value ?? "")
@@ -153,69 +156,80 @@ function getPdfLabelX(line: PdfTextLine, aliases: string[]): number | null {
   return findPdfLabelMatch(line, aliases)?.x ?? null
 }
 
-function findPdfTableLayout(lines: PdfTextLine[]): { headerIndex: number; layout: PdfTableLayout } | null {
+function findPdfTableLayout(lines: PdfTextLine[]): { headerIndex: number; headerEndIndex: number; layout: PdfTableLayout } | null {
   for (let index = 0; index < lines.length; index += 1) {
-    const header = lines[index]
-    const positionX = getPdfLabelX(header, POSITION_HEADER_ALIASES)
-    const quantityX = getPdfLabelX(header, QUANTITY_HEADER_ALIASES)
-    const codeMatch = findPdfLabelMatch(header, CODE_HEADER_ALIASES)
-    const nameMatch = findPdfLabelMatch(header, NAME_HEADER_ALIASES)
-    const codeX = codeMatch?.x ?? null
-    const nameX = nameMatch?.x ?? null
-    const articleX = codeX ?? nameX
-    if (quantityX === null || articleX === null) continue
+    const headerItems: PdfTextItem[] = []
 
-    // A combined heading such as "Material/Beschreibung" is one cell.
-    // Separate "Material" and "Beschreibung" header cells remain separate,
-    // even when their wording is similar.
-    const combinedArticle = Boolean(
-      codeMatch &&
-      nameMatch &&
-      codeMatch.itemIndex === nameMatch.itemIndex &&
-      (
-        /(?:material|artikel|article|item|part|product)(?:beschreibung|bezeichnung|description|text)/.test(codeMatch.normalizedItem) ||
-        /piece/.test(codeMatch.normalizedItem)
-      ),
-    )
-    const hasSeparateNameColumn = Boolean(
-      codeX !== null &&
-      nameX !== null &&
-      !combinedArticle &&
-      Math.abs(nameX - codeX) >= 18 &&
-      ((codeX < quantityX && nameX < quantityX) || (codeX > quantityX && nameX > quantityX)),
-    )
+    // Several customer PDFs put the article/name headers on the first line
+    // and the quantity/unit headers directly beneath them.
+    for (let endIndex = index; endIndex < Math.min(lines.length, index + 3); endIndex += 1) {
+      if (endIndex > index && Math.abs(lines[endIndex - 1].y - lines[endIndex].y) > 18) break
+      headerItems.push(...lines[endIndex].items)
+      const header = { y: lines[index].y, items: headerItems }
+      const positionX = getPdfLabelX(header, POSITION_HEADER_ALIASES)
+      const quantityX = getPdfLabelX(header, QUANTITY_HEADER_ALIASES)
+      const codeMatch = findPdfLabelMatch(header, CODE_HEADER_ALIASES)
+      const nameMatch = findPdfLabelMatch(header, NAME_HEADER_ALIASES)
+      const codeX = codeMatch?.x ?? null
+      const nameX = nameMatch?.x ?? null
+      const articleX = codeX ?? nameX
+      if (quantityX === null || articleX === null) continue
 
-    const anchors: PdfColumnAnchor[] = []
-    if (positionX !== null) anchors.push({ key: "position", x: positionX })
-    anchors.push({ key: "article", x: articleX })
-    if (hasSeparateNameColumn && nameX !== null) anchors.push({ key: "name", x: nameX })
-    anchors.push({ key: "quantity", x: quantityX })
+      // A combined heading such as "Material/Beschreibung" or
+      // "Pièce / Désignation" names one cell. Separate headers remain separate.
+      const combinedArticle = Boolean(
+        codeMatch &&
+        nameMatch &&
+        codeMatch.itemIndex === nameMatch.itemIndex &&
+        (
+          /(?:material|artikel|article|item|part|product)(?:beschreibung|bezeichnung|description|text)/.test(codeMatch.normalizedItem) ||
+          /piece/.test(codeMatch.normalizedItem)
+        ),
+      )
+      const hasSeparateNameColumn = Boolean(
+        codeX !== null &&
+        nameX !== null &&
+        !combinedArticle &&
+        Math.abs(nameX - codeX) >= 18,
+      )
 
-    const optional: Array<[PdfColumnKey, number | null]> = [
-      ["priceScale", getPdfLabelX(header, PRICE_SCALE_HEADER_ALIASES)],
-      ["unit", getPdfLabelX(header, UNIT_HEADER_ALIASES)],
-      ["price", getPdfLabelX(header, PRICE_HEADER_ALIASES)],
-      ["delivery", getPdfLabelX(header, DELIVERY_HEADER_ALIASES)],
-    ]
-    for (const [key, x] of optional) {
-      if (x !== null && !anchors.some((anchor) => anchor.key === key)) {
-        anchors.push({ key, x })
+      const anchors: PdfColumnAnchor[] = []
+      const accountX = getPdfLabelX(header, ACCOUNT_HEADER_ALIASES)
+      if (accountX !== null && positionX !== null && accountX < positionX - 12) {
+        anchors.push({ key: "account", x: accountX })
       }
-    }
+      if (positionX !== null) anchors.push({ key: "position", x: positionX })
+      if (hasSeparateNameColumn && nameX !== null) anchors.push({ key: "name", x: nameX })
+      anchors.push({ key: "article", x: articleX })
+      anchors.push({ key: "quantity", x: quantityX })
 
-    anchors.sort((a, b) => a.x - b.x)
-    // A layout must provide a meaningful, distinct article and quantity column.
-    const articleAnchor = anchors.find((anchor) => anchor.key === "article")
-    const quantityAnchor = anchors.find((anchor) => anchor.key === "quantity")
-    if (!articleAnchor || !quantityAnchor || Math.abs(articleAnchor.x - quantityAnchor.x) < 12) continue
+      const optional: Array<[PdfColumnKey, number | null]> = [
+        ["priceScale", getPdfLabelX(header, PRICE_SCALE_HEADER_ALIASES)],
+        ["unit", getPdfLabelX(header, UNIT_HEADER_ALIASES)],
+        ["price", getPdfLabelX(header, PRICE_HEADER_ALIASES)],
+        ["delivery", getPdfLabelX(header, DELIVERY_HEADER_ALIASES)],
+      ]
+      for (const [key, x] of optional) {
+        if (x !== null && !anchors.some((anchor) => anchor.key === key || Math.abs(anchor.x - x) < 12)) {
+          anchors.push({ key, x })
+        }
+      }
 
-    return {
-      headerIndex: index,
-      layout: {
-        anchors,
-        hasPositionColumn: positionX !== null,
-        hasSeparateNameColumn,
-      },
+      anchors.sort((a, b) => a.x - b.x)
+      // A layout must provide meaningful, distinct article and quantity columns.
+      const articleAnchor = anchors.find((anchor) => anchor.key === "article")
+      const quantityAnchor = anchors.find((anchor) => anchor.key === "quantity")
+      if (!articleAnchor || !quantityAnchor || Math.abs(articleAnchor.x - quantityAnchor.x) < 12) continue
+
+      return {
+        headerIndex: index,
+        headerEndIndex: endIndex,
+        layout: {
+          anchors,
+          hasPositionColumn: positionX !== null,
+          hasSeparateNameColumn,
+        },
+      }
     }
   }
 
@@ -229,8 +243,21 @@ function getColumnText(line: PdfTextLine, anchors: PdfColumnAnchor[], key: PdfCo
   const current = anchors[index]
   const previous = anchors[index - 1]
   const next = anchors[index + 1]
-  const left = previous ? (previous.x + current.x) / 2 : Number.NEGATIVE_INFINITY
-  const right = next ? (current.x + next.x) / 2 : Number.POSITIVE_INFINITY
+  const previousColumnGap = previous ? current.x - previous.x : 0
+  const isQuantityColumnAfterDescription = key === "quantity" &&
+    (previous?.key === "article" || previous?.key === "name") &&
+    previousColumnGap >= 60
+  const left = previous
+    ? (isQuantityColumnAfterDescription ? current.x : (previous.x + current.x) / 2)
+    : Number.NEGATIVE_INFINITY
+  const nextColumnGap = next ? next.x - current.x : 0
+  // Wide description cells can hold text well beyond their midpoint, while
+  // tightly packed columns (such as Pos./Menge) need the midpoint to keep
+  // their values from merging.
+  const isWideDescription = (key === "article" || key === "name") && next?.key === "quantity" && nextColumnGap >= 60
+  const right = next
+    ? (isWideDescription ? next.x : (current.x + next.x) / 2)
+    : Number.POSITIVE_INFINITY
 
   return joinPdfItems(line.items.filter((item) => item.x >= left && item.x < right))
 }
@@ -264,8 +291,8 @@ function splitArticleCell(value: string): { code: string; name: string } | null 
   if (!text) return null
 
   // THIBAUT uses French drawing/article references with spaces, e.g.
-  // "PP 05 918". Treat the three-part reference as one code.
-  const spacedFrenchCode = text.match(/^([A-Z]{1,5}\s+\d{2,5}\s+\d{2,6})(?:\s+(.*))?$/i)
+  // "PP 05 918" or "Z018 72 16 001". Treat the full reference as one code.
+  const spacedFrenchCode = text.match(/^([A-Z]{1,5}\d{0,4}(?:\s+\d{1,6}){2,4})(?:\s+(.*))?$/i)
   if (spacedFrenchCode) {
     const code = spacedFrenchCode[1].replace(/\s+/g, " ").trim()
     const remainder = (spacedFrenchCode[2] ?? "").trim()
@@ -321,6 +348,26 @@ function isDocumentHeaderOrFooter(text: string): boolean {
   return markers.some((marker) => normalized.includes(marker))
 }
 
+function isDateLikeValue(value: string): boolean {
+  const text = value.trim()
+  return /^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$/.test(text) || /^\d{4}[./-]\d{1,2}[./-]\d{1,2}$/.test(text)
+}
+
+function isTechnicalContinuation(value: string): boolean {
+  const text = value.trim()
+  return !text || isDateLikeValue(text) || /^(?:plan|n\.?\s*z\.?\s*nr\.?|nach\s+zeichnung|werkstoff|gewicht|dimensionen|zeichnung|liefertermin|lieferdatum|paint|painted|warm\s+browned|galvanized|nickel\s+plated)\b/i.test(text)
+}
+
+function normalizePdfProductName(value: string): string {
+  // A customer's embedded font maps these two accented French terms to an
+  // ellipsis in the PDF text layer, although the rendered page shows É.
+  return value
+    .replace(/\bV…RINS\b/gi, "VÉRINS")
+    .replace(/\bR…GLAGE\b/gi, "RÉGLAGE")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
 function buildPdfLines(items: PdfTextItem[]): PdfTextLine[] {
   const lines: PdfTextLine[] = []
   for (const item of [...items].sort((a, b) => b.y - a.y || a.x - b.x)) {
@@ -359,6 +406,17 @@ function parsePositionRowsFromPages(pages: PdfTextPage[]): UniversalPdfInquiryRo
   const result: UniversalPdfInquiryRow[] = []
   let activeLayout: PdfTableLayout | null = null
   let current: UniversalPdfInquiryRow | null = null
+  let currentRowY = 0
+  let currentNameContinuationY = 0
+  let currentNameContinuationLines = 0
+
+  const pushCurrent = () => {
+    if (current) result.push(current)
+    current = null
+    currentRowY = 0
+    currentNameContinuationY = 0
+    currentNameContinuationLines = 0
+  }
 
   for (const page of pages) {
     const detected = findPdfTableLayout(page.lines)
@@ -368,7 +426,7 @@ function parsePositionRowsFromPages(pages: PdfTextPage[]): UniversalPdfInquiryRo
       activeLayout = detected.layout
       // Header is not item data. Continue after it, while keeping the current
       // item so a description can continue on the next page.
-      linesToRead = page.lines.slice(detected.headerIndex + 1)
+      linesToRead = page.lines.slice(detected.headerEndIndex + 1)
     } else if (!activeLayout) {
       // Without an explicit table header we do not guess from dates, addresses,
       // supplier IDs, telephone numbers or delivery terms.
@@ -393,46 +451,75 @@ function parsePositionRowsFromPages(pages: PdfTextPage[]): UniversalPdfInquiryRo
       const quantity = parseFirstQuantity(quantityText)
       const article = splitArticleCell(articleText)
 
-      const isNewItem = Boolean(
-        article &&
-        quantity !== null &&
-        (!activeLayout.hasPositionColumn || positionNumber),
-      )
+      // Some suppliers place position, description and material on one row,
+      // then put delivery date and quantity on the next row.
+      const hasItemPosition = !activeLayout.hasPositionColumn || Boolean(positionNumber)
+      const isNewItem = Boolean(article && hasItemPosition && (quantity !== null || activeLayout.hasPositionColumn))
 
-      if (isNewItem && article && quantity !== null) {
-        if (current) result.push(current)
+      if (isNewItem && article) {
+        pushCurrent()
         current = {
           positionNumber: positionNumber || String(result.length + 1).padStart(3, "0"),
           code: article.code,
-          name: [article.name, separateNameText].filter(Boolean).join(" ").replace(/\s+/g, " ").trim(),
-          quantity,
+          name: normalizePdfProductName([article.name, separateNameText].filter(Boolean).join(" ")),
+          quantity: quantity ?? 0,
           ...(priceScaleText.trim() ? { staffelQuantityText: priceScaleText.trim() } : {}),
         }
+        currentRowY = line.y
+        currentNameContinuationY = current.name ? line.y : 0
+        currentNameContinuationLines = current.name ? 1 : 0
         continue
       }
 
       if (!current) continue
 
-      // A non-numeric value in the position column or any content in the
-      // quantity column means this is not a continuation of the item text.
-      // This also filters repeated page headers and footer/company lines.
+      // Fill a split quantity from the immediately adjacent row. Ignore later
+      // numeric cells (for example a weight column) once the requested amount
+      // is known.
+      if (
+        current.quantity <= 0 &&
+        !positionNumber &&
+        quantity !== null &&
+        Math.abs(currentRowY - line.y) <= 18
+      ) {
+        current.quantity = quantity
+        if (!current.staffelQuantityText && priceScaleText.trim()) {
+          current.staffelQuantityText = priceScaleText.trim()
+        }
+        const splitRowName = activeLayout.hasSeparateNameColumn ? separateNameText : ""
+        if (!current.name && !isTechnicalContinuation(splitRowName)) {
+          current.name = normalizePdfProductName(splitRowName)
+          currentNameContinuationY = line.y
+          currentNameContinuationLines = 1
+        }
+        continue
+      }
+
+      // Position or quantity content outside the just-handled split-row case
+      // belongs to another table field, not to the product name.
       if (positionText.trim() || quantityText.trim()) continue
 
       const continuation = activeLayout.hasSeparateNameColumn
         ? (separateNameText || articleText)
         : articleText
       const cleanContinuation = continuation.replace(/\s+/g, " ").trim()
-      if (!cleanContinuation) continue
+      if (isTechnicalContinuation(cleanContinuation)) continue
 
-      current.name = [current.name, cleanContinuation]
-        .filter(Boolean)
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim()
+      if (!current.name) {
+        current.name = normalizePdfProductName(cleanContinuation)
+        currentNameContinuationY = line.y
+        currentNameContinuationLines = 1
+      } else if (
+        currentNameContinuationLines === 1 &&
+        Math.abs(currentNameContinuationY - line.y) <= 14
+      ) {
+        current.name = normalizePdfProductName(`${current.name} ${cleanContinuation}`)
+        currentNameContinuationLines += 1
+      }
     }
   }
 
-  if (current) result.push(current)
+  pushCurrent()
 
   // Keep only structurally valid rows and avoid importing accidental headers.
   return result.filter((row) =>

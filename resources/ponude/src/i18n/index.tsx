@@ -84,13 +84,17 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
     "en": "System active",
     "de": "System aktiv"
   },
-  "CNC Quoting System v1.0": {
-    "en": "CNC Quoting System v1.0",
-    "de": "CNC Quoting System v1.0"
-  },
   "Odjava": {
     "en": "Log out",
     "de": "Abmelden"
+  },
+  "Otvori meni": {
+    "en": "Open menu",
+    "de": "Menü öffnen"
+  },
+  "Zatvori meni": {
+    "en": "Close menu",
+    "de": "Menü schließen"
   },
   "ADMINISTRACIJA": {
     "en": "ADMINISTRATION",
@@ -639,6 +643,26 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
   "Izvoz PDF": {
     "en": "Export PDF",
     "de": "PDF exportieren"
+  },
+  "Izgled PDF ponude": {
+    "en": "Quote PDF template",
+    "de": "Angebots-PDF-Vorlage"
+  },
+  "Učitavanje šablona...": {
+    "en": "Loading templates...",
+    "de": "Vorlagen werden geladen..."
+  },
+  "Nije moguće učitati PDF šablone.": {
+    "en": "Could not load PDF templates.",
+    "de": "PDF-Vorlagen konnten nicht geladen werden."
+  },
+  "Šabloni nisu učitani. Koristi se standardni dizajn.": {
+    "en": "Saved templates could not be loaded. The standard design will be used.",
+    "de": "Gespeicherte Vorlagen konnten nicht geladen werden. Das Standarddesign wird verwendet."
+  },
+  "Izaberi sačuvani izgled PDF ponude.": {
+    "en": "Choose a saved quote PDF template.",
+    "de": "Wählen Sie eine gespeicherte Angebots-PDF-Vorlage aus."
   },
   "Unesi rok isporuke za ponudu.": {
     "en": "Enter the delivery time for this quote.",
@@ -1483,6 +1507,90 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
   "Uredi izgled ponude i pregledaj promjene prije čuvanja.": {
     "en": "Edit the quote layout and preview changes before saving.",
     "de": "Bearbeiten Sie das Angebotslayout und prüfen Sie die Änderungen vor dem Speichern."
+  },
+  "Moji šabloni": {
+    "en": "My templates",
+    "de": "Meine Vorlagen"
+  },
+  "Odaberi šablon": {
+    "en": "Choose a template",
+    "de": "Vorlage auswählen"
+  },
+  "Broj pozicije": {
+    "en": "Position number",
+    "de": "Positionsnummer"
+  },
+  "Količina staffel": {
+    "en": "Price scale quantity",
+    "de": "Staffelmenge"
+  },
+  "Cijena po komadu": {
+    "en": "Unit price",
+    "de": "Stückpreis"
+  },
+  "Novi šablon": {
+    "en": "New template",
+    "de": "Neue Vorlage"
+  },
+  "Sačuvaj kao novi": {
+    "en": "Save as new",
+    "de": "Als neue Vorlage speichern"
+  },
+  "Postavi kao podrazumijevani": {
+    "en": "Set as default",
+    "de": "Als Standard festlegen"
+  },
+  "Podrazumijevani": {
+    "en": "Default",
+    "de": "Standard"
+  },
+  "Podrazumijevani šablon je promijenjen.": {
+    "en": "The default template has been changed.",
+    "de": "Die Standardvorlage wurde geändert."
+  },
+  "Šablon je sačuvan kao novi.": {
+    "en": "The template was saved as a new template.",
+    "de": "Die Vorlage wurde als neue Vorlage gespeichert."
+  },
+  "Šablon je uspješno sačuvan.": {
+    "en": "The template was saved successfully.",
+    "de": "Die Vorlage wurde erfolgreich gespeichert."
+  },
+  "Unesi naziv šablona.": {
+    "en": "Enter a template name.",
+    "de": "Geben Sie einen Vorlagennamen ein."
+  },
+  "Poravnanje naslova": {
+    "en": "Title alignment",
+    "de": "Titelausrichtung"
+  },
+  "Lijevo": {
+    "en": "Left",
+    "de": "Links"
+  },
+  "Centar": {
+    "en": "Center",
+    "de": "Zentriert"
+  },
+  "Desno": {
+    "en": "Right",
+    "de": "Rechts"
+  },
+  "Širina kolona (%)": {
+    "en": "Column widths (%)",
+    "de": "Spaltenbreiten (%)"
+  },
+  "Širine se proporcionalno prilagode ukupnoj širini tabele.": {
+    "en": "Widths are scaled proportionally to the total table width.",
+    "de": "Die Breiten werden proportional an die gesamte Tabellenbreite angepasst."
+  },
+  "Razmak ćelija tabele (px)": {
+    "en": "Table cell padding (px)",
+    "de": "Zellenabstand der Tabelle (px)"
+  },
+  "Napomena za poziciju": {
+    "en": "Position note",
+    "de": "Positionshinweis"
   },
   "Vrati originalni dizajn": {
     "en": "Restore original design",
@@ -2532,6 +2640,50 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
     "en": "Calculation",
     "de": "Kalkulation"
   },
+  "Upravljanje CNC kalkulacijom i bazom podataka": {
+    "en": "Manage CNC calculations and the data library",
+    "de": "CNC-Kalkulation und Datenbank verwalten"
+  },
+  "Baza podataka": {
+    "en": "Data library",
+    "de": "Datenbank"
+  },
+  "Postavke kalkulacije": {
+    "en": "Calculation settings",
+    "de": "Kalkulationseinstellungen"
+  },
+  "Sve postavke": {
+    "en": "All settings",
+    "de": "Alle Einstellungen"
+  },
+  "Podrazumijevana marža": {
+    "en": "Default margin",
+    "de": "Standardmarge"
+  },
+  "Upravljanje kupcima": {
+    "en": "Customer management",
+    "de": "Kundenverwaltung"
+  },
+  "Pretraga, adrese i statusi": {
+    "en": "Search, addresses and statuses",
+    "de": "Suche, Adressen und Status"
+  },
+  "Usluge i cijene": {
+    "en": "Services and prices",
+    "de": "Dienstleistungen und Preise"
+  },
+  "Cijene po kg ili komadu": {
+    "en": "Prices per kg or piece",
+    "de": "Preise pro kg oder Stück"
+  },
+  "Dodatne usluge": {
+    "en": "Additional services",
+    "de": "Zusätzliche Dienstleistungen"
+  },
+  "Cijene i jedinice obračuna": {
+    "en": "Prices and billing units",
+    "de": "Preise und Abrechnungseinheiten"
+  },
   "Opće postavke koje se koriste u CNC kalkulaciji.": {
     "en": "General settings used in CNC calculations.",
     "de": "Allgemeine Einstellungen für die CNC-Kalkulation."
@@ -2539,6 +2691,26 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
   "Transport": {
     "en": "Transport",
     "de": "Transport"
+  },
+  "Podrazumijevana marža (%)": {
+    "en": "Default margin (%)",
+    "de": "Standardmarge (%)"
+  },
+  "Ova marža se automatski postavlja na svaku novu ponudu. Na ponudi je i dalje možeš promijeniti.": {
+    "en": "This margin is automatically applied to every new quote. You can still change it in the quote.",
+    "de": "Diese Marge wird automatisch auf jedes neue Angebot angewendet. Im Angebot kann sie weiterhin geändert werden."
+  },
+  "Odaberi kupca za početak": {
+    "en": "Select a customer to start",
+    "de": "Kunden auswählen, um zu starten"
+  },
+  "Mjerenje je u toku": {
+    "en": "Timer is running",
+    "de": "Zeitmessung läuft"
+  },
+  "Vrijeme sačuvano": {
+    "en": "Time saved",
+    "de": "Zeit gespeichert"
   },
   "Kupci koji će biti dostupni u novoj ponudi.": {
     "en": "Customers available in a new quote.",
@@ -2931,6 +3103,22 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
   "Broj upita kupca": {
     "en": "Customer inquiry number",
     "de": "Kunden-Anfragenummer"
+  },
+  "Komentar uz poziciju": {
+    "en": "Position comment",
+    "de": "Positionskommentar"
+  },
+  "Opciono: napomena za ovu poziciju": {
+    "en": "Optional: note for this position",
+    "de": "Optional: Hinweis zu dieser Position"
+  },
+  "Komentar će se prikazati u PDF ponudi uz ovu poziciju.": {
+    "en": "The comment will appear next to this position in the quote PDF.",
+    "de": "Der Kommentar erscheint neben dieser Position im Angebots-PDF."
+  },
+  "Komentar": {
+    "en": "Comment",
+    "de": "Kommentar"
   },
   "npr. 61045570": {
     "en": "e.g. 61045570",

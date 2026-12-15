@@ -141,6 +141,7 @@ function PasswordSettings() {
 function Settings() {
   const { profile } = useAuth()
   const { t } = useLanguage()
+  const [activeView, setActiveView] = useState<"overview" | "calculation" | "customers" | "surface" | "heat" | "other">("overview")
 
   const [
     surfaceProtections,
@@ -173,6 +174,12 @@ function Settings() {
   ] = useState<GeneralSettings>({
     transportPricePerKg: 0,
     ensatPricePerPiece: 0,
+    defaultMarginPercent: 20,
+  })
+  const [savedGeneralSettings, setSavedGeneralSettings] = useState<GeneralSettings>({
+    transportPricePerKg: 0,
+    ensatPricePerPiece: 0,
+    defaultMarginPercent: 20,
   })
 
   const [
@@ -228,6 +235,16 @@ function Settings() {
     setEditingCustomerId,
   ] = useState<string | null>(null)
 
+  const [showCustomerForm, setShowCustomerForm] = useState(false)
+  const [showSurfaceForm, setShowSurfaceForm] = useState(false)
+  const [showHeatForm, setShowHeatForm] = useState(false)
+  const [showOtherOperationForm, setShowOtherOperationForm] = useState(false)
+
+  const [customerSearch, setCustomerSearch] = useState("")
+  const [surfaceSearch, setSurfaceSearch] = useState("")
+  const [heatSearch, setHeatSearch] = useState("")
+  const [otherOperationSearch, setOtherOperationSearch] = useState("")
+
   // ==========================================
   // UČITAVANJE
   // ==========================================
@@ -269,6 +286,7 @@ function Settings() {
       setGeneralSettings(
         generalSettingsData,
       )
+      setSavedGeneralSettings(generalSettingsData)
     } catch (error) {
       console.error(
         "Greška pri učitavanju postavki:",
@@ -304,9 +322,12 @@ function Settings() {
           Number(
             generalSettings.ensatPricePerPiece,
           ) || 0,
+        defaultMarginPercent: Math.min(200, Math.max(0, Number(generalSettings.defaultMarginPercent) || 0)),
       })
 
       setGeneralSettings(saved)
+      setSavedGeneralSettings(saved)
+      setActiveView("overview")
 
       alert(
         "Postavke kalkulacije su uspješno sačuvane.",
@@ -411,6 +432,7 @@ function Settings() {
       setEditingSurfaceId(
         null,
       )
+      setShowSurfaceForm(false)
 
       await loadData()
     } catch (error) {
@@ -451,6 +473,7 @@ function Settings() {
       protection.id ??
         null,
     )
+    setShowSurfaceForm(true)
   }
 
   function cancelSurfaceEdit() {
@@ -461,6 +484,7 @@ function Settings() {
     setEditingSurfaceId(
       null,
     )
+    setShowSurfaceForm(false)
   }
 
   async function removeSurfaceProtection(
@@ -622,6 +646,7 @@ function Settings() {
       setEditingHeatId(
         null,
       )
+      setShowHeatForm(false)
 
       await loadData()
     } catch (error) {
@@ -662,6 +687,7 @@ function Settings() {
       treatment.id ??
         null,
     )
+    setShowHeatForm(true)
   }
 
   function cancelHeatEdit() {
@@ -672,6 +698,7 @@ function Settings() {
     setEditingHeatId(
       null,
     )
+    setShowHeatForm(false)
   }
 
   async function removeHeatTreatment(
@@ -833,6 +860,7 @@ function Settings() {
       setEditingOtherOperationId(
         null,
       )
+      setShowOtherOperationForm(false)
 
       await loadData()
     } catch (error) {
@@ -873,6 +901,7 @@ function Settings() {
       operation.id ??
         null,
     )
+    setShowOtherOperationForm(true)
   }
 
   function cancelOtherOperationEdit() {
@@ -883,6 +912,7 @@ function Settings() {
     setEditingOtherOperationId(
       null,
     )
+    setShowOtherOperationForm(false)
   }
 
   async function removeOtherOperation(
@@ -1052,6 +1082,7 @@ function Settings() {
       setEditingCustomerId(
         null,
       )
+      setShowCustomerForm(false)
 
       await loadData()
     } catch (error) {
@@ -1098,6 +1129,7 @@ function Settings() {
       customer.id ??
         null,
     )
+    setShowCustomerForm(true)
   }
 
   function cancelCustomerEdit() {
@@ -1108,6 +1140,7 @@ function Settings() {
     setEditingCustomerId(
       null,
     )
+    setShowCustomerForm(false)
   }
 
   async function removeCustomer(
@@ -1183,1257 +1216,241 @@ function Settings() {
     }
   }
 
-  // ==========================================
-  // PRIKAZ
-  // ==========================================
+  function showSettingsOverview() {
+    if (activeView === "calculation") {
+      setGeneralSettings(savedGeneralSettings)
+    }
+
+    cancelCustomerEdit()
+    cancelSurfaceEdit()
+    cancelHeatEdit()
+    cancelOtherOperationEdit()
+    setActiveView("overview")
+  }
+
+  const normalizedSearch = (query: string, ...values: Array<string | number | undefined>) => {
+    const normalizedQuery = query.trim().toLocaleLowerCase()
+    return !normalizedQuery || values.some((value) => String(value ?? "").toLocaleLowerCase().includes(normalizedQuery))
+  }
+
+  const filteredCustomers = customers.filter((customer) => normalizedSearch(
+    customerSearch,
+    customer.naziv,
+    customer.adresa,
+    customer.postanskiBroj,
+    customer.grad,
+    customer.drzava,
+    customer.napomena,
+    customer.aktivan === false ? t("Neaktivno") : t("Aktivno"),
+  ))
+  const filteredSurfaceProtections = surfaceProtections.filter((protection) => normalizedSearch(
+    surfaceSearch,
+    protection.naziv,
+    Number(protection.cijena).toFixed(2),
+    protection.tipCijene,
+    protection.napomena,
+    protection.aktivno === false ? t("Neaktivno") : t("Aktivno"),
+  ))
+  const filteredHeatTreatments = heatTreatments.filter((treatment) => normalizedSearch(
+    heatSearch,
+    treatment.naziv,
+    Number(treatment.cijena).toFixed(2),
+    treatment.tipCijene,
+    treatment.napomena,
+    treatment.aktivno === false ? t("Neaktivno") : t("Aktivno"),
+  ))
+  const filteredOtherOperations = otherOperations.filter((operation) => normalizedSearch(
+    otherOperationSearch,
+    operation.naziv,
+    Number(operation.cijena).toFixed(2),
+    operation.tipCijene,
+    operation.napomena,
+    operation.aktivno === false ? t("Neaktivno") : t("Aktivno"),
+  ))
+
+  const activeViewTitle = activeView === "calculation"
+    ? t("Kalkulacija")
+    : activeView === "customers"
+      ? t("Kupci")
+      : activeView === "surface"
+        ? t("Površinske zaštite")
+        : activeView === "heat"
+          ? t("Termičke obrade")
+          : t("Ostali zahvati")
+  const activeViewDescription = activeView === "calculation"
+    ? t("Opće postavke koje se koriste u CNC kalkulaciji.")
+    : activeView === "customers"
+      ? t("Kupci koji će biti dostupni u novoj ponudi.")
+      : activeView === "surface"
+        ? t("Zaštite koje će biti dostupne u novoj ponudi.")
+        : activeView === "heat"
+          ? t("Termičke obrade koje će biti dostupne u novoj ponudi.")
+          : t("Ostali zahvati koji će biti dostupni u novoj ponudi.")
 
   if (loading) {
     return (
       <div className="settings-page">
-        <div className="settings-header">
-          <div>
-            <h1>
-              {t("Postavke")}</h1>
-
-            <p>
-              {t("Upravljanje površinskim zaštitama, termičkim obradama i kupcima.")}</p>
-          </div>
+        <div className="settings-shell">
+          <header className="settings-header">
+            <div><h1>{t("Postavke")}</h1><p>{t("Upravljanje CNC kalkulacijom i bazom podataka")}</p></div>
+          </header>
+          <div className="settings-loading">{t("Učitavanje...")}</div>
         </div>
-
-        <div className="settings-loading">
-          {t("Učitavanje...")}</div>
       </div>
     )
   }
 
   return (
     <div className="settings-page">
+      <div className="settings-shell">
+        <header className="settings-header">
+          {activeView === "overview" ? (
+            <div className="settings-page-heading">
+              <div><h1>{t("Postavke")}</h1><p>{t("Upravljanje CNC kalkulacijom i bazom podataka")}</p></div>
+              <span className="settings-admin-badge">{t("Administrator")}</span>
+            </div>
+          ) : (
+            <div className="settings-detail-heading">
+              <button className="settings-back-button" onClick={showSettingsOverview}>← {t("Sve postavke")}</button>
+              <h1>{activeViewTitle}</h1>
+              <p>{activeViewDescription}</p>
+            </div>
+          )}
+        </header>
 
-      {/* ====================================== */}
-      {/* HEADER */}
-      {/* ====================================== */}
+        {activeView === "overview" && profile?.canChangePassword && <PasswordSettings />}
+        {activeView === "overview" && (
+          <>
+            <section className="settings-overview-calculation">
+              <h2>{t("Kalkulacija")}</h2>
+              <div className="settings-summary-grid">
+                <div className="settings-summary-item"><span>{t("Transport")}</span><strong>{Number(generalSettings.transportPricePerKg).toFixed(2)} €</strong><small>/ kg</small></div>
+                <div className="settings-summary-item"><span>{t("Cijena Ensata")}</span><strong>{Number(generalSettings.ensatPricePerPiece).toFixed(2)} €</strong><small>/ komad</small></div>
+                <div className="settings-summary-item"><span>{t("Podrazumijevana marža")}</span><strong>{generalSettings.defaultMarginPercent}%</strong><small>{t("Nove ponude")}</small></div>
+              </div>
+              <div className="settings-overview-actions"><button className="settings-calculation-button" onClick={() => setActiveView("calculation")}>{t("Postavke kalkulacije")}</button></div>
+            </section>
 
-      <div className="settings-header">
-        <div>
-          <h1>
-            {t("Postavke")}</h1>
+            <section className="settings-overview-database">
+              <h2>{t("Baza podataka")}</h2>
+              <div className="settings-category-grid">
+                <button className="settings-category-card" onClick={() => setActiveView("customers")}>
+                  <span className="settings-category-icon" aria-hidden="true">♙</span><span className="settings-category-count">{customers.length}</span>
+                  <strong>{t("Kupci")}</strong><span>{t("Upravljanje kupcima")}</span><small>{t("Pretraga, adrese i statusi")}</small>
+                </button>
+                <button className="settings-category-card" onClick={() => setActiveView("surface")}>
+                  <span className="settings-category-icon" aria-hidden="true">◇</span><span className="settings-category-count">{surfaceProtections.length}</span>
+                  <strong>{t("Površinske zaštite")}</strong><span>{t("Usluge i cijene")}</span><small>{t("Cijene po kg ili komadu")}</small>
+                </button>
+                <button className="settings-category-card" onClick={() => setActiveView("heat")}>
+                  <span className="settings-category-icon" aria-hidden="true">♨</span><span className="settings-category-count">{heatTreatments.length}</span>
+                  <strong>{t("Termičke obrade")}</strong><span>{t("Usluge i cijene")}</span><small>{t("Cijene i jedinice obračuna")}</small>
+                </button>
+                <button className="settings-category-card" onClick={() => setActiveView("other")}>
+                  <span className="settings-category-icon" aria-hidden="true">⚒</span><span className="settings-category-count">{otherOperations.length}</span>
+                  <strong>{t("Ostali zahvati")}</strong><span>{t("Dodatne usluge")}</span><small>{t("Cijene i jedinice obračuna")}</small>
+                </button>
+              </div>
+            </section>
+          </>
+        )}
 
-          <p>
-            {t("Upravljanje površinskim zaštitama, termičkim obradama i kupcima.")}</p>
-        </div>
+        {activeView === "calculation" && (
+          <section className="settings-detail-card settings-calculation-detail">
+            <div className="settings-detail-card-heading"><div><h2>{t("Kalkulacija")}</h2><p>{activeViewDescription}</p></div></div>
+            <div className="settings-calculation-form">
+              <div className="settings-calculation-grid">
+                <label>{t("Transport")}<input type="number" min="0" step="0.01" value={generalSettings.transportPricePerKg} onChange={(event) => setGeneralSettings((previous) => ({ ...previous, transportPricePerKg: Number(event.target.value) || 0 }))} /><small>€/kg</small></label>
+                <label>{t("Cijena Ensata")}<input type="number" min="0" step="0.01" value={generalSettings.ensatPricePerPiece} onChange={(event) => setGeneralSettings((previous) => ({ ...previous, ensatPricePerPiece: Number(event.target.value) || 0 }))} /><small>€/komad</small></label>
+                <label>{t("Podrazumijevana marža (%)")}<input type="number" min="0" max="200" step="0.5" value={generalSettings.defaultMarginPercent} onChange={(event) => setGeneralSettings((previous) => ({ ...previous, defaultMarginPercent: Math.min(200, Math.max(0, Number(event.target.value) || 0)) }))} /><small>%</small></label>
+              </div>
+              <div className="settings-form-actions">
+                <button className="primary-button" onClick={saveGeneralSettings} disabled={settingsSaving}>{settingsSaving ? t("Spremanje...") : t("Sačuvaj postavke")}</button>
+                <button className="secondary-button" onClick={showSettingsOverview}>{t("Odustani")}</button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {activeView === "customers" && (
+          <section className="settings-detail-card">
+            <div className="settings-detail-card-heading">
+              <div><h2>{t("Kupci")}</h2><p>{activeViewDescription}</p></div>
+              <div className="settings-section-tools"><span className="settings-count">{customers.length} {t("kupaca")}</span><button className="primary-button" onClick={() => { cancelCustomerEdit(); setShowCustomerForm(true) }}>{t("Dodaj kupca")}</button></div>
+            </div>
+            <label className="settings-search"><span>{t("Pretraga")}</span><input type="search" value={customerSearch} placeholder={t("Pretraga")} onChange={(event) => setCustomerSearch(event.target.value)} /></label>
+            {(showCustomerForm || editingCustomerId) && (
+              <div className="settings-form">
+                <div className="settings-form-grid settings-customer-form-grid">
+                  <label>{t("Naziv kupca")}<input type="text" value={customerForm.naziv} placeholder={t("npr. Trendy Germany")} onChange={(event) => handleCustomerChange("naziv", event.target.value)} /></label>
+                  <label>{t("Ulica i broj")}<input type="text" value={customerForm.adresa ?? ""} placeholder={t("npr. Kaiserstrasse 150")} onChange={(event) => handleCustomerChange("adresa", event.target.value)} /></label>
+                  <label>{t("Poštanski broj")}<input type="text" value={customerForm.postanskiBroj ?? ""} placeholder={t("npr. 51643")} onChange={(event) => handleCustomerChange("postanskiBroj", event.target.value)} /></label>
+                  <label>{t("Grad")}<input type="text" value={customerForm.grad ?? ""} placeholder={t("npr. Gummersbach")} onChange={(event) => handleCustomerChange("grad", event.target.value)} /></label>
+                  <label>{t("Država")}<input type="text" value={customerForm.drzava ?? ""} placeholder={t("npr. Njemačka")} onChange={(event) => handleCustomerChange("drzava", event.target.value)} /></label>
+                  <label className="settings-checkbox"><input type="checkbox" checked={customerForm.aktivan ?? true} onChange={(event) => handleCustomerChange("aktivan", event.target.checked)} />{t("Aktivno")}</label>
+                </div>
+                <label className="settings-note">{t("Napomena")}<input type="text" value={customerForm.napomena ?? ""} placeholder={t("Opcionalna napomena")} onChange={(event) => handleCustomerChange("napomena", event.target.value)} /></label>
+                <div className="settings-form-actions"><button className="primary-button" onClick={saveCustomer}>{editingCustomerId ? t("Sačuvaj izmjene") : t("Dodaj kupca")}</button><button className="secondary-button" onClick={cancelCustomerEdit}>{t("Odustani")}</button></div>
+              </div>
+            )}
+            <div className="settings-table-wrapper"><table className="settings-table">
+              <thead><tr><th>{t("Naziv")}</th><th>{t("Adresa")}</th><th>{t("Status")}</th><th>{t("Napomena")}</th><th>{t("Akcije")}</th></tr></thead>
+              <tbody>{filteredCustomers.length === 0 ? <tr><td colSpan={5} className="empty-row">{customers.length === 0 ? t("Nema unesenih kupaca.") : t("Nema rezultata")}</td></tr> : filteredCustomers.map((customer) => (
+                <tr key={customer.id}><td><strong>{customer.naziv}</strong></td><td className="settings-address-cell"><span>{customer.adresa || "-"}</span><span>{[customer.postanskiBroj, customer.grad].filter(Boolean).join(" ")}</span><span>{customer.drzava || ""}</span></td>
+                  <td><span className={`settings-status-pill ${customer.aktivan === false ? "is-inactive" : "is-active"}`}>{customer.aktivan === false ? t("Neaktivno") : t("Aktivno")}</span></td><td>{customer.napomena || "-"}</td>
+                  <td className="actions-cell"><button className="secondary-button" onClick={() => editCustomer(customer)}>{t("Uredi")}</button><button className={customer.aktivan === false ? "activate-button" : "secondary-button"} onClick={() => toggleCustomer(customer)}>{customer.aktivan === false ? t("Aktiviraj") : t("Deaktiviraj")}</button><button className="danger-button" onClick={() => removeCustomer(customer)}>{t("Obriši")}</button></td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          </section>
+        )}
+
+        {activeView === "surface" && (
+          <section className="settings-detail-card">
+            <div className="settings-detail-card-heading"><div><h2>{t("Površinske zaštite")}</h2><p>{activeViewDescription}</p></div><div className="settings-section-tools"><span className="settings-count">{surfaceProtections.length} {t("stavki")}</span><button className="primary-button" onClick={() => { cancelSurfaceEdit(); setShowSurfaceForm(true) }}>{t("Dodaj zaštitu")}</button></div></div>
+            <label className="settings-search"><span>{t("Pretraga")}</span><input type="search" value={surfaceSearch} placeholder={t("Pretraga")} onChange={(event) => setSurfaceSearch(event.target.value)} /></label>
+            {(showSurfaceForm || editingSurfaceId) && <div className="settings-form">
+              <div className="settings-form-grid"><label>{t("Naziv")}<input type="text" value={surfaceForm.naziv} placeholder={t("npr. Bruniranje")} onChange={(event) => handleSurfaceChange("naziv", event.target.value)} /></label><label>{t("Cijena")}<input type="number" min="0" step="0.01" value={surfaceForm.cijena} onChange={(event) => handleSurfaceChange("cijena", Number(event.target.value))} /></label>
+                <label>{t("Tip cijene")}<select value={surfaceForm.tipCijene} onChange={(event) => handleSurfaceChange("tipCijene", event.target.value as PriceType)}><option value="komad">€/komad</option><option value="kg">€/kg</option><option value="fiksno">{t("Fiksna cijena")}</option></select></label><label className="settings-checkbox"><input type="checkbox" checked={surfaceForm.aktivno ?? true} onChange={(event) => handleSurfaceChange("aktivno", event.target.checked)} />{t("Aktivno")}</label>
+              </div><label className="settings-note">{t("Napomena")}<input type="text" value={surfaceForm.napomena ?? ""} placeholder={t("Opcionalna napomena")} onChange={(event) => handleSurfaceChange("napomena", event.target.value)} /></label><div className="settings-form-actions"><button className="primary-button" onClick={saveSurfaceProtection}>{editingSurfaceId ? t("Sačuvaj izmjene") : t("Dodaj zaštitu")}</button><button className="secondary-button" onClick={cancelSurfaceEdit}>{t("Odustani")}</button></div>
+            </div>}
+            <div className="settings-table-wrapper"><table className="settings-table"><thead><tr><th>{t("Naziv")}</th><th>{t("Cijena")}</th><th>{t("Tip cijene")}</th><th>{t("Status")}</th><th>{t("Napomena")}</th><th>{t("Akcije")}</th></tr></thead>
+              <tbody>{filteredSurfaceProtections.length === 0 ? <tr><td colSpan={6} className="empty-row">{surfaceProtections.length === 0 ? t("Nema unesenih površinskih zaštita.") : t("Nema rezultata")}</td></tr> : filteredSurfaceProtections.map((protection) => <tr key={protection.id}><td><strong>{protection.naziv}</strong></td><td>{Number(protection.cijena).toFixed(2)} €</td><td>{protection.tipCijene === "komad" ? "€/komad" : protection.tipCijene === "kg" ? "€/kg" : t("Fiksno")}</td><td><button className={`status-button ${protection.aktivno === false ? "status-inactive" : "status-active"}`} onClick={() => toggleSurfaceProtection(protection)}>{protection.aktivno === false ? t("Neaktivno") : t("Aktivno")}</button></td><td>{protection.napomena || "-"}</td><td className="actions-cell"><button className="secondary-button" onClick={() => editSurfaceProtection(protection)}>{t("Uredi")}</button><button className="danger-button" onClick={() => removeSurfaceProtection(protection)}>{t("Obriši")}</button></td></tr>)}</tbody>
+            </table></div>
+          </section>
+        )}
+
+        {activeView === "heat" && (
+          <section className="settings-detail-card">
+            <div className="settings-detail-card-heading"><div><h2>{t("Termičke obrade")}</h2><p>{activeViewDescription}</p></div><div className="settings-section-tools"><span className="settings-count">{heatTreatments.length} {t("stavki")}</span><button className="primary-button" onClick={() => { cancelHeatEdit(); setShowHeatForm(true) }}>{t("Dodaj obradu")}</button></div></div>
+            <label className="settings-search"><span>{t("Pretraga")}</span><input type="search" value={heatSearch} placeholder={t("Pretraga")} onChange={(event) => setHeatSearch(event.target.value)} /></label>
+            {(showHeatForm || editingHeatId) && <div className="settings-form">
+              <div className="settings-form-grid"><label>{t("Naziv")}<input type="text" value={heatForm.naziv} placeholder={t("npr. Kaljenje")} onChange={(event) => handleHeatChange("naziv", event.target.value)} /></label><label>{t("Cijena")}<input type="number" min="0" step="0.01" value={heatForm.cijena} onChange={(event) => handleHeatChange("cijena", Number(event.target.value))} /></label>
+                <label>{t("Tip cijene")}<select value={heatForm.tipCijene} onChange={(event) => handleHeatChange("tipCijene", event.target.value as PriceType)}><option value="komad">€/komad</option><option value="kg">€/kg</option><option value="fiksno">{t("Fiksna cijena")}</option></select></label><label className="settings-checkbox"><input type="checkbox" checked={heatForm.aktivno ?? true} onChange={(event) => handleHeatChange("aktivno", event.target.checked)} />{t("Aktivno")}</label>
+              </div><label className="settings-note">{t("Napomena")}<input type="text" value={heatForm.napomena ?? ""} placeholder={t("Opcionalna napomena")} onChange={(event) => handleHeatChange("napomena", event.target.value)} /></label><div className="settings-form-actions"><button className="primary-button" onClick={saveHeatTreatment}>{editingHeatId ? t("Sačuvaj izmjene") : t("Dodaj obradu")}</button><button className="secondary-button" onClick={cancelHeatEdit}>{t("Odustani")}</button></div>
+            </div>}
+            <div className="settings-table-wrapper"><table className="settings-table"><thead><tr><th>{t("Naziv")}</th><th>{t("Cijena")}</th><th>{t("Tip cijene")}</th><th>{t("Status")}</th><th>{t("Napomena")}</th><th>{t("Akcije")}</th></tr></thead>
+              <tbody>{filteredHeatTreatments.length === 0 ? <tr><td colSpan={6} className="empty-row">{heatTreatments.length === 0 ? t("Nema unesenih termičkih obrada.") : t("Nema rezultata")}</td></tr> : filteredHeatTreatments.map((treatment) => <tr key={treatment.id}><td><strong>{treatment.naziv}</strong></td><td>{Number(treatment.cijena).toFixed(2)} €</td><td>{treatment.tipCijene === "komad" ? "€/komad" : treatment.tipCijene === "kg" ? "€/kg" : t("Fiksno")}</td><td><button className={`status-button ${treatment.aktivno === false ? "status-inactive" : "status-active"}`} onClick={() => toggleHeatTreatment(treatment)}>{treatment.aktivno === false ? t("Neaktivno") : t("Aktivno")}</button></td><td>{treatment.napomena || "-"}</td><td className="actions-cell"><button className="secondary-button" onClick={() => editHeatTreatment(treatment)}>{t("Uredi")}</button><button className="danger-button" onClick={() => removeHeatTreatment(treatment)}>{t("Obriši")}</button></td></tr>)}</tbody>
+            </table></div>
+          </section>
+        )}
+
+        {activeView === "other" && (
+          <section className="settings-detail-card">
+            <div className="settings-detail-card-heading"><div><h2>{t("Ostali zahvati")}</h2><p>{activeViewDescription}</p></div><div className="settings-section-tools"><span className="settings-count">{otherOperations.length} {t("stavki")}</span><button className="primary-button" onClick={() => { cancelOtherOperationEdit(); setShowOtherOperationForm(true) }}>{t("Dodaj zahvat")}</button></div></div>
+            <label className="settings-search"><span>{t("Pretraga")}</span><input type="search" value={otherOperationSearch} placeholder={t("Pretraga")} onChange={(event) => setOtherOperationSearch(event.target.value)} /></label>
+            {(showOtherOperationForm || editingOtherOperationId) && <div className="settings-form">
+              <div className="settings-form-grid"><label>{t("Naziv")}<input type="text" value={otherOperationForm.naziv} placeholder={t("npr. Peglanje, pjeskarenje, staklarenje")} onChange={(event) => handleOtherOperationChange("naziv", event.target.value)} /></label><label>{t("Cijena")}<input type="number" min="0" step="0.01" value={otherOperationForm.cijena} onChange={(event) => handleOtherOperationChange("cijena", Number(event.target.value))} /></label>
+                <label>{t("Tip cijene")}<select value={otherOperationForm.tipCijene} onChange={(event) => handleOtherOperationChange("tipCijene", event.target.value as PriceType)}><option value="komad">€/komad</option><option value="kg">€/kg</option><option value="fiksno">{t("Fiksna cijena")}</option></select></label><label className="settings-checkbox"><input type="checkbox" checked={otherOperationForm.aktivno ?? true} onChange={(event) => handleOtherOperationChange("aktivno", event.target.checked)} />{t("Aktivno")}</label>
+              </div><label className="settings-note">{t("Napomena")}<input type="text" value={otherOperationForm.napomena ?? ""} placeholder={t("Opcionalna napomena")} onChange={(event) => handleOtherOperationChange("napomena", event.target.value)} /></label><div className="settings-form-actions"><button className="primary-button" onClick={saveOtherOperation}>{editingOtherOperationId ? t("Sačuvaj izmjene") : t("Dodaj zahvat")}</button><button className="secondary-button" onClick={cancelOtherOperationEdit}>{t("Odustani")}</button></div>
+            </div>}
+            <div className="settings-table-wrapper"><table className="settings-table"><thead><tr><th>{t("Naziv")}</th><th>{t("Cijena")}</th><th>{t("Tip cijene")}</th><th>{t("Status")}</th><th>{t("Napomena")}</th><th>{t("Akcije")}</th></tr></thead>
+              <tbody>{filteredOtherOperations.length === 0 ? <tr><td colSpan={6} className="empty-row">{otherOperations.length === 0 ? t("Nema unesenih ostalih zahvata.") : t("Nema rezultata")}</td></tr> : filteredOtherOperations.map((operation) => <tr key={operation.id}><td><strong>{operation.naziv}</strong></td><td>{Number(operation.cijena).toFixed(2)} €</td><td>{operation.tipCijene === "komad" ? "€/komad" : operation.tipCijene === "kg" ? "€/kg" : t("Fiksno")}</td><td><button className={`status-button ${operation.aktivno === false ? "status-inactive" : "status-active"}`} onClick={() => toggleOtherOperation(operation)}>{operation.aktivno === false ? t("Neaktivno") : t("Aktivno")}</button></td><td>{operation.napomena || "-"}</td><td className="actions-cell"><button className="secondary-button" onClick={() => editOtherOperation(operation)}>{t("Uredi")}</button><button className="danger-button" onClick={() => removeOtherOperation(operation)}>{t("Obriši")}</button></td></tr>)}</tbody>
+            </table></div>
+          </section>
+        )}
       </div>
-
-      {/* ====================================== */}
-      {profile?.canChangePassword && <PasswordSettings />}
-
-      {/* OPĆE KALKULACIJSKE POSTAVKE */}
-      {/* ====================================== */}
-
-      <section className="settings-section">
-
-        <div className="settings-section-header">
-
-          <div>
-            <h2>
-              {t("Kalkulacija")}</h2>
-
-            <p>
-              {t("Opće postavke koje se koriste u CNC kalkulaciji.")}</p>
-          </div>
-
-        </div>
-
-        <div className="settings-form">
-
-          <div className="settings-form-grid">
-
-            <label>
-              {t("Transport")}<input
-                type="number"
-                min="0"
-                step="0.01"
-                value={
-                  generalSettings.transportPricePerKg
-                }
-                onChange={(event) =>
-                  setGeneralSettings((previous) => ({
-                    ...previous,
-                    transportPricePerKg:
-                      Number(event.target.value) || 0,
-                  }))
-                }
-              />
-              <span
-                style={{
-                  display: "block",
-                  marginTop: "4px",
-                  fontSize: "12px",
-                  color: "#64748b",
-                }}
-              >
-                €/kg
-              </span>
-            </label>
-
-            <label>
-              {t("Cijena Ensata")}<input
-                type="number"
-                min="0"
-                step="0.01"
-                value={generalSettings.ensatPricePerPiece}
-                onChange={(event) =>
-                  setGeneralSettings((previous) => ({
-                    ...previous,
-                    ensatPricePerPiece: Number(event.target.value) || 0,
-                  }))
-                }
-              />
-              <span
-                style={{
-                  display: "block",
-                  marginTop: "4px",
-                  fontSize: "12px",
-                  color: "#64748b",
-                }}
-              >
-                €/komad
-              </span>
-            </label>
-
-          </div>
-
-          <div className="settings-form-actions">
-            <button
-              className="primary-button"
-              onClick={saveGeneralSettings}
-              disabled={settingsSaving}
-            >
-              {settingsSaving
-                ? t("Spremanje...")
-                : t("Sačuvaj postavke")}
-            </button>
-          </div>
-
-        </div>
-
-      </section>
-
-      {/* ====================================== */}
-      {/* KUPCI */}
-      {/* ====================================== */}
-
-      <section className="settings-section">
-
-        <div className="settings-section-header">
-
-          <div>
-            <h2>
-              {t("Kupci")}</h2>
-
-            <p>
-              {t("Kupci koji će biti dostupni u novoj ponudi.")}</p>
-          </div>
-
-          <span className="settings-count">
-            {customers.length} {t("kupaca")}</span>
-
-        </div>
-
-        {/* FORMA */}
-
-        <div className="settings-form">
-
-          <div className="settings-form-grid settings-customer-form-grid">
-
-            <label>
-              {t("Naziv kupca")}<input
-                type="text"
-                value={
-                  customerForm.naziv
-                }
-                placeholder={t("npr. Trendy Germany")}
-                onChange={(event) =>
-                  handleCustomerChange(
-                    "naziv",
-                    event.target.value,
-                  )
-                }
-              />
-            </label>
-
-            <label>
-              {t("Ulica i broj")}<input
-                type="text"
-                value={customerForm.adresa ?? ""}
-                placeholder={t("npr. Kaiserstrasse 150")}
-                onChange={(event) => handleCustomerChange("adresa", event.target.value)}
-              />
-            </label>
-
-            <label>
-              {t("Poštanski broj")}<input
-                type="text"
-                value={customerForm.postanskiBroj ?? ""}
-                placeholder={t("npr. 51643")}
-                onChange={(event) => handleCustomerChange("postanskiBroj", event.target.value)}
-              />
-            </label>
-
-            <label>
-              {t("Grad")}<input
-                type="text"
-                value={customerForm.grad ?? ""}
-                placeholder={t("npr. Gummersbach")}
-                onChange={(event) => handleCustomerChange("grad", event.target.value)}
-              />
-            </label>
-
-            <label>
-              {t("Država")}<input
-                type="text"
-                value={customerForm.drzava ?? ""}
-                placeholder={t("npr. Njemačka")}
-                onChange={(event) => handleCustomerChange("drzava", event.target.value)}
-              />
-            </label>
-
-            <label className="settings-checkbox">
-
-              <input
-                type="checkbox"
-                checked={
-                  customerForm.aktivan ??
-                  true
-                }
-                onChange={(event) =>
-                  handleCustomerChange(
-                    "aktivan",
-                    event.target.checked,
-                  )
-                }
-              />
-
-              {t("Aktivno")}</label>
-
-          </div>
-
-          <label className="settings-note">
-
-            {t("Napomena")}<input
-              type="text"
-              value={
-                customerForm.napomena ??
-                ""
-              }
-              placeholder={t("Opcionalna napomena")}
-              onChange={(event) =>
-                handleCustomerChange(
-                  "napomena",
-                  event.target.value,
-                )
-              }
-            />
-
-          </label>
-
-          <div className="settings-form-actions">
-
-            <button
-              className="primary-button"
-              onClick={
-                saveCustomer
-              }
-            >
-              {editingCustomerId
-                ? "Sačuvaj izmjene"
-                : "Dodaj kupca"}
-            </button>
-
-            {editingCustomerId && (
-              <button
-                className="secondary-button"
-                onClick={
-                  cancelCustomerEdit
-                }
-              >
-                {t("Odustani")}</button>
-            )}
-
-          </div>
-
-        </div>
-
-        {/* TABELA */}
-
-        <div className="settings-table-wrapper">
-
-          <table className="settings-table">
-
-            <thead>
-              <tr>
-                <th>
-                  {t("Naziv")}</th>
-
-                <th>
-                  {t("Adresa")}</th>
-
-                <th>
-                  {t("Status")}</th>
-
-                <th>
-                  {t("Napomena")}</th>
-
-                <th>
-                  {t("Akcije")}</th>
-              </tr>
-            </thead>
-
-            <tbody>
-
-              {customers.length ===
-              0 ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="empty-row"
-                  >
-                    {t("Nema unesenih kupaca.")}</td>
-                </tr>
-              ) : (
-                customers.map(
-                  (customer) => (
-                    <tr
-                      key={
-                        customer.id
-                      }
-                    >
-
-                      <td>
-                        <strong>
-                          {
-                            customer.naziv
-                          }
-                        </strong>
-                      </td>
-
-                      <td>
-                        <div>{customer.adresa || ""}</div>
-                        <div>{[customer.postanskiBroj, customer.grad].filter(Boolean).join(" ")}</div>
-                        <div>{customer.drzava || ""}</div>
-                        {!customer.adresa && !customer.postanskiBroj && !customer.grad && !customer.drzava ? "-" : null}
-                      </td>
-
-                      <td>
-                        <button
-                          className={
-                            customer.aktivan
-                              ? "status-active"
-                              : "status-inactive"
-                          }
-                          onClick={() =>
-                            toggleCustomer(
-                              customer,
-                            )
-                          }
-                        >
-                          {customer.aktivan
-                            ? t("Aktivno")
-                            : "Neaktivno"}
-                        </button>
-                      </td>
-
-                      <td>
-                        {
-                          customer.napomena ||
-                          "-"
-                        }
-                      </td>
-
-                      <td className="actions-cell">
-
-                        <button
-                          className="secondary-button"
-                          onClick={() =>
-                            editCustomer(
-                              customer,
-                            )
-                          }
-                        >
-                          {t("Uredi")}</button>
-
-                        <button
-                          className="danger-button"
-                          onClick={() =>
-                            removeCustomer(
-                              customer,
-                            )
-                          }
-                        >
-                          {t("Obriši")}</button>
-
-                      </td>
-
-                    </tr>
-                  ),
-                )
-              )}
-
-            </tbody>
-
-          </table>
-
-        </div>
-
-      </section>
-
-      {/* ====================================== */}
-      {/* POVRŠINSKE ZAŠTITE */}
-      {/* ====================================== */}
-
-      <section className="settings-section">
-
-        <div className="settings-section-header">
-
-          <div>
-            <h2>
-              {t("Površinske zaštite")}</h2>
-
-            <p>
-              {t("Zaštite koje će biti dostupne u novoj ponudi.")}</p>
-          </div>
-
-          <span className="settings-count">
-            {surfaceProtections.length} {t("stavki")}</span>
-
-        </div>
-
-        <div className="settings-form">
-
-          <div className="settings-form-grid">
-
-            <label>
-              {t("Naziv")}<input
-                type="text"
-                value={
-                  surfaceForm.naziv
-                }
-                placeholder={t("npr. Bruniranje")}
-                onChange={(event) =>
-                  handleSurfaceChange(
-                    "naziv",
-                    event.target.value,
-                  )
-                }
-              />
-            </label>
-
-            <label>
-              {t("Cijena")}<input
-                type="number"
-                min="0"
-                step="0.01"
-                value={
-                  surfaceForm.cijena
-                }
-                onChange={(event) =>
-                  handleSurfaceChange(
-                    "cijena",
-                    Number(
-                      event.target.value,
-                    ),
-                  )
-                }
-              />
-            </label>
-
-            <label>
-              {t("Tip cijene")}<select
-                value={
-                  surfaceForm.tipCijene
-                }
-                onChange={(event) =>
-                  handleSurfaceChange(
-                    "tipCijene",
-                    event.target.value as PriceType,
-                  )
-                }
-              >
-                <option value="komad">
-                  €/komad
-                </option>
-
-                <option value="kg">
-                  €/kg
-                </option>
-
-                <option value="fiksno">
-                  {t("Fiksna cijena")}</option>
-              </select>
-            </label>
-
-            <label className="settings-checkbox">
-
-              <input
-                type="checkbox"
-                checked={
-                  surfaceForm.aktivno ??
-                  true
-                }
-                onChange={(event) =>
-                  handleSurfaceChange(
-                    "aktivno",
-                    event.target.checked,
-                  )
-                }
-              />
-
-              {t("Aktivno")}</label>
-
-          </div>
-
-          <label className="settings-note">
-
-            {t("Napomena")}<input
-              type="text"
-              value={
-                surfaceForm.napomena ??
-                ""
-              }
-              placeholder={t("Opcionalna napomena")}
-              onChange={(event) =>
-                handleSurfaceChange(
-                  "napomena",
-                  event.target.value,
-                )
-              }
-            />
-
-          </label>
-
-          <div className="settings-form-actions">
-
-            <button
-              className="primary-button"
-              onClick={
-                saveSurfaceProtection
-              }
-            >
-              {editingSurfaceId
-                ? "Sačuvaj izmjene"
-                : "Dodaj zaštitu"}
-            </button>
-
-            {editingSurfaceId && (
-              <button
-                className="secondary-button"
-                onClick={
-                  cancelSurfaceEdit
-                }
-              >
-                {t("Odustani")}</button>
-            )}
-
-          </div>
-
-        </div>
-
-        <div className="settings-table-wrapper">
-
-          <table className="settings-table">
-
-            <thead>
-              <tr>
-                <th>{t("Naziv")}</th>
-                <th>{t("Cijena")}</th>
-                <th>{t("Tip cijene")}</th>
-                <th>{t("Status")}</th>
-                <th>{t("Napomena")}</th>
-                <th>{t("Akcije")}</th>
-              </tr>
-            </thead>
-
-            <tbody>
-
-              {surfaceProtections.length ===
-              0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="empty-row"
-                  >
-                    {t("Nema unesenih površinskih zaštita.")}</td>
-                </tr>
-              ) : (
-                surfaceProtections.map(
-                  (protection) => (
-                    <tr
-                      key={
-                        protection.id
-                      }
-                    >
-
-                      <td>
-                        <strong>
-                          {
-                            protection.naziv
-                          }
-                        </strong>
-                      </td>
-
-                      <td>
-                        {Number(
-                          protection.cijena,
-                        ).toFixed(2)}{" "}
-                        €
-                      </td>
-
-                      <td>
-
-                        {protection.tipCijene ===
-                          "komad" &&
-                          "€/komad"}
-
-                        {protection.tipCijene ===
-                          "kg" &&
-                          "€/kg"}
-
-                        {protection.tipCijene ===
-                          "fiksno" &&
-                          "Fiksno"}
-
-                      </td>
-
-                      <td>
-
-                        <button
-                          className={
-                            protection.aktivno
-                              ? "status-active"
-                              : "status-inactive"
-                          }
-                          onClick={() =>
-                            toggleSurfaceProtection(
-                              protection,
-                            )
-                          }
-                        >
-                          {protection.aktivno
-                            ? t("Aktivno")
-                            : "Neaktivno"}
-                        </button>
-
-                      </td>
-
-                      <td>
-                        {
-                          protection.napomena ||
-                          "-"
-                        }
-                      </td>
-
-                      <td className="actions-cell">
-
-                        <button
-                          className="secondary-button"
-                          onClick={() =>
-                            editSurfaceProtection(
-                              protection,
-                            )
-                          }
-                        >
-                          {t("Uredi")}</button>
-
-                        <button
-                          className="danger-button"
-                          onClick={() =>
-                            removeSurfaceProtection(
-                              protection,
-                            )
-                          }
-                        >
-                          {t("Obriši")}</button>
-
-                      </td>
-
-                    </tr>
-                  ),
-                )
-              )}
-
-            </tbody>
-
-          </table>
-
-        </div>
-
-      </section>
-
-      {/* ====================================== */}
-      {/* TERMIČKE OBRADE */}
-      {/* ====================================== */}
-
-      <section className="settings-section">
-
-        <div className="settings-section-header">
-
-          <div>
-            <h2>
-              {t("Termičke obrade")}</h2>
-
-            <p>
-              {t("Termičke obrade koje će biti dostupne u novoj ponudi.")}</p>
-          </div>
-
-          <span className="settings-count">
-            {heatTreatments.length} {t("stavki")}</span>
-
-        </div>
-
-        <div className="settings-form">
-
-          <div className="settings-form-grid">
-
-            <label>
-              {t("Naziv")}<input
-                type="text"
-                value={
-                  heatForm.naziv
-                }
-                placeholder={t("npr. Kaljenje")}
-                onChange={(event) =>
-                  handleHeatChange(
-                    "naziv",
-                    event.target.value,
-                  )
-                }
-              />
-            </label>
-
-            <label>
-              {t("Cijena")}<input
-                type="number"
-                min="0"
-                step="0.01"
-                value={
-                  heatForm.cijena
-                }
-                onChange={(event) =>
-                  handleHeatChange(
-                    "cijena",
-                    Number(
-                      event.target.value,
-                    ),
-                  )
-                }
-              />
-            </label>
-
-            <label>
-              {t("Tip cijene")}<select
-                value={
-                  heatForm.tipCijene
-                }
-                onChange={(event) =>
-                  handleHeatChange(
-                    "tipCijene",
-                    event.target.value as PriceType,
-                  )
-                }
-              >
-                <option value="komad">
-                  €/komad
-                </option>
-
-                <option value="kg">
-                  €/kg
-                </option>
-
-                <option value="fiksno">
-                  {t("Fiksna cijena")}</option>
-              </select>
-            </label>
-
-            <label className="settings-checkbox">
-
-              <input
-                type="checkbox"
-                checked={
-                  heatForm.aktivno ??
-                  true
-                }
-                onChange={(event) =>
-                  handleHeatChange(
-                    "aktivno",
-                    event.target.checked,
-                  )
-                }
-              />
-
-              {t("Aktivno")}</label>
-
-          </div>
-
-          <label className="settings-note">
-
-            {t("Napomena")}<input
-              type="text"
-              value={
-                heatForm.napomena ??
-                ""
-              }
-              placeholder={t("Opcionalna napomena")}
-              onChange={(event) =>
-                handleHeatChange(
-                  "napomena",
-                  event.target.value,
-                )
-              }
-            />
-
-          </label>
-
-          <div className="settings-form-actions">
-
-            <button
-              className="primary-button"
-              onClick={
-                saveHeatTreatment
-              }
-            >
-              {editingHeatId
-                ? "Sačuvaj izmjene"
-                : "Dodaj obradu"}
-            </button>
-
-            {editingHeatId && (
-              <button
-                className="secondary-button"
-                onClick={
-                  cancelHeatEdit
-                }
-              >
-                {t("Odustani")}</button>
-            )}
-
-          </div>
-
-        </div>
-
-        <div className="settings-table-wrapper">
-
-          <table className="settings-table">
-
-            <thead>
-              <tr>
-                <th>{t("Naziv")}</th>
-                <th>{t("Cijena")}</th>
-                <th>{t("Tip cijene")}</th>
-                <th>{t("Status")}</th>
-                <th>{t("Napomena")}</th>
-                <th>{t("Akcije")}</th>
-              </tr>
-            </thead>
-
-            <tbody>
-
-              {heatTreatments.length ===
-              0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="empty-row"
-                  >
-                    {t("Nema unesenih termičkih obrada.")}</td>
-                </tr>
-              ) : (
-                heatTreatments.map(
-                  (treatment) => (
-                    <tr
-                      key={
-                        treatment.id
-                      }
-                    >
-
-                      <td>
-                        <strong>
-                          {
-                            treatment.naziv
-                          }
-                        </strong>
-                      </td>
-
-                      <td>
-                        {Number(
-                          treatment.cijena,
-                        ).toFixed(2)}{" "}
-                        €
-                      </td>
-
-                      <td>
-
-                        {treatment.tipCijene ===
-                          "komad" &&
-                          "€/komad"}
-
-                        {treatment.tipCijene ===
-                          "kg" &&
-                          "€/kg"}
-
-                        {treatment.tipCijene ===
-                          "fiksno" &&
-                          "Fiksno"}
-
-                      </td>
-
-                      <td>
-
-                        <button
-                          className={
-                            treatment.aktivno
-                              ? "status-active"
-                              : "status-inactive"
-                          }
-                          onClick={() =>
-                            toggleHeatTreatment(
-                              treatment,
-                            )
-                          }
-                        >
-                          {treatment.aktivno
-                            ? t("Aktivno")
-                            : "Neaktivno"}
-                        </button>
-
-                      </td>
-
-                      <td>
-                        {
-                          treatment.napomena ||
-                          "-"
-                        }
-                      </td>
-
-                      <td className="actions-cell">
-
-                        <button
-                          className="secondary-button"
-                          onClick={() =>
-                            editHeatTreatment(
-                              treatment,
-                            )
-                          }
-                        >
-                          {t("Uredi")}</button>
-
-                        <button
-                          className="danger-button"
-                          onClick={() =>
-                            removeHeatTreatment(
-                              treatment,
-                            )
-                          }
-                        >
-                          {t("Obriši")}</button>
-
-                      </td>
-
-                    </tr>
-                  ),
-                )
-              )}
-
-            </tbody>
-
-          </table>
-
-        </div>
-
-      </section>
-
-      {/* ====================================== */}
-      {/* OSTALI ZAHVATI */}
-      {/* ====================================== */}
-
-      <section className="settings-section">
-
-        <div className="settings-section-header">
-
-          <div>
-            <h2>
-              {t("Ostali zahvati")}</h2>
-
-            <p>
-              {t("Ostali zahvati koji će biti dostupni u novoj ponudi.")}</p>
-          </div>
-
-          <span className="settings-count">
-            {otherOperations.length} {t("stavki")}</span>
-
-        </div>
-
-        <div className="settings-form">
-
-          <div className="settings-form-grid">
-
-            <label>
-              {t("Naziv")}<input
-                type="text"
-                value={
-                  otherOperationForm.naziv
-                }
-                placeholder={t("npr. Peglanje, pjeskarenje, staklarenje")}
-                onChange={(event) =>
-                  handleOtherOperationChange(
-                    "naziv",
-                    event.target.value,
-                  )
-                }
-              />
-            </label>
-
-            <label>
-              {t("Cijena")}<input
-                type="number"
-                min="0"
-                step="0.01"
-                value={
-                  otherOperationForm.cijena
-                }
-                onChange={(event) =>
-                  handleOtherOperationChange(
-                    "cijena",
-                    Number(
-                      event.target.value,
-                    ),
-                  )
-                }
-              />
-            </label>
-
-            <label>
-              {t("Tip cijene")}<select
-                value={
-                  otherOperationForm.tipCijene
-                }
-                onChange={(event) =>
-                  handleOtherOperationChange(
-                    "tipCijene",
-                    event.target.value as PriceType,
-                  )
-                }
-              >
-                <option value="komad">
-                  €/komad
-                </option>
-
-                <option value="kg">
-                  €/kg
-                </option>
-
-                <option value="fiksno">
-                  {t("Fiksna cijena")}</option>
-              </select>
-            </label>
-
-            <label className="settings-checkbox">
-
-              <input
-                type="checkbox"
-                checked={
-                  otherOperationForm.aktivno ??
-                  true
-                }
-                onChange={(event) =>
-                  handleOtherOperationChange(
-                    "aktivno",
-                    event.target.checked,
-                  )
-                }
-              />
-
-              {t("Aktivno")}</label>
-
-          </div>
-
-          <label className="settings-note">
-
-            {t("Napomena")}<input
-              type="text"
-              value={
-                otherOperationForm.napomena ??
-                ""
-              }
-              placeholder={t("Opcionalna napomena")}
-              onChange={(event) =>
-                handleOtherOperationChange(
-                  "napomena",
-                  event.target.value,
-                )
-              }
-            />
-
-          </label>
-
-          <div className="settings-form-actions">
-
-            <button
-              className="primary-button"
-              onClick={
-                saveOtherOperation
-              }
-            >
-              {editingOtherOperationId
-                ? "Sačuvaj izmjene"
-                : "Dodaj zahvat"}
-            </button>
-
-            {editingOtherOperationId && (
-              <button
-                className="secondary-button"
-                onClick={
-                  cancelOtherOperationEdit
-                }
-              >
-                {t("Odustani")}</button>
-            )}
-
-          </div>
-
-        </div>
-
-        <div className="settings-table-wrapper">
-
-          <table className="settings-table">
-
-            <thead>
-              <tr>
-                <th>{t("Naziv")}</th>
-                <th>{t("Cijena")}</th>
-                <th>{t("Tip cijene")}</th>
-                <th>{t("Status")}</th>
-                <th>{t("Napomena")}</th>
-                <th>{t("Akcije")}</th>
-              </tr>
-            </thead>
-
-            <tbody>
-
-              {otherOperations.length ===
-              0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="empty-row"
-                  >
-                    {t("Nema unesenih ostalih zahvata.")}</td>
-                </tr>
-              ) : (
-                otherOperations.map(
-                  (operation) => (
-                    <tr
-                      key={
-                        operation.id
-                      }
-                    >
-
-                      <td>
-                        <strong>
-                          {
-                            operation.naziv
-                          }
-                        </strong>
-                      </td>
-
-                      <td>
-                        {Number(
-                          operation.cijena,
-                        ).toFixed(2)}{" "}
-                        €
-                      </td>
-
-                      <td>
-
-                        {operation.tipCijene ===
-                          "komad" &&
-                          "€/komad"}
-
-                        {operation.tipCijene ===
-                          "kg" &&
-                          "€/kg"}
-
-                        {operation.tipCijene ===
-                          "fiksno" &&
-                          "Fiksno"}
-
-                      </td>
-
-                      <td>
-
-                        <button
-                          className={
-                            operation.aktivno
-                              ? "status-active"
-                              : "status-inactive"
-                          }
-                          onClick={() =>
-                            toggleOtherOperation(
-                              operation,
-                            )
-                          }
-                        >
-                          {operation.aktivno
-                            ? t("Aktivno")
-                            : "Neaktivno"}
-                        </button>
-
-                      </td>
-
-                      <td>
-                        {
-                          operation.napomena ||
-                          "-"
-                        }
-                      </td>
-
-                      <td className="actions-cell">
-
-                        <button
-                          className="secondary-button"
-                          onClick={() =>
-                            editOtherOperation(
-                              operation,
-                            )
-                          }
-                        >
-                          {t("Uredi")}</button>
-
-                        <button
-                          className="danger-button"
-                          onClick={() =>
-                            removeOtherOperation(
-                              operation,
-                            )
-                          }
-                        >
-                          {t("Obriši")}</button>
-
-                      </td>
-
-                    </tr>
-                  ),
-                )
-              )}
-
-            </tbody>
-
-          </table>
-
-        </div>
-
-      </section>
-
     </div>
   )
 }
-
 export default Settings

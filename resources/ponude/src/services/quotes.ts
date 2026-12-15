@@ -6,6 +6,7 @@ export interface QuotePosition {
   positionNumber: string
   code: string
   name: string
+  comment?: string
   quantity: number
   shape: string
   length: number
@@ -99,6 +100,7 @@ function positionToApi(p: QuotePosition): Record<string, unknown> {
     position_number: p.positionNumber,
     code: p.code,
     name: p.name,
+    comment: p.comment,
     quantity: p.quantity,
     shape: p.shape,
     length: p.length,
@@ -155,6 +157,7 @@ function normalizePosition(p: any): QuotePosition {
     positionNumber: p.position_number ?? p.positionNumber ?? "",
     code: p.code ?? "",
     name: p.name ?? "",
+    comment: typeof p.comment === "string" ? p.comment : "",
     quantity: Number(p.quantity) || 1,
     shape: p.shape ?? "",
     length: Number(p.length) || 0,

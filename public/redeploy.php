@@ -33,7 +33,7 @@ while (ob_get_level() > 0) {
     }
 }
 ob_implicit_flush(true);
-echo "eNalog redeploy revision 2026-10-29.1 (frontend only)\n";
+echo "eNalog redeploy revision 2026-12-15.1 (frontend only)\n";
 flush();
 
 if (filter_var($_GET['diagnostics'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
@@ -347,7 +347,6 @@ if ($frontendOnly) {
 } elseif ($ponudeOnly) {
     $commands = [
         ['label' => 'Pulling latest Trendy code', 'command' => 'git pull --ff-only origin main'],
-        ['label' => 'Clearing Blade view cache', 'command' => 'php ' . escapeshellarg($baseDir . '/artisan') . ' view:clear'],
         ['label' => 'Installing dependencies for ponude (CNC)', 'command' => $npmCommand . ' --prefix resources/ponude ci --no-audit --no-fund'],
         ['label' => 'Building ponude (CNC) assets', 'command' => $npmCommand . ' --prefix resources/ponude run build'],
     ];

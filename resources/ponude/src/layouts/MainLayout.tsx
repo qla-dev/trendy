@@ -1,8 +1,10 @@
+import { useEffect, useState } from "react"
 import { useLanguage } from "../i18n"
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LanguageSwitcher } from "../i18n"
 import { useAuth } from '../auth/AuthContext'
 import { hasPermission, isAdministrator, roleLabels } from '../auth/permissions'
+import { APP_VERSION } from "../appVersion"
 import './MainLayout.css'
 import './AuthHeader.css'
 
@@ -11,6 +13,8 @@ function MainLayout() {
 
   const { profile, logout } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const isAdmin = isAdministrator(profile?.role)
   const can = (module: Parameters<typeof hasPermission>[1], action: Parameters<typeof hasPermission>[2] = 'view') =>
     hasPermission(profile, module, action)
@@ -24,6 +28,19 @@ function MainLayout() {
     .join('')
     .toUpperCase() || 'K'
 
+  useEffect(() => {
+    setMobileNavOpen(false)
+  }, [location.pathname])
+
+  useEffect(() => {
+    if (!mobileNavOpen) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileNavOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [mobileNavOpen])
+
   async function handleLogout() {
     try {
       await logout()
@@ -33,13 +50,20 @@ function MainLayout() {
     }
   }
 
-  const hasDatabaseLinks = ['customers', 'materials', 'machines', 'treatments'].some(
-    (module) => can(module as 'customers' | 'materials' | 'machines' | 'treatments', 'view'),
-  )
+  const hasDatabaseLinks = can('materials', 'view') || can('machines', 'view')
+    || (!isAdmin && (can('customers', 'view') || can('treatments', 'view')))
 
   return (
     <div className="app-layout">
-      <aside className="sidebar">
+      {mobileNavOpen && (
+        <button
+          type="button"
+          className="mobile-nav-backdrop"
+          aria-label={t("Zatvori meni")}
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside id="app-sidebar" className={`sidebar${mobileNavOpen ? ' is-open' : ''}`}>
         <div className="sidebar-logo">
           <div className="logo-box">{t("CNC")}</div>
           <div>
@@ -48,7 +72,7 @@ function MainLayout() {
           </div>
         </div>
 
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" onClick={() => setMobileNavOpen(false)}>
           <div className="nav-section-title">{t("GLAVNO")}</div>
 
           {can('dashboard', 'view') && (
@@ -100,12 +124,12 @@ function MainLayout() {
             </NavLink>
           )}
 
-          {(hasDatabaseLinks || isAdmin) && (
+          {hasDatabaseLinks && (
             <>
               <div className="nav-divider" />
               <div className="nav-section-title">{t("BAZA PODATAKA")}</div>
 
-              {can('customers', 'view') && (
+              {!isAdmin && can('customers', 'view') && (
                 <NavLink to="/customers" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                   <span className="nav-icon">♙</span><span>{t("Kupci")}</span>
                 </NavLink>
@@ -123,7 +147,7 @@ function MainLayout() {
                 </NavLink>
               )}
 
-              {can('treatments', 'view') && (
+              {!isAdmin && can('treatments', 'view') && (
                 <NavLink to="/treatments" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                   <span className="nav-icon">◈</span><span>{t("Obrade")}</span>
                 </NavLink>
@@ -153,13 +177,25 @@ function MainLayout() {
           <div className="footer-status">
             <span className="status-dot" /><span>{t("Sistem aktivan")}</span>
           </div>
-          <div className="version">{t("CNC Quoting System v1.0")}</div>
+          <div className="version">{t("CNC Quoting System")} {APP_VERSION}</div>
         </div>
       </aside>
 
       <div className="main-area">
         <header className="top-header">
-          <div className="breadcrumb">{t("CNC Quoting System")}</div>
+          <div className="header-page-context">
+            <button
+              type="button"
+              className="mobile-nav-toggle"
+              aria-label={mobileNavOpen ? t("Zatvori meni") : t("Otvori meni")}
+              aria-expanded={mobileNavOpen}
+              aria-controls="app-sidebar"
+              onClick={() => setMobileNavOpen((open) => !open)}
+            >
+              <span /><span /><span />
+            </button>
+            <div className="breadcrumb">{t("CNC Quoting System")}</div>
+          </div>
           <div className="header-right-actions">
             <LanguageSwitcher />
             <div className="header-user">
@@ -170,7 +206,7 @@ function MainLayout() {
               <div className="header-avatar" aria-label={`Korisnik ${displayName}`}>
                 {avatar}
               </div>
-              <button type="button" className="header-logout" onClick={handleLogout}>
+              <button type="button" className="header-logout" aria-label={t("Odjava")} onClick={handleLogout}>
                 {t("Odjava")}
               </button>
             </div>

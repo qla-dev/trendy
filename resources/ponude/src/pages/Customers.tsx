@@ -183,6 +183,7 @@ function Customers() {
 
   return (
     <div
+      className="customers-page"
       style={{
         maxWidth: "1500px",
         margin: "0 auto",
@@ -194,6 +195,7 @@ function Customers() {
       {/* ====================================== */}
 
       <div
+        className="customers-heading"
         style={{
           textAlign: "center",
           marginBottom: "35px",
@@ -223,6 +225,7 @@ function Customers() {
       {/* ====================================== */}
 
       <section
+        className="customers-card"
         style={{
           background: "#ffffff",
           border: "1px solid #dfe4ec",
@@ -236,6 +239,7 @@ function Customers() {
         {/* ==================================== */}
 
         <div
+          className="customers-card-heading"
           style={{
             display: "flex",
             justifyContent: "space-between",
@@ -288,6 +292,7 @@ function Customers() {
         {/* ==================================== */}
 
         {(canCreateCustomer || canUpdateCustomer) && <div
+          className="customers-form"
           style={{
             background: "#f8fafc",
             border: "1px solid #dfe4ec",
@@ -297,6 +302,7 @@ function Customers() {
           }}
         >
           <div
+            className="customers-form-fields"
             style={{
               display: "grid",
               gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
@@ -523,11 +529,13 @@ function Customers() {
         {/* ==================================== */}
 
         <div
+          className="customers-table-wrap"
           style={{
             overflowX: "auto",
           }}
         >
           <table
+            className="customers-table"
             style={{
               width: "100%",
               borderCollapse: "collapse",
@@ -628,6 +636,7 @@ function Customers() {
                     }}
                   >
                     <td
+                      data-label={t("Naziv")}
                       style={{
                         padding: "15px 12px",
                         fontWeight: 600,
@@ -638,6 +647,7 @@ function Customers() {
                     </td>
 
                     <td
+                      data-label={t("Adresa")}
                       style={{
                         padding: "15px 12px",
                         color: "#64748b",
@@ -655,6 +665,7 @@ function Customers() {
                     </td>
 
                     <td
+                      data-label={t("Status")}
                       style={{
                         padding: "15px 12px",
                       }}
@@ -683,6 +694,7 @@ function Customers() {
                     </td>
 
                     <td
+                      data-label={t("Napomena")}
                       style={{
                         padding: "15px 12px",
                         color: "#64748b",
@@ -692,6 +704,7 @@ function Customers() {
                     </td>
 
                     <td
+                      data-label={t("Akcije")}
                       style={{
                         padding: "15px 12px",
                         textAlign: "right",

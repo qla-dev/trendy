@@ -13,6 +13,8 @@ cases = [
             ['git', 'pull', '--ff-only', 'origin', 'main'],
             ['npm', 'ci', '--no-audit', '--no-fund'],
             ['npm', 'run', 'production'],
+            ['npm', '--prefix', 'resources/alkus', 'ci', '--no-audit', '--no-fund'],
+            ['npm', '--prefix', 'resources/alkus', 'run', 'build:sara-ai'],
         ],
     ),
     (
@@ -21,6 +23,16 @@ cases = [
             ['git', 'pull', '--ff-only', 'origin', 'main'],
             ['npm', 'ci', '--no-audit', '--no-fund'],
             ['npm', 'run', 'production'],
+            ['npm', '--prefix', 'resources/alkus', 'ci', '--no-audit', '--no-fund'],
+            ['npm', '--prefix', 'resources/alkus', 'run', 'build:sara-ai'],
+        ],
+    ),
+    (
+        {'ponude_only': '1'},
+        [
+            ['git', 'pull', '--ff-only', 'origin', 'main'],
+            ['npm', '--prefix', 'resources/ponude', 'ci', '--no-audit', '--no-fund'],
+            ['npm', '--prefix', 'resources/ponude', 'run', 'build'],
         ],
     ),
     (

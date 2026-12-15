@@ -1,3 +1,4 @@
+import { downloadQuotePdf } from "../utils/downloadQuotePdf"
 import { useLanguage, translateHtmlContent, translateText, type AppLanguage } from "../i18n"
 import {
   useEffect,
@@ -13,7 +14,7 @@ import { getQuoteExportCostBreakdown } from "../utils/quoteExportCosts"
 import { parseLocalizedNumber } from "../utils/numericInput"
 import { getCustomers, type Customer } from "../services/customers"
 import * as XLSX from "xlsx"
-import { getPdfTemplate, buildPdfTemplateCss } from "../services/pdfTemplates"
+import { getDefaultPdfTemplateCatalog, getPdfTemplate, getPdfTemplateCatalog, buildPdfTemplateCss, type PdfTemplate, type PdfTemplateCatalog } from "../services/pdfTemplates"
 import { formatDeliveryTerm, parseDeliveryDays } from "../utils/deliveryTerm"
 import "./QuotesDashboard.css"
 import "./QuoteTimeAnalysis.css"
@@ -386,25 +387,8 @@ function escapeHtml(value: unknown): string {
  * bira "Save as PDF / Sačuvaj kao PDF".
  * Interni troškovi i marža se ne prikazuju kupcu.
  */
-async function exportQuoteToPdf(quote: QuoteWithCustomer, deliveryDays: number, language: AppLanguage) {
-  const printWindow = window.open("", "_blank", "width=1050,height=800")
-
-  if (!printWindow) {
-    window.alert(
-      "Pregled za PDF je blokiran. Dozvoli otvaranje iskačućih prozora za ovu aplikaciju i pokušaj ponovo.",
-    )
-    return
-  }
-
-  let footerText = "Cijene su izražene u EUR."
-  let templateCss = ""
-  try {
-    const template = await getPdfTemplate()
-    templateCss = buildPdfTemplateCss(template)
-    footerText = template.footerText
-  } catch (error) {
-    console.warn("PDF šablon nije učitan; koristi se standardni izgled.", error)
-  }
+async function exportQuoteToPdf(quote: QuoteWithCustomer, deliveryDays: number, language: AppLanguage, template: PdfTemplate) {
+  const templateCss = buildPdfTemplateCss(template)
 
   const deliveryTerm = formatDeliveryTerm(deliveryDays, language)
 
@@ -418,7 +402,7 @@ async function exportQuoteToPdf(quote: QuoteWithCustomer, deliveryDays: number, 
     const tiers = Array.isArray(position.staffelpreise) ? position.staffelpreise : []
 
     if (hasStaffelPrices && tiers.length > 0) {
-      return tiers.map((tier: any) => `
+      return tiers.map((tier: any, tierIndex: number) => `
         <tr>
           <td>${escapeHtml(positionNumber)}</td>
           <td>${escapeHtml(position.code || "-")}</td>
@@ -427,6 +411,7 @@ async function exportQuoteToPdf(quote: QuoteWithCustomer, deliveryDays: number, 
           <td class="number">${escapeHtml(tier.quantity ?? 0)}</td>
           <td class="money">${escapeHtml(formatMoney(Number(tier.sellingPricePerPiece) || 0))}</td>
           <td class="money">${escapeHtml(formatMoney(Number(tier.totalSellingPrice) || 0))}</td>
+          ${tierIndex === 0 ? `<td class="comment" rowspan="${tiers.length}">${escapeHtml(String(position.comment || "").trim())}</td>` : ""}
         </tr>
       `)
     }
@@ -440,6 +425,7 @@ async function exportQuoteToPdf(quote: QuoteWithCustomer, deliveryDays: number, 
         <td class="number">-</td>
         <td class="money">${escapeHtml(formatMoney(Number(position.sellingPricePerPiece) || 0))}</td>
         <td class="money">${escapeHtml(formatMoney(Number(position.totalSellingPrice) || 0))}</td>
+        <td class="comment">${escapeHtml(String(position.comment || "").trim())}</td>
       </tr>
     `]
   }).join("")
@@ -450,7 +436,6 @@ async function exportQuoteToPdf(quote: QuoteWithCustomer, deliveryDays: number, 
   <meta charset="utf-8">
   <title>Ponuda ${escapeHtml(quote.brojPonude || "")}</title>
   <style>
-    @page { size: A4 landscape; margin: 12mm; }
     * { box-sizing: border-box; }
     body { font-family: Arial, Helvetica, sans-serif; color: #172033; margin: 0; font-size: 10pt; }
     .topline { border-bottom: 3px solid #1d4ed8; padding-bottom: 12px; margin-bottom: 20px; }
@@ -468,11 +453,12 @@ async function exportQuoteToPdf(quote: QuoteWithCustomer, deliveryDays: number, 
     th, td { border: 1px solid #cbd5e1; padding: 7px 6px; vertical-align: top; }
     td { font-size: 8.5pt; }
     .number, .money { text-align: right; white-space: nowrap; }
+    .comment { white-space: normal; overflow-wrap: anywhere; }
     .totals { margin: 22px 0 0 auto; width: 300px; border-top: 2px solid #1d4ed8; padding-top: 12px; }
     .total-row { display: flex; justify-content: space-between; gap: 20px; font-size: 13pt; font-weight: 700; }
     .footer { margin-top: 32px; color: #64748b; font-size: 8pt; border-top: 1px solid #cbd5e1; padding-top: 8px; }
-    @media screen { body { padding: 20px; } }
     ${templateCss}
+    @media screen { body { padding: 20px; } }
   </style>
 </head>
 <body>
@@ -485,34 +471,32 @@ async function exportQuoteToPdf(quote: QuoteWithCustomer, deliveryDays: number, 
       <div class="label">Kupac</div>
       <div class="value">${escapeHtml(quote.kupacNaziv || "-")}</div>
     </div>
-    ${String(quote.brojUpitaKupca || "").trim() ? `<div class="meta-block"><div class="label">Broj upita kupca</div><div class="value">${escapeHtml(String(quote.brojUpitaKupca).trim())}</div></div>` : ""}
+    ${String(quote.brojUpitaKupca || "").trim() ? `<div class="meta-block customer-inquiry-meta"><div class="label">Broj upita kupca</div><div class="value">${escapeHtml(String(quote.brojUpitaKupca).trim())}</div></div>` : ""}
     <div class="meta-block">
       <div class="label">Datum ponude</div>
       <div class="value">${escapeHtml(formatDate(quote.datum))}</div>
     </div>
-    <div class="meta-block">
+    <div class="meta-block position-count-meta">
       <div class="label">Broj pozicija</div>
       <div class="value">${(quote.positions || []).length}</div>
     </div>
   </div>
   <p class="delivery-term">${escapeHtml(deliveryTerm)}</p>
   <table class="quote-table">
+    <colgroup><col style="width:4%"><col style="width:16%"><col style="width:18%"><col style="width:9%"><col style="width:10%"><col style="width:12%"><col style="width:15%"><col style="width:16%"></colgroup>
     <thead><tr>
-      <th>Br.</th><th>Šifra</th><th>Naziv</th><th>Required Qty</th><th>Price Scale Qty</th><th>Cijena / kom (€)</th><th>Ukupno za količinu (€)</th>
+      <th>Br.</th><th>Šifra</th><th>Naziv</th><th>Required Qty</th><th>Price Scale Qty</th><th>Cijena / kom (€)</th><th>Ukupno za količinu (€)</th><th>Komentar</th>
     </tr></thead>
-    <tbody>${rows || '<tr><td colspan="7">Ponuda nema pozicija.</td></tr>'}</tbody>
+    <tbody>${rows || '<tr><td colspan="8">Ponuda nema pozicija.</td></tr>'}</tbody>
   </table>
   ${hasStaffelPrices
     ? '<div class="footer"><strong>Napomena:</strong> Navedene količine su alternativni cjenovni nivoi za isti artikal. Ukupne vrijednosti različitih količina se ne sabiraju.</div>'
     : `<div class="totals"><div class="total-row"><span>Ukupna vrijednost</span><span>${escapeHtml(formatMoney(Number(quote.totalSellingPrice) || 0))}</span></div></div>`}
-  <div class="footer pdf-footer">${escapeHtml(footerText)}</div>
-  <script>window.addEventListener('load', function () { window.focus(); setTimeout(function () { window.print(); }, 250); });</script>
+  <div class="footer pdf-footer">${escapeHtml(template.footerText)}</div>
 </body>
 </html>`
 
-  printWindow.document.open()
-  printWindow.document.write(translateHtmlContent(html, language))
-  printWindow.document.close()
+  await downloadQuotePdf(translateHtmlContent(html, language), quote.brojPonude)
 }
 
 
@@ -526,7 +510,7 @@ async function exportQuoteToPdf(quote: QuoteWithCustomer, deliveryDays: number, 
 
 /**
  * Dodatna TG marža se obračunava samo na kopiji postojeće ponude.
- * Originalni zapis i cijene u bazi ostaju nepromijenjeni.
+ * Originalni zapis i cijene u Firestoreu ostaju nepromijenjeni.
  */
 function applyAdditionalMarkupForPdfTg(quote: Quote, markupPercent: number): Quote {
   const factor = 1 + markupPercent / 100
@@ -573,13 +557,12 @@ function formatTgMoney(value: number): string {
   }).format(Number(value) || 0)
 }
 
-function writeTgQuotePdf(
-  printWindow: Window,
+function buildTgQuotePdfHtml(
   quote: Quote,
   customer: Customer | undefined,
   templateCss: string,
   deliveryDays: number,
-): void {
+): string {
   const deliveryTerm = formatDeliveryTerm(deliveryDays, "de")
   const hasStaffelPrices = Boolean(
     (quote as any).staffelpreiseAktivno ||
@@ -729,13 +712,10 @@ function writeTgQuotePdf(
       <p class="signature">Edvin Čakić.</p>
     </footer>
   </main>
-  <script>window.addEventListener('load', function () { window.focus(); setTimeout(function () { window.print(); }, 300); });</script>
 </body>
 </html>`
 
-  printWindow.document.open()
-  printWindow.document.write(html)
-  printWindow.document.close()
+  return html
 }
 
 
@@ -1229,6 +1209,10 @@ function Quotes({ view = "offers" }: QuotesProps) {
   const [showPdfDeliveryModal, setShowPdfDeliveryModal] = useState(false)
   const [pdfDeliveryDaysText, setPdfDeliveryDaysText] = useState("")
   const [pdfDeliveryError, setPdfDeliveryError] = useState("")
+  const [pdfTemplateCatalog, setPdfTemplateCatalog] = useState<PdfTemplateCatalog | null>(null)
+  const [selectedPdfTemplateId, setSelectedPdfTemplateId] = useState("")
+  const [pdfTemplateLoading, setPdfTemplateLoading] = useState(false)
+  const [pdfTemplateError, setPdfTemplateError] = useState("")
   const [pdfExporting, setPdfExporting] = useState(false)
   const [showTgExportModal, setShowTgExportModal] = useState(false)
   const [tgMarkupPercentText, setTgMarkupPercentText] = useState("")
@@ -1289,7 +1273,24 @@ function Quotes({ view = "offers" }: QuotesProps) {
     if (!selectedQuote || pdfExporting) return
     setPdfDeliveryDaysText("")
     setPdfDeliveryError("")
+    setPdfTemplateError("")
     setShowPdfDeliveryModal(true)
+    setPdfTemplateLoading(true)
+    void getPdfTemplateCatalog()
+      .then((catalog) => {
+        setPdfTemplateCatalog(catalog)
+        setSelectedPdfTemplateId((current) => catalog.templates.some((item) => item.id === current)
+          ? current
+          : catalog.defaultTemplateId)
+      })
+      .catch((error) => {
+        console.warn("PDF šabloni nisu učitani; koristi se standardni dizajn.", error)
+        const fallbackCatalog = getDefaultPdfTemplateCatalog()
+        setPdfTemplateCatalog(fallbackCatalog)
+        setSelectedPdfTemplateId(fallbackCatalog.defaultTemplateId)
+        setPdfTemplateError(t("Šabloni nisu učitani. Koristi se standardni dizajn."))
+      })
+      .finally(() => setPdfTemplateLoading(false))
   }
 
   async function handleExportPdf(event: FormEvent<HTMLFormElement>) {
@@ -1302,10 +1303,19 @@ function Quotes({ view = "offers" }: QuotesProps) {
       return
     }
 
+    const selectedTemplate = pdfTemplateCatalog?.templates.find((item) => item.id === selectedPdfTemplateId)
+    if (!selectedTemplate) {
+      setPdfTemplateError(t("Izaberi sačuvani izgled PDF ponude."))
+      return
+    }
+
     setShowPdfDeliveryModal(false)
     setPdfExporting(true)
     try {
-      await exportQuoteToPdf(selectedQuote, deliveryDays, language)
+      await exportQuoteToPdf(selectedQuote, deliveryDays, language, selectedTemplate)
+    } catch (error) {
+      console.error("Greška pri izvozu postojeće ponude u PDF:", error)
+      window.alert(t("Izvoz PDF-a nije uspio."))
     } finally {
       setPdfExporting(false)
     }
@@ -1336,16 +1346,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
       return
     }
 
-    // Otvori prozor prije await-a kako preglednik ne bi blokirao PDF.
-    const printWindow = window.open("", "_blank", "width=1050,height=800")
-    if (!printWindow) {
-      setTgExportError(t("Pregled PDF-a je blokiran. Dozvoli iskačuće prozore za ovu aplikaciju i pokušaj ponovo."))
-      return
-    }
-
     const quoteForExport = selectedQuote
-    printWindow.document.write("<!doctype html><html lang='de'><body style='font-family:Arial;padding:24px'>Angebot wird vorbereitet...</body></html>")
-    printWindow.document.close()
     setShowTgExportModal(false)
     setTgExporting(true)
 
@@ -1362,10 +1363,10 @@ function Quotes({ view = "offers" }: QuotesProps) {
 
       const tgQuote = applyAdditionalMarkupForPdfTg(quoteForExport, markupPercent)
       const pdfTemplate = await getPdfTemplate()
-      writeTgQuotePdf(printWindow, tgQuote, customer, buildPdfTemplateCss(pdfTemplate), deliveryDays)
+      const html = buildTgQuotePdfHtml(tgQuote, customer, buildPdfTemplateCss(pdfTemplate), deliveryDays)
+      await downloadQuotePdf(html, `Angebot-${quoteForExport.brojPonude}`)
     } catch (error) {
       console.error("Greška pri izvozu postojeće ponude u PDF TG:", error)
-      printWindow.close()
       window.alert("Izvoz PDF TG nije uspio. Originalna ponuda nije izmijenjena.")
     } finally {
       setTgExporting(false)
@@ -4671,6 +4672,19 @@ function Quotes({ view = "offers" }: QuotesProps) {
               </div>
             </div>
             <form onSubmit={(event) => void handleExportPdf(event)}>
+              <label className="quote-tg-margin-field quote-tg-delivery-field">
+                {t("Izgled PDF ponude")}
+                <select
+                  value={selectedPdfTemplateId}
+                  onChange={(event) => setSelectedPdfTemplateId(event.target.value)}
+                  disabled={pdfTemplateLoading || !pdfTemplateCatalog}
+                  aria-label={t("Izgled PDF ponude")}
+                >
+                  {(pdfTemplateCatalog?.templates || []).map((item) => <option key={item.id} value={item.id}>{item.name}{item.id === pdfTemplateCatalog?.defaultTemplateId ? ` · ${t("Podrazumijevani")}` : ""}</option>)}
+                </select>
+              </label>
+              {pdfTemplateLoading && <p className="quote-tg-modal-example" role="status">{t("Učitavanje šablona...")}</p>}
+              {pdfTemplateError && <p className="quote-tg-modal-error" role="alert">{pdfTemplateError}</p>}
               <label className="quote-tg-margin-field">
                 {t("Rok isporuke (dana)")}
                 <input
@@ -4687,7 +4701,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
               {pdfDeliveryError && <p className="quote-tg-modal-error" role="alert">{pdfDeliveryError}</p>}
               <div className="quote-tg-modal-actions">
                 <button type="button" className="secondary-button" onClick={() => setShowPdfDeliveryModal(false)}>{t("Odustani")}</button>
-                <button type="submit" className="primary-button" disabled={pdfExporting}>{t("Generiši PDF")}</button>
+                <button type="submit" className="primary-button" disabled={pdfExporting || pdfTemplateLoading || !pdfTemplateCatalog}>{t("Generiši PDF")}</button>
               </div>
             </form>
           </section>

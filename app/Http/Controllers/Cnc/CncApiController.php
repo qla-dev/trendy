@@ -19,6 +19,7 @@ use App\Models\Cnc\CncUser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 class CncApiController extends Controller
 {
@@ -411,6 +412,9 @@ class CncApiController extends Controller
     private function quoteData(Request $request): array
     {
         $request->validate([
+            'positions' => ['sometimes', 'array'],
+            'positions.*' => ['array'],
+            'positions.*.comment' => ['nullable', 'string'],
             'vrijeme_izrade_pocetak' => 'sometimes|nullable|date',
             'vrijeme_izrade_kraj' => 'sometimes|nullable|date',
         ]);
@@ -430,38 +434,45 @@ class CncApiController extends Controller
         return $data;
     }
 
+    private function createQuotePositions(CncQuote $quote, array $positions): void
+    {
+        foreach ($positions as $attributes) {
+            $position = $quote->positions()->make($attributes);
+            $position->comment = $attributes['comment'] ?? '';
+            $position->save();
+        }
+    }
+
     public function storeQuote(Request $request): JsonResponse
     {
-        $data = $this->quoteData($request);
-        $quote = CncQuote::create($data);
-
-        if ($request->has('positions')) {
-            foreach ($request->input('positions', []) as $pos) {
-                $quote->positions()->create($pos);
+        $quote = DB::connection('mysql')->transaction(function () use ($request) {
+            $quote = CncQuote::create($this->quoteData($request));
+            if ($request->has('positions')) {
+                $this->createQuotePositions($quote, $request->input('positions', []));
             }
-        }
 
-        $quote->load('positions', 'contactHistory');
-        $this->logActivity($request, 'create', 'quote', $quote->id, $quote->broj_ponude, "Kreirana ponuda {$quote->broj_ponude}");
+            $this->logActivity($request, 'create', 'quote', $quote->id, $quote->broj_ponude, "Kreirana ponuda {$quote->broj_ponude}");
+
+            return $quote->load('positions', 'contactHistory');
+        });
 
         return response()->json($quote, 201);
     }
 
     public function updateQuote(Request $request, $id): JsonResponse
     {
-        $quote = CncQuote::findOrFail($id);
-        $data = $this->quoteData($request);
-        $quote->update($data);
-
-        if ($request->has('positions')) {
-            $quote->positions()->delete();
-            foreach ($request->input('positions', []) as $pos) {
-                $quote->positions()->create($pos);
+        $quote = DB::connection('mysql')->transaction(function () use ($request, $id) {
+            $quote = CncQuote::lockForUpdate()->findOrFail($id);
+            $quote->update($this->quoteData($request));
+            if ($request->has('positions')) {
+                $quote->positions()->delete();
+                $this->createQuotePositions($quote, $request->input('positions', []));
             }
-        }
 
-        $quote->load('positions', 'contactHistory');
-        $this->logActivity($request, 'update', 'quote', $quote->id, $quote->broj_ponude, "Izmijenjena ponuda {$quote->broj_ponude}");
+            $this->logActivity($request, 'update', 'quote', $quote->id, $quote->broj_ponude, "Izmijenjena ponuda {$quote->broj_ponude}");
+
+            return $quote->load('positions', 'contactHistory');
+        });
 
         return response()->json($quote);
     }
@@ -502,12 +513,16 @@ class CncApiController extends Controller
         return response()->json([
             'transportPricePerKg' => (float) ($settings['transportPricePerKg'] ?? 0),
             'ensatPricePerPiece' => (float) ($settings['ensatPricePerPiece'] ?? 0),
+            'defaultMarginPercent' => (float) ($settings['defaultMarginPercent'] ?? 20),
         ]);
     }
 
     public function updateSettings(Request $request): JsonResponse
     {
-        foreach (['transportPricePerKg', 'ensatPricePerPiece'] as $key) {
+        abort_unless($this->cncUser($request)->isAdmin(), 403);
+        $request->validate(['defaultMarginPercent' => ['sometimes', 'required', 'numeric', 'between:0,200']]);
+
+        foreach (['transportPricePerKg', 'ensatPricePerPiece', 'defaultMarginPercent'] as $key) {
             if ($request->has($key)) {
                 CncSetting::updateOrCreate(
                     ['key' => $key],
@@ -526,7 +541,7 @@ class CncApiController extends Controller
         $setting = CncSetting::where('key', $key)->first();
 
         if (!$setting) {
-            return response()->json(null, $key === 'pdfTemplate' ? 200 : 404);
+            return JsonResponse::fromJsonString('null', $key === 'pdfTemplate' ? 200 : 404);
         }
 
         $decoded = json_decode($setting->value, true);
@@ -536,6 +551,8 @@ class CncApiController extends Controller
 
     public function putSetting(Request $request, string $key): JsonResponse
     {
+        abort_if(strcasecmp($key, 'defaultMarginPercent') === 0, 405);
+
         if (strcasecmp($key, 'pdfTemplate') === 0) {
             abort_unless($this->cncUser($request)->isAdmin(), 403);
             $request->validate(['value' => ['required', 'array']]);
@@ -651,7 +668,7 @@ class CncApiController extends Controller
             ->where('draft_id', $draftId)
             ->first();
 
-        return response()->json($draft);
+        return $draft ? response()->json($draft) : JsonResponse::fromJsonString('null');
     }
 
     public function saveQuoteDraft(Request $request): JsonResponse
