@@ -1,8 +1,9 @@
-export type Session = { user: { name: string; canManageUsers: boolean } | null; csrfToken: string };
+export type Session = { user: { name: string; canManageUsers: boolean; canEdit: boolean } | null; csrfToken: string };
 type Amount = string | number;
 export type Invoice = {
   acKey: string; acKeyView?: string | null; acDocType: string; acDoc1: string | null; acIssuer: string | null;
-  adDate: string | null; acCurrency: string | null; anForPay: Amount; anVATIn: Amount; acVerifyStatus?: string | null;
+  adDate: string | null; adTimeIns: string | null; acCurrency: string | null; anForPay: Amount; anVATIn: Amount; acVerifyStatus?: string | null;
+  adDateDue?: string | null; adDateDoc1?: string | null;
   origin?: 'Orderflow.ai' | 'Pantheon';
 };
 export const invoiceNumber = (invoice: Invoice) => invoice.acKeyView?.trim() || invoice.acKey.trim();
@@ -24,6 +25,8 @@ export type InvoiceDetail = {
     lines: InvoiceDocumentLine[];
     links: Record<string, OrderLink[]>;
     scanId?: number | null;
+    note?: string | null;
+    statusChangeEnabled?: boolean;
   };
 };
 

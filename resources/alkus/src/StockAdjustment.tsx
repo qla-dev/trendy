@@ -1,6 +1,7 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type AnimationEvent, type FormEvent, type ReactNode } from 'react';
 import { Database, Save, X, type LucideIcon } from 'lucide-react';
 import { api, ApiError } from './api';
+import { prefersReducedMotion } from './contentTransition';
 import { formatNumber } from './format';
 
 export type WarehouseStockItem = {
@@ -13,6 +14,17 @@ export type WarehouseStockItem = {
 
 const stockQuantity = /^-?(?:\d{1,13}(?:\.\d{1,6})?|\.\d{1,6})$/;
 
+// Preset the quantity field cleanly: a zero stock shows "0" (not ",000000"), and a bare
+// fraction keeps a leading zero. Other values keep their stored precision, comma-separated.
+function presetQuantity(raw: string) {
+  const normalized = raw.trim().replace(',', '.');
+  if (normalized === '' || Number(normalized) === 0) return '0';
+  const withComma = raw.trim().replace('.', ',');
+  if (withComma.startsWith(',')) return '0' + withComma;
+  if (withComma.startsWith('-,')) return '-0' + withComma.slice(1);
+  return withComma;
+}
+
 function stockMicrounits(quantity: string) {
   const [whole, fraction = ''] = quantity.replace(/^-/, '').split('.');
   const units = BigInt(whole + fraction.padEnd(6, '0'));
@@ -24,6 +36,8 @@ export function CenteredFormDialog({ title, icon: Icon, pending = false, onClose
   onSubmit: (event: FormEvent<HTMLFormElement>) => void; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const closed = useRef(false);
+  const [closing, setClosing] = useState(false);
   const heading = useId();
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -39,14 +53,32 @@ export function CenteredFormDialog({ title, icon: Icon, pending = false, onClose
     };
   }, []);
 
-  return <dialog className="stock-adjustment" ref={dialog} aria-labelledby={heading}
-    onCancel={(event) => { event.preventDefault(); if (!pending) onClose(); }}
-    onClick={(event) => { if (!pending && event.target === event.currentTarget) onClose(); }}>
+  // Play the closing animation before telling the parent to unmount, so the modal fades out
+  // instead of vanishing. Reduced-motion users (and a missing node) close immediately.
+  const dismiss = useCallback(() => {
+    if (pending || closed.current) return;
+    if (prefersReducedMotion() || !dialog.current) { closed.current = true; onClose(); return; }
+    setClosing(true);
+  }, [pending, onClose]);
+
+  function finishClose(event: AnimationEvent<HTMLDialogElement>) {
+    if (!closing || closed.current || event.target !== dialog.current) return;
+    closed.current = true;
+    onClose();
+  }
+
+  return <dialog className={'stock-adjustment' + (closing ? ' is-closing' : '')} ref={dialog} aria-labelledby={heading}
+    onAnimationEnd={finishClose}
+    onCancel={(event) => { event.preventDefault(); dismiss(); }}
+    onClick={(event) => {
+      const target = event.target as HTMLElement;
+      if (target === event.currentTarget || target.closest('[data-dialog-dismiss]')) dismiss();
+    }}>
     <form onSubmit={onSubmit}>
       <header className="stock-adjustment-header">
         <span className="record-icon"><Icon size={19} aria-hidden="true" /></span>
         <h2 id={heading}>{title}</h2>
-        <button type="button" className="icon-button" aria-label="Zatvori" disabled={pending} onClick={onClose}><X size={19} /></button>
+        <button type="button" className="icon-button" aria-label="Zatvori" disabled={pending} onClick={dismiss}><X size={19} /></button>
       </header>
       {children}
     </form>
@@ -60,7 +92,7 @@ export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onCo
 }) {
   const expected = String(item.quantity ?? 0);
   const expectedName = item.name?.trim() ?? '';
-  const [value, setValue] = useState(expected.replace('.', ','));
+  const [value, setValue] = useState(() => presetQuantity(expected));
   const [name, setName] = useState(expectedName);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -105,6 +137,7 @@ export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onCo
         <div><dt>JM</dt><dd>{item.unit?.trim() || '—'}</dd></div>
         <div><dt>Trenutna zaliha</dt><dd>{formatNumber(expected, 0, 6)}</dd></div>
         <div><dt>Promjena</dt><dd aria-live="polite">{delta === null ? '—' : (delta > 0n ? '+' : '') + formatNumber(Number(delta) / 1e6, 0, 6)}</dd></div>
+        <div><dt>Novo stanje</dt><dd aria-live="polite">{valid ? formatNumber(normalized, 0, 6) : '—'}</dd></div>
       </dl>
       <label htmlFor="stock-adjustment-name">Naziv artikla</label>
       <input id="stock-adjustment-name" value={name} maxLength={80} aria-describedby="stock-adjustment-name-help"
@@ -117,7 +150,7 @@ export function StockAdjustment({ item, warehouse, token, onClose, onSaved, onCo
       <p id="stock-adjustment-help" className="muted">Unesi novo stanje za ovo skladište. Dozvoljene su negativne vrijednosti.</p>
       {error && <p className="notice" role="alert">{error}</p>}
       <footer className="stock-adjustment-actions">
-        <button type="button" className="button secondary" disabled={pending} onClick={onClose}>Zatvori</button>
+        <button type="button" className="button secondary" data-dialog-dismiss disabled={pending}>Zatvori</button>
         <button type="submit" className="button primary" disabled={!canSave || pending || stale}>
           <Save size={16} aria-hidden="true" />{pending ? 'Sačuvavanje…' : 'Sačuvaj promjene'}
         </button>

@@ -160,7 +160,7 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession, 
           {error && <p className="notice" role="alert">{error}</p>}
           <Routes location={location}>
             <Route path="/fakture" element={<OrderDashboard onSessionExpired={expireSession} />} />
-            <Route path="/fakture/:key" element={<InvoiceDocument onSessionExpired={expireSession} />} />
+            <Route path="/fakture/:key" element={<InvoiceDocument onSessionExpired={expireSession} token={session.csrfToken} />} />
             <Route path="/obrada" element={<Extraction token={session.csrfToken} reviews={reviews} activeId={activeId} actionSlot={actionSlot}
               onSelect={setActiveId} onChange={storeReview} onSessionExpired={expireSession}
               onScanCompleted={refreshUsage} onChatMessages={storeMessages} />} />
@@ -179,8 +179,8 @@ function AuthenticatedWorkspace({ session, busy, error, signOut, expireSession, 
               prefillQuestion={guestQuestion} onPrefill={clearGuestQuestion}
               drafts={null} onSessionExpired={expireSession} onReplyCompleted={refreshUsage} />} />
             <Route path="/chat" element={<Navigate to="/" state={location.state} replace />} />
-            <Route path="/dobavljaci" element={<Suppliers token={session.csrfToken} onSessionExpired={expireSession} />} />
-            <Route path="/skladiste" element={<Warehouse token={session.csrfToken} onSessionExpired={expireSession} />} />
+            <Route path="/dobavljaci" element={<Suppliers token={session.csrfToken} canEdit={session.user.canEdit} onSessionExpired={expireSession} />} />
+            <Route path="/skladiste" element={<Warehouse token={session.csrfToken} canEdit={session.user.canEdit} onSessionExpired={expireSession} />} />
             <Route path="/korisnici" element={session.user.canManageUsers ? <Users onSessionExpired={expireSession} /> : <Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

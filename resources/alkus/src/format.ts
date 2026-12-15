@@ -41,3 +41,10 @@ export function formatNumber(value: number | string, min = 2, max = min) {
 
 export const decimalPattern = '[+\\-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)';
 export const displayDecimal = (value: number | string | null | undefined) => String(value ?? '').replace('.', ',');
+
+// Money display: at least two decimals, but keep the decimals printed on the invoice (up to six).
+export function displayMoney(value: number | string | null | undefined) {
+  if (value == null || value === '' || !Number.isFinite(Number(value))) return '—';
+  const printed = String(value).split('.')[1]?.length ?? 0;
+  return Number(value).toFixed(Math.min(Math.max(printed, 2), 6)).replace('.', ',');
+}

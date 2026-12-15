@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Alkus;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Alkus\PantheonInvoices;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Throwable;
 
 class SessionController extends Controller
 {
@@ -58,8 +60,26 @@ class SessionController extends Controller
     private function session(Request $request, ?User $user)
     {
         return response()->json([
-            'user' => $user ? ['name' => $user->name, 'canManageUsers' => $user->canManageAlkusUsers()] : null,
+            'user' => $user ? [
+                'name' => $user->name,
+                'canManageUsers' => $user->canManageAlkusUsers(),
+                'canEdit' => $this->canEdit(),
+            ] : null,
             'csrfToken' => $request->session()->token(),
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    /**
+     * Whether Pantheon writes (create/edit of suppliers and articles) are available, i.e. the
+     * Alkus connection points at the test clone. Known at session time so the UI need not wait
+     * for a list to load before showing the add/edit controls.
+     */
+    private function canEdit(): bool
+    {
+        try {
+            return app(PantheonInvoices::class)->canModify();
+        } catch (Throwable) {
+            return false;
+        }
     }
 }

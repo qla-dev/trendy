@@ -20,18 +20,25 @@ Route::middleware('alkus')->prefix('api')->name('api.')->group(function () {
         Route::get('profile/database', [ProfileController::class, 'database'])->name('profile.database');
         Route::get('invoices', [InvoiceController::class, 'index'])->name('invoices');
         Route::get('warehouse', WarehouseController::class)->name('warehouse');
+        Route::post('warehouse', [WarehouseController::class, 'store'])->name('warehouse.store');
         Route::get('warehouse/history', [WarehouseController::class, 'history'])->name('warehouse.history');
         Route::get('warehouse/export', [WarehouseController::class, 'export'])->name('warehouse.export');
         Route::get('warehouse/recent', [WarehouseController::class, 'recent'])->name('warehouse.recent');
         Route::patch('warehouse/stock/{id}', [WarehouseController::class, 'adjust'])->whereNumber('id')->name('warehouse.adjust');
         Route::get('suppliers', [InvoiceController::class, 'suppliers'])->name('suppliers');
+        Route::post('suppliers', [InvoiceController::class, 'storeSupplier'])->name('suppliers.store');
         Route::get('articles/search', [InvoiceScanController::class, 'searchArticles'])->name('articles.search');
+        Route::post('articles/update', [InvoiceScanController::class, 'updateArticle'])->name('articles.update');
         Route::get('suppliers/export', [InvoiceController::class, 'exportSuppliers'])->name('suppliers.export');
         Route::post('suppliers/{supplierId}/optimization-request', [InvoiceController::class, 'requestSupplierOptimization'])
             ->where('supplierId', '[1-9][0-9]{0,9}')->name('suppliers.optimization.request');
+        Route::post('suppliers/{supplierId}/code', [InvoiceController::class, 'updateSupplierCode'])
+            ->where('supplierId', '[1-9][0-9]{0,9}')->name('suppliers.code');
         Route::get('invoices/export', [InvoiceController::class, 'export'])->name('invoices.export');
         Route::get('invoices/{key}', [InvoiceController::class, 'show'])
             ->where('key', '[A-Za-z0-9]{1,20}')->name('invoices.show');
+        Route::post('invoices/{key}/status', [InvoiceController::class, 'setStatus'])
+            ->where('key', '[A-Za-z0-9]{1,20}')->name('invoices.status');
         Route::get('users', UserDirectoryController::class)->name('users');
         Route::get('users/export', [UserDirectoryController::class, 'export'])->name('users.export');
         Route::post('ai/chat', [AiController::class, 'chat'])->name('ai.chat');
@@ -46,6 +53,7 @@ Route::middleware('alkus')->prefix('api')->name('api.')->group(function () {
         Route::get('scans/recent', [InvoiceScanController::class, 'recent'])->name('scans.recent');
         Route::get('scans/export', [InvoiceScanController::class, 'export'])->name('scans.export');
         Route::get('scans/{id}', [InvoiceScanController::class, 'show'])->whereNumber('id')->name('scans.show');
+        Route::post('scans/{id}/note', [InvoiceScanController::class, 'saveNote'])->whereNumber('id')->name('scans.note');
         Route::post('scans/{id}/articles', [InvoiceScanController::class, 'articles'])->whereNumber('id')->name('scans.articles');
         Route::get('scans/{id}/transfer-preview', [InvoiceScanController::class, 'transferPreview'])->whereNumber('id')->name('scans.transfer-preview');
         Route::post('scans/{id}/transfer-expense', [InvoiceScanController::class, 'transferExpense'])->whereNumber('id')->name('scans.transfer-expense');

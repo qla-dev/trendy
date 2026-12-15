@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
-import { Check, ChevronDown, History, PencilLine, Warehouse as WarehouseIcon } from 'lucide-react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Check, ChevronDown, History, PencilLine, Plus, Save, Warehouse as WarehouseIcon } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { api, ApiError } from './api';
+import { api, ApiError, postApi } from './api';
 import { formatNumber } from './format';
 import { DropdownSkeleton, ExportButton, FilterPopover, HeaderSearch, RecordTable, ScreenHeader } from './records';
 import { fetchExport } from './tableExport';
-import { StockAdjustment, type WarehouseStockItem } from './StockAdjustment';
+import { CenteredFormDialog, StockAdjustment, type WarehouseStockItem } from './StockAdjustment';
 import { WarehouseHistory, type WarehouseHistorySource } from './WarehouseHistory';
 import './warehouse.css';
 
@@ -23,13 +23,79 @@ type WarehouseResult = {
   adjustmentUnavailable: string | null;
 };
 
-export default function Warehouse({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
+type ArticleForm = { code: string; name: string; unit: string; vatPct: string };
+
+function WarehouseArticleDialog({ token, warehouse, onSaved, onClose, onSessionExpired }: {
+  token: string; warehouse: string; onSaved: (article: { code: string; name: string }) => void;
+  onClose: () => void; onSessionExpired: () => void;
+}) {
+  const [form, setForm] = useState<ArticleForm>({ code: '', name: '', unit: '', vatPct: '17' });
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const name = form.name.trim();
+  const unit = form.unit.trim();
+  const canSave = Boolean(name && unit);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || !canSave) return;
+    setPending(true);
+    setError('');
+    try {
+      const article = await postApi<{ code: string; name: string }>('warehouse', token, {
+        warehouse, code: form.code.trim(), name, unit, vatPct: Number(form.vatPct),
+      });
+      onSaved(article);
+    } catch (failure) {
+      if (failure instanceof ApiError && [401, 419].includes(failure.status)) onSessionExpired();
+      else setError(failure instanceof ApiError ? failure.message : 'Artikal nije moguće sačuvati.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <CenteredFormDialog title="Dodaj artikal" icon={WarehouseIcon} pending={pending} onClose={onClose} onSubmit={save}>
+    <dl className="stock-adjustment-details">
+      <div><dt>Skladište</dt><dd>{warehouse}</dd></div>
+      <div><dt>Početno stanje</dt><dd>0</dd></div>
+      <div><dt>Artikal</dt><dd>{name || '—'}</dd></div>
+      <div><dt>Šifra artikla</dt><dd>{form.code.trim() || 'Automatska'}</dd></div>
+    </dl>
+    <label htmlFor="article-code">Šifra (opcionalno)</label>
+    <input id="article-code" maxLength={16} disabled={pending} placeholder="Automatski (MAT…)"
+      value={form.code} onChange={(event: ChangeEvent<HTMLInputElement>) => setForm((current) => ({ ...current, code: event.target.value }))} />
+    <label htmlFor="article-name">Naziv artikla</label>
+    <input data-dialog-select id="article-name" maxLength={80} required aria-invalid={!name} disabled={pending}
+      value={form.name} onChange={(event: ChangeEvent<HTMLInputElement>) => setForm((current) => ({ ...current, name: event.target.value }))} />
+    <div className="supplier-form-row">
+      <div><label htmlFor="article-unit">Jedinica mjere</label>
+        <input id="article-unit" maxLength={10} required aria-invalid={!unit} disabled={pending} placeholder="npr. KOM, M, M2, KG"
+          value={form.unit} onChange={(event: ChangeEvent<HTMLInputElement>) => setForm((current) => ({ ...current, unit: event.target.value }))} /></div>
+      <div><label htmlFor="article-vat">PDV</label>
+        <select id="article-vat" disabled={pending} value={form.vatPct}
+          onChange={(event) => setForm((current) => ({ ...current, vatPct: event.target.value }))}>
+          <option value="17">17%</option><option value="0">0%</option>
+        </select></div>
+    </div>
+    <p className="muted">Artikal se dodaje u Pantheon šifrarnik i evidentira u skladištu (stanje 0).</p>
+    {error && <p className="notice" role="alert">{error}</p>}
+    <footer className="stock-adjustment-actions">
+      <button type="button" className="button secondary" data-dialog-dismiss disabled={pending}>Zatvori</button>
+      <button type="submit" className="button primary" disabled={pending || !canSave}>
+        <Save size={16} aria-hidden="true" />{pending ? 'Sačuvavanje…' : 'Sačuvaj'}
+      </button>
+    </footer>
+  </CenteredFormDialog>;
+}
+
+export default function Warehouse({ token, canEdit, onSessionExpired }: { token: string; canEdit: boolean; onSessionExpired: () => void }) {
   const [params, setParams] = useSearchParams();
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
   const [response, setResponse] = useState<{ key: string; stock?: WarehouseResult; error?: string }>();
   const [adjustment, setAdjustment] = useState<{ warehouse: string; item: WarehouseStockItem }>();
   const [stockRevision, setStockRevision] = useState(0);
   const [notice, setNotice] = useState<{ key: string; message: string }>();
+  const [creating, setCreating] = useState(false);
   const selected = params.get('skladiste') ?? '';
   const query = params.get('q') ?? '';
   const page = Math.max(1, Math.min(10000, parseInt(params.get('page') ?? '', 10) || 1));
@@ -110,6 +176,8 @@ export default function Warehouse({ token, onSessionExpired }: { token: string; 
           throw failure;
         });
       }} />}
+      {!showingHistory && canEdit && <button type="button" className="button secondary" disabled={!currentWarehouse}
+        onClick={() => setCreating(true)}><Plus size={17} aria-hidden="true" />Dodaj artikal</button>}
     </ScreenHeader>
     {showingHistory ? <WarehouseHistory warehouse={selected} query={query} source={source} page={page}
       onSourceChange={(value) => updateFilter('source', value)} onPageChange={(value) => updateFilter('page', value > 1 ? String(value) : '')}
@@ -153,6 +221,13 @@ export default function Warehouse({ token, onSessionExpired }: { token: string; 
         setStockRevision((revision) => revision + 1);
         setNotice({ key, message: 'Promjene artikla su sačuvane.' });
         setAdjustment(undefined);
+      }} />}
+    {creating && currentWarehouse && <WarehouseArticleDialog token={token} warehouse={currentWarehouse}
+      onClose={() => setCreating(false)} onSessionExpired={onSessionExpired}
+      onSaved={(article) => {
+        setStockRevision((revision) => revision + 1);
+        setNotice({ key, message: `Artikal ${article.code} je dodan u skladište ${currentWarehouse}.` });
+        setCreating(false);
       }} />}
     </>}
   </section>;

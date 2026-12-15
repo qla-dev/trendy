@@ -119,13 +119,18 @@ class PantheonExpenseTransfer
                 }
             }
 
-            $header->update([
+            $update = [
                 'acInternalNote' => $this->marker($requestId),
                 'acDoc1' => $reference,
                 'anValue' => $totals['net'], 'anCurrValue' => $totals['net'],
                 'anDiscount' => $discount, 'anRebate' => $discount,
                 'anVATIn' => $totals['vat'], 'anForPay' => $totals['gross'],
-            ]);
+            ];
+            // Supplier payment due date ("dospijeće valute"); keep the Pantheon default when unset.
+            if (!empty($draft['dueDate'])) {
+                $update['adDateDue'] = $draft['dueDate'];
+            }
+            $header->update($update);
             if (trim((string) $header->value('acDoc1')) !== $reference) {
                 throw new RuntimeException('Pantheon nije sačuvao broj fakture u referenci.');
             }

@@ -30,3 +30,8 @@ body:has(.supplier-modal[open]) { overflow: hidden; }
 .supplier-view-toggle button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
 .supplier-country { display: inline-flex; align-items: center; gap: .45rem; vertical-align: middle; }
 .supplier-country img { flex: none; border-radius: .16rem; object-fit: cover; }
+
+/* Editable rows in the article / supplier pickers (test database only). */
+.supplier-option-row { display: flex; align-items: center; gap: 0.25rem; }
+.supplier-option-row .supplier-option { flex: 1 1 auto; min-width: 0; }
+.supplier-option-edit { flex: 0 0 auto; }

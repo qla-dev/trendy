@@ -26,7 +26,9 @@ class InvoiceExtraction
                     .'Zabilježi nejasna polja u issues i navedi stranicu i red ako su poznati. Čuvaj znak negativnih iznosa zbog knjižnih odobrenja. '
                     .'Razdvoji osnovicu, PDV i iznos za plaćanje. Datume vrati kao YYYY-MM-DD, a valutu prepiši. U dueDate prepiši datum dospijeća samo ako je naveden. Popust i PDV na stavci su postoci. '
                     .'Ako je u zbiru posebno naveden dodatni rabat na cijelu fakturu nakon rabata stavki, prepiši postotak u additionalDiscountPct i novčani iznos bez PDV-a u additionalDiscountAmount. '
+                    .'Red „Rabat“ u zbiru koji je jednak zbiru rabata po stavkama već je uračunat u lineNet — NE prepisuj ga u additionalDiscountAmount. U additionalDiscountAmount ide samo dodatni rabat na cijelu fakturu koji dolazi povrh rabata stavki; ako nisi siguran, vrati null. '
                     .'Za neiskazan postotak ili iznos upiši null. Ne zaključuj rabat iz razlike između osnovice i zbira stavki i ne uračunavaj ga pojedinačno u lineNet. '
+                    .'U rowNo prepiši štampani redni broj stavke (Rbr., Poz., R.br. ili Br.) tačno kako je odštampan; ako redni broj nije vidljiv, vrati null. Kad dokument ima više stranica, zadrži rowNo svake stavke bez obzira na redoslijed stranica. '
                     .'Za svaku stavku u lineNet prepiši štampani ukupni iznos reda nakon rabata, bez PDV-a. '
                     .'Zadrži sve štampane decimale i znak. Ako iznos reda nije vidljiv ili nije iskazan, vrati null. Nemoj ga izračunati umjesto očitanja. '
                     .'U lineGross prepiši štampani ukupni iznos reda sa PDV-om ako postoji. To nije jedinična cijena sa PDV-om. Ako nije iskazan, vrati null. '
@@ -54,13 +56,14 @@ class InvoiceExtraction
             'additionalDiscountPct' => 'nullable|numeric|between:0,100',
             'additionalDiscountAmount' => 'nullable|numeric|between:-999999999999,999999999999',
             'lines' => 'present|array|max:150',
-            'lines.*' => 'array:code,name,quantity,unit,unitPrice,discountPct,vatPct,lineNet,lineGross,page',
+            'lines.*' => 'array:code,name,quantity,unit,unitPrice,discountPct,vatPct,lineNet,lineGross,page,rowNo',
             'lines.*.code' => $text, 'lines.*.name' => $text, 'lines.*.unit' => $text,
             'lines.*.quantity' => $amount, 'lines.*.unitPrice' => $amount,
             'lines.*.discountPct' => $amount, 'lines.*.vatPct' => $amount,
             'lines.*.lineNet' => $amount,
             'lines.*.lineGross' => $amount,
             'lines.*.page' => 'present|nullable|integer|min:1',
+            'lines.*.rowNo' => 'present|nullable|integer|min:1',
             'issues' => 'present|array|max:150',
             'issues.*' => 'array:message,page,line',
             'issues.*.message' => 'required|string|max:350',
@@ -69,7 +72,31 @@ class InvoiceExtraction
         ]);
         abort_if($validator->fails(), 502, 'AI nacrt nije prošao provjeru formata.');
 
-        return $validator->validated();
+        $draft = $validator->validated();
+        $draft['lines'] = $this->orderLines($draft['lines']);
+
+        return $draft;
+    }
+
+    /**
+     * Prefer globally unique printed row numbers so scans with pages in reverse
+     * order still follow the invoice. When numbers repeat by page, order by page
+     * and row. Falls back to the AI order when a printed number is missing.
+     */
+    private function orderLines(array $lines): array
+    {
+        if ($lines === [] || array_filter($lines, fn ($line) => ($line['rowNo'] ?? null) === null)) {
+            return $lines;
+        }
+
+        $ordered = $lines;
+        $rowNumbers = array_column($ordered, 'rowNo');
+        $globallyUnique = count($rowNumbers) === count(array_unique($rowNumbers));
+        usort($ordered, fn ($left, $right) => $globallyUnique
+            ? $left['rowNo'] <=> $right['rowNo']
+            : [$left['page'] ?? 0, $left['rowNo']] <=> [$right['page'] ?? 0, $right['rowNo']]);
+
+        return array_values($ordered);
     }
 
     private function schema(): array
@@ -89,7 +116,7 @@ class InvoiceExtraction
             'lines' => ['type' => 'array', 'items' => $object([
                 'code' => $text, 'name' => $text, 'quantity' => $number, 'unit' => $text,
                 'unitPrice' => $number, 'discountPct' => $number, 'vatPct' => $number, 'lineNet' => $number,
-                'lineGross' => $number, 'page' => $position,
+                'lineGross' => $number, 'page' => $position, 'rowNo' => $position,
             ])],
             'issues' => ['type' => 'array', 'items' => $object([
                 'message' => ['type' => 'string'], 'page' => $position, 'line' => $position,

@@ -19,6 +19,7 @@ export type ScanSummary = {
   historyAt?: string;
   status: 'processing' | 'completed' | 'failed'; error: string | null;
   pageCount: number; estimatedTokens: number; billedTokens: number; tokenPriceCents: number; costCents: number;
+  note?: string | null;
   calculationSourceId?: number | null;
   isChatReply?: boolean;
   invoiceAmounts?: InvoiceAmounts;

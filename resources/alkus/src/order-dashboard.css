@@ -8,3 +8,8 @@
 .invoice-table a { font-weight: 650; }
 .invoice-link-row { position: relative; }
 .invoice-link-row .invoice-row-link::after { content: ''; position: absolute; inset: 0; }
+
+/* Internal note shown on an invoice (added from Orderflow, not stored in Pantheon). */
+.invoice-note-display { margin-bottom: 1rem; }
+.invoice-note-display h3 { margin: 0 0 0.35rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.03em; opacity: 0.75; }
+.invoice-note-display p { margin: 0; white-space: pre-wrap; }

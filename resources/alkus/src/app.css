@@ -312,3 +312,19 @@ main.shell { padding-block: var(--workspace-inset); }
   .chat-welcome .workflow-icon { display: none; }
   .chat-empty .chat-suggestions { gap: .35rem; }
 }
+
+/* Modal enter/exit animations (fade + subtle rise), shared by the form and picker dialogs. */
+@media (prefers-reduced-motion: no-preference) {
+  .stock-adjustment[open], .supplier-modal[open] { animation: alkus-dialog-in .18s ease-out both; }
+  .stock-adjustment[open]::backdrop, .supplier-modal[open]::backdrop { animation: alkus-backdrop-in .18s ease-out both; }
+  .stock-adjustment.is-closing, .supplier-modal.is-closing { animation: alkus-dialog-out .16s ease-in both; }
+  .stock-adjustment.is-closing::backdrop, .supplier-modal.is-closing::backdrop { animation: alkus-backdrop-out .16s ease-in both; }
+}
+@keyframes alkus-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes alkus-dialog-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(8px) scale(.98); } }
+@keyframes alkus-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes alkus-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* Two-column field row inside the Dodaj dobavljača / Dodaj artikal dialogs. */
+.supplier-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.supplier-form-row > div { display: grid; gap: .3rem; align-content: start; }

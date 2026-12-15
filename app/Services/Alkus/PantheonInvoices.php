@@ -23,8 +23,8 @@ class PantheonInvoices
         '1000' => 'Nabavka robe i materijala',
         '1200' => 'Računi troškova',
     ];
-    public const DATES = ['document' => 'adDate', 'invoice' => 'adDateDoc1', 'posting' => 'adDateInv', 'vat' => 'adDateVAT', 'due' => 'adDateDue'];
-    public const SORT = ['date' => 'adDate', 'key' => 'acKey', 'supplier' => 'acIssuer', 'reference' => 'acDoc1',
+    public const DATES = ['entry' => 'adTimeIns', 'document' => 'adDate', 'invoice' => 'adDateDoc1', 'posting' => 'adDateInv', 'vat' => 'adDateVAT', 'due' => 'adDateDue'];
+    public const SORT = ['date' => 'adTimeIns', 'key' => 'acKey', 'supplier' => 'acIssuer', 'reference' => 'acDoc1',
         'type' => 'acDocType', 'currency' => 'acCurrency', 'amount' => 'anForPay', 'vat' => 'anVATIn', 'status' => 'acVerifyStatus'];
 
     private ?Connection $connection = null;
@@ -148,6 +148,184 @@ class PantheonInvoices
     public function canAdjustWarehouseStock(): bool
     {
         return $this->db()->getDatabaseName() === self::TEST_DATABASE;
+    }
+
+    public function canModify(): bool
+    {
+        return $this->db()->getDatabaseName() === self::TEST_DATABASE;
+    }
+
+    /**
+     * Resolve the Pantheon user id used for audit columns from the Alkus username,
+     * falling back to the configured test user when it cannot be matched uniquely.
+     */
+    public function pantheonUserId(?string $username): int
+    {
+        $username = mb_strtolower(trim((string) $username));
+        if ($username !== '') {
+            $matches = $this->db()->table('dbo.tPA_User')->where('acActive', 'T')
+                ->whereRaw('LOWER(LTRIM(RTRIM(acUserId))) = ?', [$username])->limit(2)->pluck('anUserId');
+            if ($matches->count() === 1) {
+                return (int) $matches->first();
+            }
+        }
+
+        return (int) ($this->environment->load()['ALKUS_PANTHEON_TEST_USER_ID'] ?? 0);
+    }
+
+    /**
+     * Flip the Pantheon verification flag (P = Potvrđen, N = Nepotvrđen) on an input
+     * invoice. Test database only, idempotent and guarded by an application lock.
+     */
+    public function setVerifyStatus(string $key, string $status, ?string $username = null): array
+    {
+        abort_unless(in_array($status, ['P', 'N'], true), 422, 'Status mora biti P (Potvrđen) ili N (Nepotvrđen).');
+        abort_unless($this->canModify(), 403, 'Promjena statusa je dostupna samo na Alkus testnoj bazi.');
+        $db = $this->db();
+        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === self::TEST_DATABASE, 403);
+        $actor = $this->pantheonUserId($username);
+
+        return $db->transaction(function () use ($db, $key, $status, $actor) {
+            abort_if(!$this->applock($db, 'alkus-invoice-status'), 503, 'Pantheon je zauzet. Pokušaj ponovo.');
+            $column = str_contains($key, '-') ? 'acKeyView' : 'acKey';
+            $row = $db->table('dbo.tHE_Move')->where($column, $key)
+                ->whereIn('acDocType', array_map('strval', array_keys(self::TYPES)))
+                ->lockForUpdate()->first(['acKey', 'acKeyView', 'acVerifyStatus']);
+            abort_if($row === null, 404, 'Faktura nije pronađena.');
+
+            if (trim((string) $row->acVerifyStatus) !== $status) {
+                $db->table('dbo.tHE_Move')->where('acKey', $row->acKey)
+                    ->update(['acVerifyStatus' => $status, 'anUserChg' => $actor, 'adTimeChg' => now()]);
+                $saved = $db->table('dbo.tHE_Move')->where('acKey', $row->acKey)->value('acVerifyStatus');
+                abort_if(trim((string) $saved) !== $status, 422, 'Pantheon nije sačuvao novi status.');
+            }
+
+            return ['key' => trim($row->acKey), 'number' => trim((string) $row->acKeyView), 'status' => $status];
+        });
+    }
+
+    /**
+     * Change a supplier's code (šifra dobavljača) in the Pantheon catalog. Test database
+     * only, idempotent and guarded by an application lock.
+     */
+    public function updateSupplierCode(int $supplierId, string $code, ?string $username = null): array
+    {
+        abort_unless($this->canModify(), 403, 'Izmjena šifre dobavljača je dostupna samo na Alkus testnoj bazi.');
+        $code = trim($code);
+        abort_if($code === '' || mb_strlen($code) > 30, 422, 'Šifra dobavljača mora imati 1–30 znakova.');
+        $db = $this->db();
+        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === self::TEST_DATABASE, 403);
+        $actor = $this->pantheonUserId($username);
+
+        return $db->transaction(function () use ($db, $supplierId, $code, $actor) {
+            abort_if(!$this->applock($db, 'alkus-supplier-code'), 503, 'Pantheon je zauzet. Pokušaj ponovo.');
+            $row = $db->table('dbo.tHE_SetSubj')->where('anQId', $supplierId)->where('acSupplier', 'T')
+                ->lockForUpdate()->first(['anQId', 'acSubject', 'acCode']);
+            abort_if($row === null, 404, 'Dobavljač nije pronađen.');
+
+            if (trim((string) $row->acCode) !== $code) {
+                $db->table('dbo.tHE_SetSubj')->where('anQId', $supplierId)
+                    ->update(['acCode' => $code, 'anUserChg' => $actor, 'adTimeChg' => now()]);
+                $saved = $db->table('dbo.tHE_SetSubj')->where('anQId', $supplierId)->value('acCode');
+                abort_if(trim((string) $saved) !== $code, 422, 'Pantheon nije sačuvao šifru dobavljača.');
+            }
+
+            return ['id' => (string) $supplierId, 'name' => trim((string) $row->acSubject), 'code' => $code];
+        });
+    }
+
+    /**
+     * Create a supplier (dobavljač) in the Pantheon subject catalog. Test database only,
+     * guarded by an application lock. acSubject is unique, so a duplicate name is rejected.
+     */
+    public function createSupplier(array $input, ?string $username = null): array
+    {
+        abort_unless($this->canModify(), 403, 'Dodavanje dobavljača je dostupno samo na Alkus testnoj bazi.');
+        $name = trim((string) ($input['name'] ?? ''));
+        $code = trim((string) ($input['code'] ?? ''));
+        $address = trim((string) ($input['address'] ?? ''));
+        $post = trim((string) ($input['post'] ?? ''));
+        $country = trim((string) ($input['country'] ?? ''));
+        $taxId = trim((string) ($input['taxId'] ?? ''));
+        abort_if($name === '' || mb_strlen($name) > 30, 422, 'Naziv dobavljača mora imati 1–30 znakova.');
+        abort_if(mb_strlen($code) > 20, 422, 'Šifra dobavljača može imati najviše 20 znakova.');
+        abort_if(mb_strlen($address) > 256, 422, 'Adresa može imati najviše 256 znakova.');
+        abort_if(mb_strlen($post) > 13, 422, 'Pošta može imati najviše 13 znakova.');
+        abort_if(mb_strlen($country) > 60, 422, 'Država može imati najviše 60 znakova.');
+        abort_if(mb_strlen($taxId) > 20, 422, 'JIB može imati najviše 20 znakova.');
+        $db = $this->db();
+        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === self::TEST_DATABASE, 403);
+        $actor = $this->pantheonUserId($username);
+
+        return $db->transaction(function () use ($db, $name, $code, $address, $post, $country, $taxId, $actor) {
+            abort_if(!$this->applock($db, 'alkus-supplier-create'), 503, 'Pantheon je zauzet. Pokušaj ponovo.');
+            $exists = $db->table('dbo.tHE_SetSubj')
+                ->whereRaw('LOWER(LTRIM(RTRIM(acSubject))) = ?', [mb_strtolower($name)])->exists();
+            abort_if($exists, 422, 'Dobavljač s tim nazivom već postoji u Pantheon šifrarniku.');
+            // acPost is a foreign key to the Pantheon post-code catalog; an unknown code would be
+            // rejected by SQL Server, so validate it up front with a clear message.
+            if ($post !== '') {
+                $validPost = $db->table('dbo.tHE_SetPostCode')->whereRaw('LTRIM(RTRIM(acPost)) = ?', [$post])->exists();
+                abort_if(!$validPost, 422, 'Poštanski broj nije u Pantheon šifrarniku. Ostavi polje prazno ili unesi postojeći broj.');
+            }
+            $now = now();
+            $id = $db->table('dbo.tHE_SetSubj')->insertGetId([
+                'acSubject' => $name, 'acName2' => $name, 'acSupplier' => 'T', 'acBuyer' => 'F', 'acActive' => 'T',
+                'acCode' => $code, 'acAddress' => $address, 'acPost' => $post, 'acCountry' => $country, 'acJIBCode' => $taxId,
+                'adTimeIns' => $now, 'anUserIns' => $actor, 'adTimeChg' => $now, 'anUserChg' => $actor,
+            ], 'anQId');
+            $row = $db->table('dbo.tHE_SetSubj')->where('anQId', $id)
+                ->first(['anQId', 'acSubject', 'acCode', 'acAddress', 'acPost', 'acCountry', 'acJIBCode']);
+            abort_if($row === null, 422, 'Pantheon nije sačuvao dobavljača.');
+
+            return ['id' => (string) $row->anQId, 'name' => trim((string) $row->acSubject), 'code' => trim((string) $row->acCode),
+                'address' => trim((string) $row->acAddress), 'post' => trim((string) $row->acPost),
+                'country' => trim((string) $row->acCountry), 'taxId' => trim((string) $row->acJIBCode)];
+        });
+    }
+
+    /**
+     * Create a catalog article and register it in the chosen warehouse (stock 0) so it shows
+     * up in the warehouse list. Test database only; the catalog write reuses PantheonInvoiceArticles.
+     */
+    public function createWarehouseArticle(array $input, PantheonInvoiceArticles $articles, ?string $username = null): array
+    {
+        abort_unless($this->canModify(), 403, 'Dodavanje artikla je dostupno samo na Alkus testnoj bazi.');
+        $warehouse = trim((string) ($input['warehouse'] ?? ''));
+        abort_if($warehouse === '', 422, 'Odaberi skladište.');
+        $this->selectWarehouse($warehouse); // aborts 422 when the warehouse is not available
+        $db = $this->db();
+        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === self::TEST_DATABASE, 403);
+        $actor = $this->pantheonUserId($username);
+
+        $article = $articles->createOne($input, $username);
+
+        $db->transaction(function () use ($db, $warehouse, $article, $actor) {
+            abort_if(!$this->applock($db, 'alkus-warehouse-stock'), 503, 'Pantheon skladište je zauzeto. Pokušaj ponovo.');
+            $exists = $db->table('dbo.tHE_Stock')->where('acWarehouse', $warehouse)
+                ->whereRaw('LTRIM(RTRIM(acIdent)) = ?', [$article['id']])->exists();
+            if (!$exists) {
+                $now = now();
+                $db->table('dbo.tHE_Stock')->insert([
+                    'acWarehouse' => $warehouse, 'acIdent' => $article['id'],
+                    'adTimeIns' => $now, 'anUserIns' => $actor, 'adTimeChg' => $now, 'anUserChg' => $actor,
+                ]);
+            }
+        });
+
+        return $article + ['code' => $article['id'], 'warehouse' => $warehouse, 'quantity' => '0'];
+    }
+
+    private function applock(Connection $db, string $resource): bool
+    {
+        $lock = $db->selectOne(
+            "DECLARE @result int; EXEC @result = sys.sp_getapplock
+            @Resource = ?, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+            SELECT @result AS result;",
+            [$resource],
+        );
+
+        return $lock && (int) $lock->result >= 0;
     }
 
     public function warehouseHistory(WarehouseStockHistory $history, ?string $warehouse, string $search, string $source, int $page): array
@@ -310,7 +488,7 @@ class PantheonInvoices
                 }
             }
         }
-        $dateColumn = self::DATES[$filters['dateBy'] ?? 'document'];
+        $dateColumn = self::DATES[$filters['dateBy'] ?? 'entry'];
         if (isset($filters['from'])) {
             $query->where($dateColumn, '>=', str_replace('-', '', $filters['from']));
         }
@@ -342,7 +520,8 @@ class PantheonInvoices
                 ->whereColumn('item.anMoveQId', 'tHE_Move.anQId'), 'and', $filters['linked'] === 'none');
         }
 
-        $sort = self::SORT[$filters['sort'] ?? 'key'];
+        // The list's date is when Pantheon inserted the record, not the invoice's own date.
+        $sort = self::SORT[$filters['sort'] ?? 'date'];
         $query->orderBy($sort, $filters['dir'] ?? 'desc');
 
         return $sort === 'acKey' ? $query : $query->orderByDesc('acKey');
@@ -350,7 +529,7 @@ class PantheonInvoices
 
     public function recent(?string $type, string $search)
     {
-        return $this->matchingHeaders($type, $search)->orderByDesc('adDate')->orderByDesc('acKey')->limit(12)->get();
+        return $this->matchingHeaders($type, $search)->orderByDesc('adTimeIns')->orderByDesc('acKey')->limit(12)->get();
     }
 
     public function totals(string $from, string $until, ?string $type, string $search, bool $monthly = false)
@@ -434,7 +613,7 @@ class PantheonInvoices
     {
         $query = $this->headers()->where(str_contains($key, '-') ? 'acKeyView' : 'acKey', $key);
         if ($lineLimit === null) {
-            $this->withScanMarker($query)->addSelect('anCurrValue');
+            $this->withScanMarker($query)->addSelect('anCurrValue', 'acVerifyStatus', 'adDateDue', 'adDateDoc1');
         }
         $invoice = $query->first();
         if ($invoice === null) {
@@ -474,7 +653,7 @@ class PantheonInvoices
     private function headers()
     {
         return $this->db()->table('dbo.tHE_Move')
-            ->select(['anQId', 'acKey', 'acKeyView', 'acDocType', 'acDoc1', 'acIssuer', 'adDate', 'acCurrency', 'anForPay', 'anVATIn'])
+            ->select(['anQId', 'acKey', 'acKeyView', 'acDocType', 'acDoc1', 'acIssuer', 'adDate', 'adTimeIns', 'acCurrency', 'anForPay', 'anVATIn'])
             ->whereIn('acDocType', array_map('strval', array_keys(self::TYPES)));
     }
 

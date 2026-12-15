@@ -10,7 +10,7 @@ import { InvoiceOriginalPanel } from './InvoiceOriginalPanel';
 import { InvoiceArticlePicker } from './InvoiceArticlePicker';
 import { ScanChatSidebar } from './ScanChatSidebar';
 import { DateField, DecimalField } from './LocalizedFields';
-import { decimalPattern, displayDecimal, formatNumber } from './format';
+import { decimalPattern, displayDecimal, displayMoney, formatNumber } from './format';
 import { loadOptimizationProfiles, useOptimizationProfiles } from './optimizationProfiles';
 import { InvoiceProcessing, type ScanPhase } from './InvoiceProcessing';
 import { InvoiceScanPreview } from './InvoiceScanPreview';
@@ -25,10 +25,10 @@ import './extraction.css';
 type DraftLine = {
   code: string | null; name: string | null; pantheonCode?: string | null; unit: string | null; quantity: number | null;
   unitPrice: number | null; discountPct: number | null; vatPct: number | null; lineNet?: number | null; page: number | null;
-  lineGross?: number | null; lineNetCalculated?: boolean; lineGrossCalculated?: boolean;
+  rowNo?: number | null; lineGross?: number | null; lineNetCalculated?: boolean; lineGrossCalculated?: boolean;
 };
 type Draft = {
-  supplier: string | null; reference: string | null; date: string | null; currency: string | null;
+  supplier: string | null; reference: string | null; date: string | null; dueDate?: string | null; currency: string | null;
   net: number | null; vat: number | null; total: number | null;
   additionalDiscountPct?: number | null; additionalDiscountAmount?: number | null;
   lines: DraftLine[]; issues: { message: string; page: number | null; line: number | null }[];
@@ -40,7 +40,7 @@ type ScanResult = { scan: ScanSummary; draft: Draft | null; optimization?: strin
 export type Review = { id: string; scan: ScanSummary; original: Draft; draft: Draft; checked: boolean; optimization?: string | null; requestedOptimization?: string | null; expenseTransferEnabled?: boolean; transfer?: Transfer | null; duplicate?: Transfer | null; articleCreationEnabled?: boolean; missingArticles?: number[]; missingArticleCount?: number; pantheonArticleCodes?: (string | null)[]; editingOriginal?: boolean };
 
 const headerFields = {
-  supplier: 'Dobavljač', reference: 'Broj fakture', date: 'Datum fakture', currency: 'Valuta',
+  supplier: 'Dobavljač', reference: 'Broj fakture', date: 'Datum fakture', dueDate: 'Dospijeće valute', currency: 'Valuta',
   net: 'Osnovica', vat: 'PDV', total: 'Za plaćanje',
 } as const;
 const discountFields = {
@@ -49,6 +49,14 @@ const discountFields = {
 type DraftDiscount = Pick<Draft, keyof typeof discountFields>;
 const contextFields = { ...headerFields, ...discountFields };
 const numeric = new Set(['net', 'vat', 'total', 'quantity', 'unitPrice', 'discountPct', 'vatPct', 'lineNet', 'lineGross']);
+// Money columns shown with at least two decimals, keeping the invoice's own precision.
+const money = new Set(['unitPrice', 'lineNet', 'lineGross']);
+// Popular currencies offered in the Valuta dropdown; the current value is kept even if unlisted.
+const POPULAR_CURRENCIES = ['KM', 'BAM', 'EUR', 'USD', 'HRK', 'RSD', 'CHF', 'GBP'];
+function currencyOptions(current: string): string[] {
+  const value = current.trim();
+  return value && !POPULAR_CURRENCIES.includes(value) ? [value, ...POPULAR_CURRENCIES] : POPULAR_CURRENCIES;
+}
 const maxUploadSize = 10 * 1024 * 1024;
 const allowedMimeTypes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 const workflowSteps = [
@@ -216,6 +224,9 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
   const [articleError, setArticleError] = useState<{ id: string; message: string }>();
   const [transferError, setTransferError] = useState<{ id: string; message: string }>();
   const [file, setFile] = useState<File>();
+  const [noteEdit, setNoteEdit] = useState<{ id: string; text: string }>();
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [noteError, setNoteError] = useState('');
   const [optimizationAnchor, setOptimizationAnchor] = useState<HTMLButtonElement>();
   const [dragging, setDragging] = useState(false);
   const [search, setSearch] = useState('');
@@ -265,6 +276,13 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
     : review?.transfer ? 6 : review?.editingOriginal ? 3 : review?.checked || review?.duplicate ? 5
       : review?.missingArticles !== undefined ? 4 : review || restoring ? 3 : 1;
   const editingLines = currentStep === 3;
+  const noteText = noteEdit && noteEdit.id === review?.id ? noteEdit.text : (review?.scan.note ?? '');
+  // Deceuninck-style documents often omit the per-line VAT rate; offer a one-click fill while editing.
+  const vatMissing = Boolean(editingLines && reviewedDraft?.lines.length
+    && reviewedDraft.lines.some((line) => ![0, 17].includes(line.vatPct ?? -1)));
+  // When a document-level discount is set but the subtotal no longer matches, it was likely already in the lines.
+  const discountSuspect = Boolean(!review?.transfer && totals && totals.net.state === 'mismatch'
+    && (reviewedDraft?.additionalDiscountAmount != null || reviewedDraft?.additionalDiscountPct != null));
   const progressMessage = pending
     ? { uploading: 'Šaljem fakturu…', reading: 'Očitavam fakturu…', checking: 'Pripremam nacrt…' }[scanPhase]
     : restoring ? 'Učitavam nacrt…' : '';
@@ -519,8 +537,40 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
     if (currentStep === 4) void checkArticles(updated, false);
   }
 
+  async function saveNote(review: Review) {
+    const current = noteEdit?.id === review.id ? noteEdit.text : (review.scan.note ?? '');
+    const value = current.trim() === '' ? null : current.trim();
+    if (value === (review.scan.note ?? null)) {
+      setNoteEdit(undefined);
+      return;
+    }
+    setNoteSaving(true);
+    setNoteError('');
+    try {
+      const { note } = await postApi<{ note: string | null }>(`scans/${review.scan.id}/note`, token, { note: value });
+      onChange({ ...review, scan: { ...review.scan, note } });
+      setNoteEdit(undefined);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) onSessionExpired();
+      else setNoteError(error instanceof ApiError ? error.message : 'Napomenu nije moguće sačuvati.');
+    } finally {
+      setNoteSaving(false);
+    }
+  }
+
+  async function confirmReview(review: Review) {
+    await saveNote(review);
+    await checkArticles(review, false);
+  }
+
+  function setAllVat(review: Review, rate: number) {
+    setTransferError(undefined);
+    onChange({ ...review, checked: false, draft: { ...review.draft, lines: review.draft.lines.map((line) => ({ ...line, vatPct: rate })) } });
+  }
+
   async function transferExpense(review: Review, option: TransferOption) {
     if (transferring) return;
+    await saveNote(review);
     setTransferDialogId(undefined);
     setTransferError(undefined);
     setTransferWritten(0);
@@ -548,7 +598,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
         <HeaderSearch label="Pretraži stavke nacrta…" value={search} onSearch={setSearch} />
         <ExportButton disabled={!lines.length} title="Stavke AI nacrta" filename="alkus-stavke-nacrta"
           getData={() => ({ columns: headings,
-            rows: lines.map(({ line, index }) => [index + 1, ...Object.keys(lineFields).map((key) => line[key as keyof typeof lineFields] ?? null), line.page,
+            rows: lines.map(({ line, index }) => [line.rowNo ?? index + 1, ...Object.keys(lineFields).map((key) => line[key as keyof typeof lineFields] ?? null), line.page,
               invoiceCheckLabel(checkLine(line).state), invoiceCheckLabel(checkGross(line).state)]),
           })} />
         <button ref={documentButton} type="button" className="button secondary" disabled={!review?.scan.hasSource}
@@ -574,6 +624,20 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
       <div className="extraction-body">
       <div className="extraction-content" ref={content} tabIndex={0} role="region" aria-label="Faktura i stavke" inert={newInvoiceTransition === 'exit'}>
       {historyError?.id === requestedScan && !pending && <p className="notice" role="status">{historyError.message}</p>}
+      {review && vatMissing && <div className="notice invoice-hint" role="status">
+        <span>Neke stavke nemaju prepoznatu stopu PDV-a. Postavi je na sve stavke:</span>
+        <span className="invoice-hint-actions">
+          <button type="button" className="button secondary" disabled={draftLocked} onClick={() => setAllVat(review, 17)}>PDV 17% na sve</button>
+          <button type="button" className="button secondary" disabled={draftLocked} onClick={() => setAllVat(review, 0)}>PDV 0% na sve</button>
+        </span>
+      </div>}
+      {review && discountSuspect && <div className="notice invoice-hint" role="status">
+        <span>Osnovica se ne slaže dok je postavljen dodatni rabat. Ako je taj rabat već uključen u iznose stavki, ukloni ga.</span>
+        <button type="button" className="button secondary" disabled={draftLocked} onClick={() => {
+          setTransferError(undefined);
+          onChange({ ...review, checked: false, draft: { ...review.draft, additionalDiscountPct: null, additionalDiscountAmount: null } });
+        }}>Ukloni dodatni rabat</button>
+      </div>}
       {showIntake && <section className="panel extraction-intake" aria-label="Priprema fakture">
         <div className="upload-panel">
           <input ref={picker} id="invoice-upload" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
@@ -673,21 +737,32 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
                     </button>
                   </div>
                 </div>;
+                if (key === 'currency') {
+                  const current = ((value as string | null) ?? '').trim();
+                  return <label key={key}>{label}
+                    <select className="invoice-currency-select" value={current} disabled={draftLocked}
+                      onChange={(event) => update(event.target.value)}>
+                      {current === '' && <option value="">—</option>}
+                      {currencyOptions(current).map((code) => <option key={code} value={code}>{code}</option>)}
+                    </select>
+                  </label>;
+                }
                 return <label key={key}>{label}
-                  {key === 'date' ? <DateField label={label} value={review.draft.date ?? ''} onChange={update} disabled={draftLocked} />
+                  {key === 'date' || key === 'dueDate' ? <DateField label={label} value={(value as string | null) ?? ''} onChange={update} disabled={draftLocked} />
                     : numeric.has(key) ? <DecimalField value={(value ?? null) as number | null} onChange={update} disabled={draftLocked} />
                     : <input maxLength={350} value={value ?? ''} disabled={draftLocked} onChange={(event) => update(event.target.value)} />}
                 </label>;
               })}
             </div>
-            {review.draft.issues.length > 0 && (
-              <div className="notice">
-                <h3>Napomene iz očitanja</h3>
-                <ul>{review.draft.issues.map((item, index) => <li key={index}>
-                  {item.page && `Str. ${item.page} · `}{item.line && `Stavka ${item.line} · `}{item.message}
-                </li>)}</ul>
-              </div>
-            )}
+            <div className="invoice-note">
+              <label htmlFor="invoice-note-field">Napomena (interno)</label>
+              <textarea id="invoice-note-field" maxLength={2000} rows={2}
+                placeholder="Npr. Materijal za projekat kompanije MAD SOLUTIONS Istra."
+                value={noteText} disabled={noteSaving}
+                onChange={(event) => { setNoteError(''); setNoteEdit({ id: review.id, text: event.target.value }); }} />
+              <span className="muted">Napomena se prikazuje uz fakturu, ali se ne prenosi u Pantheon. Sprema se kada potvrdite provjeru.</span>
+              {noteError && <p className="notice" role="alert">{noteError}</p>}
+            </div>
       </section>}
       {(review || loadingReview) && <>
         <InvoiceTotalChecks totals={totals} loading={loadingReview} />
@@ -695,7 +770,7 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
         <RecordTable title="Stavke AI nacrta" headings={headings} className="extract-table" loading={loadingReview}
           empty={!lines.length ? search ? 'Nema stavki koje odgovaraju pretrazi.' : 'Nacrt nema stavki.' : undefined}>
           {review && lines.map(({ line, index }) => <tr key={index}>
-            <th scope="row">{index + 1}</th>
+            <th scope="row">{line.rowNo ?? index + 1}</th>
             {Object.entries(lineFields).map(([field, label]) => {
               const key = field as keyof typeof lineFields;
               const value = line[key];
@@ -712,7 +787,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
                 </td>;
               }
               const pantheonCode = key === 'code' ? review.pantheonArticleCodes?.[index] : null;
-              const text = pantheonCode || (typeof value === 'number' ? displayDecimal(value) : value?.trim() || '—');
+              const text = pantheonCode || (typeof value === 'number'
+                ? (money.has(key) ? displayMoney(value) : displayDecimal(value)) : value?.trim() || '—');
               const tooltip = pantheonCode && value && value !== pantheonCode ? 'Šifra fakture: ' + value : text;
               const cellContent = !editingLines ? <span className={'invoice-line-value ' + missingClass} title={tooltip}>{text}</span>
                 : numeric.has(key) ? <DecimalField aria-label={inputLabel} value={line[key] as number | null | undefined} onChange={update} disabled={draftLocked} />
@@ -788,8 +864,8 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
           <button ref={scanChatButton} type="button" className="button secondary" aria-haspopup="dialog"
             aria-expanded={Boolean(openScanChat)} aria-controls={openScanChat ? 'scan-chat-sidebar' : undefined}
             onClick={() => askAboutScan(review)}><Bot size={17} aria-hidden="true" />Pitaj LaraAI</button>
-          {currentStep === 3 && <button className="button primary" type="button" disabled={!review.draft.lines.length || draftLocked}
-            onClick={() => void checkArticles(review, false)}>{checkingArticles ? 'Provjera artikala…' : 'Potvrdi provjeru'}</button>}
+          {currentStep === 3 && <button className="button primary" type="button" disabled={!review.draft.lines.length || draftLocked || noteSaving}
+            onClick={() => void confirmReview(review)}>{checkingArticles || noteSaving ? 'Provjera artikala…' : 'Potvrdi provjeru'}</button>}
           {currentStep === 4 && hasMissingArticles && !review.articleCreationEnabled &&
             <p className="muted">Upis artikala je dostupan samo u Alkus testnoj bazi.</p>}
           {currentStep === 4 && <button className="button primary" type="button"
@@ -837,14 +913,14 @@ export default function Extraction({ token, reviews, activeId, actionSlot, onSel
               </>}
             </> : <p className="notice" role="alert">Nema konfigurisanih tipova ulaznih faktura.</p>}
         <footer className="stock-adjustment-actions">
-          <button type="button" className="button secondary" onClick={() => setTransferDialogId(undefined)}>Odustani</button>
+          <button type="button" className="button secondary" data-dialog-dismiss>Odustani</button>
           <button type="submit" className="button primary" disabled={!transferOption || !canConfirm || !transferReady || draftLocked}>Potvrdi prijenos</button>
         </footer>
       </CenteredFormDialog>}
-      {review && openDirectory?.field === 'supplier' && <SupplierPickerModal allowManual
+      {review && openDirectory?.field === 'supplier' && <SupplierPickerModal allowManual token={token}
         value={{ id: '', name: review.draft.supplier ?? '' }} onSelect={(supplier) => edit(review, 'supplier', supplier.name)}
         onSessionExpired={onSessionExpired} onClose={() => setDirectoryPicker(undefined)} />}
-      {review && openDirectory?.field === 'article' && <InvoiceArticlePicker
+      {review && openDirectory?.field === 'article' && <InvoiceArticlePicker token={token}
         name={review.draft.lines[openDirectory.index]?.name ?? ''}
         selectedId={review.draft.lines[openDirectory.index]?.pantheonCode ?? undefined}
         onSelect={(item) => selectArticle(review, openDirectory.index, item)}

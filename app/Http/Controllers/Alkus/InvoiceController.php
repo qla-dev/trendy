@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\LazyCollection;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -58,7 +59,7 @@ class InvoiceController extends Controller
         });
         abort_if($rows->count() > 10000, 422, 'Izvoz je ograničen na 10.000 faktura. Suzi filtere pa pokušaj ponovo.');
         $columns = [
-            'acKey' => 'Pantheon ključ', 'adDate' => 'Datum dokumenta', 'acIssuer' => 'Dobavljač', 'acDoc1' => 'Referenca',
+            'acKey' => 'Pantheon ključ', 'adTimeIns' => 'Datum unosa u Pantheon', 'adDate' => 'Datum dokumenta', 'acIssuer' => 'Dobavljač', 'acDoc1' => 'Referenca',
             'acDocType' => 'Tip dokumenta', 'origin' => 'Porijeklo', 'acCurrency' => 'Valuta', 'anVATIn' => 'Ulazni PDV', 'anForPay' => 'Za plaćanje',
             'acVerifyStatus' => 'Status provjere', 'acReceiver' => 'Primalac / skladište', 'adDateDoc1' => 'Datum fakture',
             'adDateInv' => 'Datum knjiženja', 'adDateVAT' => 'Datum PDV-a', 'adDateDue' => 'Datum dospijeća',
@@ -100,6 +101,7 @@ class InvoiceController extends Controller
                 ];
             }, $page->items()),
             'page' => $page->currentPage(), 'hasMore' => $page->hasMorePages(),
+            'editEnabled' => $this->read(fn () => $pantheon->canModify()),
         ])->header('Cache-Control', 'private, no-store');
     }
 
@@ -185,13 +187,57 @@ class InvoiceController extends Controller
         $requestId = $this->scanRequestId($document['invoice']);
         $user = Auth::guard('alkus')->user();
         if ($user && $requestId !== null) {
-            $document['scanId'] = $this->linkedScans()->visibleTo($user)->where('request_id', $requestId)->value('id');
+            $scan = $this->linkedScans()->visibleTo($user)->where('request_id', $requestId)->first(['id', 'note']);
+            if ($scan !== null) {
+                $document['scanId'] = $scan->id;
+                $document['note'] = $scan->note;
+            }
         }
+        $document['statusChangeEnabled'] = $this->read(fn () => $pantheon->canModify());
 
         return response()->json([
             'types' => PantheonInvoices::TYPES,
             'document' => $document,
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function setStatus(Request $request, string $key, PantheonInvoices $pantheon)
+    {
+        $status = $request->validate(['status' => 'required|in:P,N'])['status'];
+        $user = Auth::guard('alkus')->user();
+        $result = $this->read(fn () => $pantheon->setVerifyStatus($key, $status, (string) $user->username));
+        Log::info('Alkus invoice verification status changed.', [
+            'user_id' => $user->id, 'key' => $result['key'], 'status' => $status,
+        ]);
+
+        return response()->json($result)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function storeSupplier(Request $request, PantheonInvoices $pantheon)
+    {
+        $input = $request->validate([
+            'name' => 'required|string|max:30',
+            'code' => 'nullable|string|max:20',
+            'address' => 'nullable|string|max:256',
+            'post' => 'nullable|string|max:13',
+            'country' => 'nullable|string|max:60',
+            'taxId' => 'nullable|string|max:20',
+        ]);
+        $user = Auth::guard('alkus')->user();
+        $result = $this->read(fn () => $pantheon->createSupplier($input, (string) $user->username));
+        Log::info('Alkus supplier created.', ['user_id' => $user->id, 'supplier_id' => $result['id']]);
+
+        return response()->json($result)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function updateSupplierCode(Request $request, int $supplierId, PantheonInvoices $pantheon)
+    {
+        $code = $request->validate(['code' => 'required|string|max:30'])['code'];
+        $user = Auth::guard('alkus')->user();
+        $result = $this->read(fn () => $pantheon->updateSupplierCode($supplierId, $code, (string) $user->username));
+        Log::info('Alkus supplier code changed.', ['user_id' => $user->id, 'supplier_id' => $supplierId]);
+
+        return response()->json($result)->header('Cache-Control', 'private, no-store');
     }
 
     private function invoicesByOrigin(PantheonInvoices $pantheon, array $filters): LazyCollection

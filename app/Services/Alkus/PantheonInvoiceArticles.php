@@ -9,6 +9,7 @@ use Illuminate\Validation\ValidationException;
 class PantheonInvoiceArticles
 {
     private const ITEM_CODE_PREFIX = 'MAT';
+    private const RAW_MATERIALS_WAREHOUSE = 'Skladište sirovina';
 
     public function __construct(private PantheonInvoices $pantheon)
     {
@@ -25,7 +26,7 @@ class PantheonInvoiceArticles
         $articleSearch = $this->normalizeDiameter($search);
         $terms = array_unique(preg_split('/[^\p{L}\p{N}]+/u', $articleSearch, -1, PREG_SPLIT_NO_EMPTY));
         $items = $this->pantheon->db()->table('dbo.tHE_SetItem')->whereNotNull('acName')
-            ->orderBy('acName')->orderBy('acIdent')->get(['acIdent', 'acName', 'acUM']);
+            ->orderBy('acName')->orderBy('acIdent')->get(['acIdent', 'acName', 'acUM', 'acClassif', 'anVAT']);
         $ranked = [];
         foreach ($items as $row) {
             $code = trim($row->acIdent);
@@ -45,7 +46,9 @@ class PantheonInvoiceArticles
                 $score += count($terms) + 1;
             }
             if ($search === '' || $score > 0) {
-                $ranked[] = ['score' => $score, 'id' => $code, 'name' => $name, 'unit' => trim((string) $row->acUM)];
+                $ranked[] = ['score' => $score, 'id' => $code, 'name' => $name, 'unit' => trim((string) $row->acUM),
+                    'classification' => trim((string) $row->acClassif) ?: null,
+                    'vat' => $row->anVAT === null ? null : (float) $row->anVAT];
             }
         }
         usort($ranked, fn ($left, $right) => $right['score'] <=> $left['score']);
@@ -61,6 +64,44 @@ class PantheonInvoiceArticles
     public function canCreate(): bool
     {
         return $this->pantheon->db()->getDatabaseName() === PantheonInvoices::TEST_DATABASE;
+    }
+
+    /**
+     * Rename an existing Pantheon catalog article. Test database only, idempotent and
+     * guarded by the same application lock used when creating catalog articles.
+     */
+    public function updateArticle(string $code, string $name, ?string $username = null): array
+    {
+        abort_unless($this->canCreate(), 403, 'Izmjena artikla je dostupna samo u Alkus testnoj bazi.');
+        $code = trim($code);
+        $name = trim($name);
+        abort_if($code === '', 422, 'Šifra artikla je obavezna.');
+        abort_if($name === '' || mb_strlen($name) > 80, 422, 'Naziv artikla mora imati 1–80 znakova.');
+        $db = $this->pantheon->db();
+        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === PantheonInvoices::TEST_DATABASE, 403);
+        $actor = $this->pantheon->pantheonUserId($username);
+
+        return $db->transaction(function () use ($db, $code, $name, $actor) {
+            $lock = $db->selectOne(
+                "DECLARE @result int; EXEC @result = sys.sp_getapplock
+                @Resource = 'alkus-invoice-articles', @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction', @LockTimeout = 10000; SELECT @result AS result;"
+            );
+            abort_if(!$lock || (int) $lock->result < 0, 503, 'Pantheon katalog je zauzet. Pokušaj ponovo.');
+
+            $article = $db->table('dbo.tHE_SetItem')->whereRaw('LTRIM(RTRIM(acIdent)) = ?', [$code]);
+            $row = (clone $article)->lockForUpdate()->first(['acName', 'acUM', 'acClassif']);
+            abort_if($row === null, 404, 'Artikal nije pronađen u Pantheon šifrarniku.');
+
+            if (trim((string) $row->acName) !== $name) {
+                (clone $article)->update(['acName' => $name, 'anUserChg' => $actor, 'adTimeChg' => now()]);
+                $saved = (clone $article)->value('acName');
+                abort_if(trim((string) $saved) !== $name, 422, 'Pantheon nije sačuvao naziv artikla.');
+            }
+
+            return ['id' => $code, 'name' => $name, 'unit' => trim((string) $row->acUM),
+                'classification' => trim((string) $row->acClassif) ?: null];
+        });
     }
 
     public function create(array $lines, ?callable $progress = null): array
@@ -116,13 +157,7 @@ class PantheonInvoiceArticles
                 $items[$key] = $item;
             }
 
-            $sequence = $db->selectOne("
-                SELECT MAX(TRY_CONVERT(bigint, SUBSTRING(RTRIM(acIdent), 4, 13))) AS last_number
-                FROM dbo.tHE_SetItem WITH (UPDLOCK, HOLDLOCK)
-                WHERE acIdent LIKE 'MAT[0-9][0-9][0-9][0-9][0-9]%'
-                    AND SUBSTRING(RTRIM(acIdent), 4, 13) NOT LIKE '%[^0-9]%'
-            ");
-            $next = (int) ($sequence->last_number ?? 0);
+            $next = $this->maxItemSequence($db);
             $createdCodes = [];
             $total = count($items);
             if ($progress !== null) {
@@ -132,6 +167,7 @@ class PantheonInvoiceArticles
                 $code = self::ITEM_CODE_PREFIX.str_pad((string) ++$next, 5, '0', STR_PAD_LEFT);
                 $result = Product::ensureCatalogProduct($item + ['product_code' => $code], null, $db);
                 abort_unless($result['created'], 409, 'Pantheon šifra je u međuvremenu zauzeta. Pokušaj ponovo.');
+                $this->registerRawMaterialStock($db, $code);
                 $createdCodes[] = $code;
                 if ($progress !== null) {
                     $progress(count($createdCodes), $total);
@@ -140,6 +176,102 @@ class PantheonInvoiceArticles
 
             return $this->matchNames($db, $lines) + ['createdCodes' => $createdCodes];
         });
+    }
+
+    /**
+     * Create a single Pantheon catalog article (šifrarnik). Test database only,
+     * guarded by the same application lock used for bulk article creation. When no
+     * code is supplied the next free MAT##### identifier is generated.
+     */
+    public function createOne(array $input, ?string $username = null): array
+    {
+        abort_unless($this->canCreate(), 403, 'Upis artikla je dostupan samo u Alkus testnoj bazi.');
+        $name = trim((string) ($input['name'] ?? ''));
+        $unit = trim((string) ($input['unit'] ?? ''));
+        $code = trim((string) ($input['code'] ?? ''));
+        $classification = trim((string) ($input['classification'] ?? ''));
+        $vat = $input['vatPct'] ?? null;
+        abort_if($name === '' || mb_strlen($name) > 80, 422, 'Naziv artikla mora imati 1–80 znakova.');
+        abort_if($unit === '', 422, 'Jedinica mjere je obavezna.');
+        abort_if($code !== '' && mb_strlen($code) > 16, 422, 'Šifra artikla može imati najviše 16 znakova.');
+        abort_if($vat === null || !in_array((float) $vat, [0.0, 17.0], true), 422, 'Odaberi PDV od 0% ili 17%.');
+        $db = $this->pantheon->db();
+        abort_unless($db->selectOne('SELECT DB_NAME() AS db')->db === PantheonInvoices::TEST_DATABASE, 403);
+
+        return $db->transaction(function () use ($db, $name, $unit, $code, $classification, $vat) {
+            $lock = $db->selectOne(
+                "DECLARE @result int; EXEC @result = sys.sp_getapplock
+                @Resource = 'alkus-invoice-articles', @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction', @LockTimeout = 10000; SELECT @result AS result;"
+            );
+            abort_if(!$lock || (int) $lock->result < 0, 503, 'Pantheon katalog je zauzet. Pokušaj ponovo.');
+
+            $resolvedUnit = $db->table('dbo.tHE_SetUM')->pluck('acUM')
+                ->mapWithKeys(fn ($value) => [$this->normalizeName($value) => trim($value)])
+                ->get($this->normalizeName($unit));
+            abort_if($resolvedUnit === null, 422, 'Jedinica mjere nije u Pantheon katalogu.');
+
+            if ($code === '') {
+                $code = self::ITEM_CODE_PREFIX.str_pad((string) ($this->maxItemSequence($db) + 1), 5, '0', STR_PAD_LEFT);
+            } else {
+                $taken = $db->table('dbo.tHE_SetItem')->whereRaw('LTRIM(RTRIM(acIdent)) = ?', [$code])->exists();
+                abort_if($taken, 422, 'Šifra artikla je već zauzeta u Pantheon katalogu.');
+            }
+
+            $attributes = [
+                'product_code' => $code, 'product_name' => $name, 'product_um' => $resolvedUnit, 'product_set' => '101',
+                'vat_code' => (float) $vat === 0.0 ? 'NN' : 'P1', 'vat_rate' => (float) $vat,
+            ];
+            if ($classification !== '') {
+                $attributes['product_classification'] = $classification;
+            }
+            $result = Product::ensureCatalogProduct($attributes, null, $db);
+            abort_unless($result['created'], 409, 'Šifra artikla je u međuvremenu zauzeta. Pokušaj ponovo.');
+
+            return ['id' => $code, 'name' => $name, 'unit' => $resolvedUnit,
+                'classification' => $classification !== '' ? $classification : null, 'vat' => (float) $vat];
+        });
+    }
+
+    /**
+     * Register a freshly created catalog article in the raw-materials warehouse (stock 0) so a
+     * scanned article that was not in Pantheon lands in "Skladište sirovina". Idempotent, and a
+     * no-op when that warehouse is missing. Runs inside the caller's transaction.
+     */
+    private function registerRawMaterialStock(Connection $db, string $code): void
+    {
+        $warehouse = self::RAW_MATERIALS_WAREHOUSE;
+        $warehouseExists = $db->table('dbo.tHE_SetSubj')->where('acSubject', $warehouse)
+            ->where('acWarehouse', 'T')->where('acActive', 'T')->exists();
+        if (!$warehouseExists) {
+            return;
+        }
+        $exists = $db->table('dbo.tHE_Stock')->where('acWarehouse', $warehouse)
+            ->whereRaw('LTRIM(RTRIM(acIdent)) = ?', [$code])->exists();
+        if ($exists) {
+            return;
+        }
+        $actor = $this->pantheon->pantheonUserId(null);
+        $now = now();
+        $db->table('dbo.tHE_Stock')->insert([
+            'acWarehouse' => $warehouse, 'acIdent' => $code,
+            'adTimeIns' => $now, 'anUserIns' => $actor, 'adTimeChg' => $now, 'anUserChg' => $actor,
+        ]);
+    }
+
+    /**
+     * Highest numeric suffix of the auto-generated MAT##### catalog codes.
+     */
+    private function maxItemSequence(Connection $db): int
+    {
+        $sequence = $db->selectOne("
+            SELECT MAX(TRY_CONVERT(bigint, SUBSTRING(RTRIM(acIdent), 4, 13))) AS last_number
+            FROM dbo.tHE_SetItem WITH (UPDLOCK, HOLDLOCK)
+            WHERE acIdent LIKE 'MAT[0-9][0-9][0-9][0-9][0-9]%'
+                AND SUBSTRING(RTRIM(acIdent), 4, 13) NOT LIKE '%[^0-9]%'
+        ");
+
+        return (int) ($sequence->last_number ?? 0);
     }
 
     private function matchNames(Connection $db, array $lines): array

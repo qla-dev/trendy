@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Alkus;
 
 use App\Http\Controllers\Controller;
 use App\Services\Alkus\CsvExport;
+use App\Services\Alkus\PantheonInvoiceArticles;
 use App\Services\Alkus\PantheonInvoices;
 use App\Services\Alkus\WarehouseStockHistory;
 use Illuminate\Http\Request;
@@ -50,6 +51,26 @@ class WarehouseController extends Controller
         Log::info('Alkus test warehouse stock adjusted.', $stock + ['user_id' => $user->id]);
 
         return response()->json($stock)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function store(Request $request, PantheonInvoices $pantheon, PantheonInvoiceArticles $articles)
+    {
+        $user = Auth::guard('alkus')->user();
+        abort_unless($user?->canAccessApplication('alkus'), 403);
+        $input = $request->validate([
+            'warehouse' => 'required|string|max:100',
+            'code' => 'nullable|string|max:16',
+            'name' => 'required|string|max:80',
+            'unit' => 'required|string|max:10',
+            'vatPct' => 'required|numeric|in:0,17',
+            'classification' => 'nullable|string|max:16',
+        ]);
+
+        $article = $pantheon->createWarehouseArticle($input, $articles, (string) $user->username);
+        Log::info('Alkus test warehouse article created.',
+            ['user_id' => $user->id, 'code' => $article['code'], 'warehouse' => $article['warehouse']]);
+
+        return response()->json($article)->header('Cache-Control', 'private, no-store');
     }
 
     public function history(Request $request, PantheonInvoices $pantheon, WarehouseStockHistory $history)

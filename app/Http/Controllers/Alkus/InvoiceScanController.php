@@ -253,11 +253,36 @@ class InvoiceScanController extends Controller
         flush();
     }
 
+    public function saveNote(Request $request, int $id)
+    {
+        $scan = $this->invoiceEntries()->whereNull('calculation_source_id')->findOrFail($id);
+        $note = $request->validate(['note' => 'nullable|string|max:2000'])['note'] ?? null;
+        $note = $note !== null && trim($note) === '' ? null : $note;
+        $scan->timestamps = false;
+        $scan->update(['note' => $note]);
+
+        return response()->json(['note' => $scan->note])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function updateArticle(Request $request, PantheonInvoiceArticles $articles)
+    {
+        $data = $request->validate([
+            'code' => 'required|string|max:30',
+            'name' => 'required|string|max:80',
+        ]);
+        $user = Auth::guard('alkus')->user();
+        $result = $articles->updateArticle($data['code'], $data['name'], (string) $user->username);
+        Log::info('Alkus article renamed from invoice scan.', ['user_id' => $user->id, 'code' => $result['id']]);
+
+        return response()->json($result)->header('Cache-Control', 'private, no-store');
+    }
+
     public function searchArticles(Request $request, PantheonInvoiceArticles $articles)
     {
         $filter = $request->validate(['q' => 'nullable|string|max:80', 'page' => 'nullable|integer|min:1|max:10000']);
 
-        return response()->json($articles->search($filter['q'] ?? '', (int) ($filter['page'] ?? 1)))
+        return response()->json($articles->search($filter['q'] ?? '', (int) ($filter['page'] ?? 1))
+            + ['editEnabled' => $articles->canCreate()])
             ->header('Cache-Control', 'private, no-store');
     }
 
@@ -289,6 +314,7 @@ class InvoiceScanController extends Controller
             'draft.supplier' => 'required|string|max:80',
             'draft.reference' => 'required|string|max:50',
             'draft.date' => 'required|date_format:Y-m-d',
+            'draft.dueDate' => 'nullable|date_format:Y-m-d',
             'draft.documentType' => 'required|in:'.implode(',', array_keys(PantheonInvoices::TYPES)),
             'draft.expectedKey' => ['required', 'regex:/^[A-Za-z0-9]{13}$/D'],
             'draft.currency' => 'required|in:KM,BAM',

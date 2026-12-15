@@ -15,7 +15,7 @@ class AlkusInvoiceScan extends Model
     protected $fillable = [
         'user_id', 'request_id', 'status', 'source_name', 'source_path', 'source_mime',
         'page_count', 'estimated_tokens', 'billed_tokens', 'token_price_cents',
-        'requested_optimization', 'optimization', 'draft', 'error',
+        'requested_optimization', 'optimization', 'draft', 'note', 'error',
         'calculation_source_id',
     ];
 
@@ -53,6 +53,7 @@ class AlkusInvoiceScan extends Model
             'billedTokens' => $this->billed_tokens,
             'tokenPriceCents' => $this->token_price_cents,
             'costCents' => $this->billed_tokens * $this->token_price_cents,
+            'note' => $this->note,
             'error' => $status === 'failed' ? ($this->error ?? 'Obrada je prekinuta. Pokušajte ponovo.') : null,
         ];
     }

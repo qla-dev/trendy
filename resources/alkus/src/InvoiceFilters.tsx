@@ -10,7 +10,7 @@ type Field = { key: string; title: string; type?: 'date' | 'number'; choices?: R
 type Group = { key: string; title: string; icon: LucideIcon; fields: Field[] };
 type ActivityOption = { id: string; label: string; icon: LucideIcon };
 type ActivityFilter = { selected: ActivityOption; options: ActivityOption[]; onSelect: (id: string) => void };
-const dateTypes = { invoice: 'Datum fakture', posting: 'Datum knjiženja', vat: 'Datum PDV-a', due: 'Datum dospijeća' };
+const dateTypes = { entry: 'Datum unosa u Pantheon', document: 'Datum dokumenta', invoice: 'Datum fakture', posting: 'Datum knjiženja', vat: 'Datum PDV-a', due: 'Datum dospijeća' };
 const quick = { key: 'Pantheon ključ', reference: 'Referenca', supplier: 'Dobavljač' };
 const choices = (values: string[] = []) => Object.fromEntries(values.map((value) => [value, value]));
 function formatKeyField(field: HTMLInputElement) {
@@ -156,7 +156,7 @@ export default function InvoiceFilters({ params, data, historyStatuses, activity
         {group.fields.map((field, index) => <label key={field.key}>{field.title}
           {field.choices ? <select name={field.key} defaultValue={params.get(field.key) ?? ''}
             data-filter-focus={index === 0 || field.key === 'dateBy' ? '' : undefined}>
-            <option value="">{field.key === 'dateBy' ? 'Datum dokumenta' : 'Sve vrijednosti'}</option>
+            <option value="">{field.key === 'dateBy' ? 'Datum unosa u Pantheon' : 'Sve vrijednosti'}</option>
             {fieldChoices(field, params).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select> : field.type === 'date' ? <>
             <DateField label={field.title} value={dates[field.key] ?? ''} onChange={(value) => setDates((current) => ({ ...current, [field.key]: value }))} />

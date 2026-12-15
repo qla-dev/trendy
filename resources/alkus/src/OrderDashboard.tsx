@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowUp, ArrowUpDown, FileScan, ReceiptText, SlidersHorizontal } from 'lucide-react';
-import { api, ApiError, invoiceNumber, type InvoiceDetail, type InvoiceDocumentLine, type InvoicePage } from './api';
+import { api, ApiError, postApi, invoiceNumber, type InvoiceDetail, type InvoiceDocumentLine, type InvoicePage } from './api';
 import { formatDate, formatNumber, invoiceStatusLabel } from './format';
 import './order-dashboard.css';
 
@@ -50,7 +50,7 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
   const displayedFilters = useDisplayedContent(showFilters ? true : null, filterPanel);
   const location = useLocation();
   const q = params.get('q') ?? '';
-  const activeSort = params.get('sort') ?? 'key';
+  const activeSort = params.get('sort') ?? 'date';
   const activeDir = params.get('dir') ?? 'desc';
   const exportParams = new URLSearchParams(params);
   exportParams.delete('page');
@@ -69,7 +69,7 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
   }
 
   const headings = Object.entries({
-    key: 'Pantheon ključ', date: 'Datum', supplier: 'Dobavljač', reference: 'Referenca',
+    key: 'Pantheon ključ', date: 'Datum unosa', supplier: 'Dobavljač', reference: 'Referenca',
     type: 'Tip', status: 'Status', currency: 'Valuta', vat: 'Ulazni PDV', amount: 'Za plaćanje',
   }).map(([key, label]) => {
     const direction = key === activeSort ? activeDir === 'asc' ? 'ascending' as const : 'descending' as const : undefined;
@@ -103,7 +103,7 @@ export default function OrderDashboard({ onSessionExpired }: { onSessionExpired:
                   return (
                     <tr key={key} className="invoice-link-row">
                       <th scope="row"><Link className="invoice-row-link" to={`/fakture/${key}`} state={{ listSearch: location.search }}>{invoiceNumber(invoice)}</Link></th>
-                      <td>{formatDate(invoice.adDate)}</td>
+                      <td>{formatDate(invoice.adTimeIns)}</td>
                       <td>{display(invoice.acIssuer)}</td>
                       <td>{display(invoice.acDoc1)}</td>
                       <td><span className="status">{data?.types[invoice.acDocType.trim()]}</span></td>
@@ -172,13 +172,34 @@ function pantheonAdditionalDiscount(lines: InvoiceDocumentLine[]) {
   return { pct, amount: hasThirdRebate ? Math.round(subtotal * pct) / 100 : Math.round((subtotal - discounted) * 100) / 100 };
 }
 
-export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => void }) {
+export function InvoiceDocument({ onSessionExpired, token }: { onSessionExpired: () => void; token: string }) {
   const { key } = useParams();
   const { state } = useLocation();
   const result = useInvoiceData<InvoiceDetail>(`invoices/${encodeURIComponent(key ?? '')}`);
   const document = result?.data?.document;
   const invoice = document?.invoice;
   const [search, setSearch] = useState('');
+  const [statusOverride, setStatusOverride] = useState<string>();
+  const [statusPending, setStatusPending] = useState(false);
+  const [statusError, setStatusError] = useState('');
+  const currentStatus = statusOverride ?? invoice?.acVerifyStatus?.trim() ?? '';
+  useEffect(() => { setStatusOverride(undefined); setStatusError(''); }, [key]);
+
+  async function toggleStatus() {
+    if (!invoice || statusPending) return;
+    const next = currentStatus === 'P' ? 'N' : 'P';
+    setStatusPending(true);
+    setStatusError('');
+    try {
+      const updated = await postApi<{ status: string }>(`invoices/${encodeURIComponent(key ?? '')}/status`, token, { status: next });
+      setStatusOverride(updated.status);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) onSessionExpired();
+      else setStatusError(error instanceof ApiError ? error.message : 'Status nije moguće promijeniti.');
+    } finally {
+      setStatusPending(false);
+    }
+  }
   const lines = document?.lines.filter((line) => detailColumns.some((column) =>
     String(lineValue(line, column) ?? '').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))) ?? [];
   const headings = detailColumns.map(([, label]): string => label).concat(['Provjera bez PDV-a', 'Provjera s PDV-om', 'Veza s narudžbom']);
@@ -191,7 +212,10 @@ export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => 
   const summary = [
     ['Dobavljač', invoice && display(invoice.acIssuer)],
     ['Referenca', invoice && display(invoice.acDoc1)],
+    ['Datum unosa u Pantheon', invoice && formatDate(invoice.adTimeIns)],
     ['Datum dokumenta', invoice && formatDate(invoice.adDate)],
+    ['Dospijeće valute', invoice && formatDate(invoice.adDateDue)],
+    ['Status', invoice && invoiceStatusLabel(currentStatus)],
     ...(discount ? [
       ['Dodatni rabat (%)', formatLineValue(discount.pct, 'percent', currency)],
       ['Dodatni rabat', formatLineValue(discount.amount, 'money', currency)],
@@ -210,6 +234,10 @@ export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => 
         {document?.scanId != null && <Link className="button secondary" to={`/obrada?scan=${document.scanId}`} target="_blank" rel="noopener">
           <FileScan size={17} aria-hidden="true" />Orderflow sken
         </Link>}
+        {invoice && document?.statusChangeEnabled && <button type="button" className="button secondary" disabled={statusPending}
+          aria-busy={statusPending || undefined} title="Promijeni status potvrde u Pantheonu" onClick={toggleStatus}>
+          {statusPending ? 'Mijenjam…' : currentStatus === 'P' ? 'Označi kao nepotvrđen' : 'Označi kao potvrđen'}
+        </button>}
         <ExportButton disabled={!lines.length} title="Stavke dokumenta" filename={`alkus-${key}-stavke`}
           getData={() => ({ columns: headings,
             rows: lines.map((line) => {
@@ -226,6 +254,11 @@ export function InvoiceDocument({ onSessionExpired }: { onSessionExpired: () => 
               </div>)}
             </dl>
         )}
+        {statusError && <p className="notice" role="alert">{statusError}</p>}
+        {document?.note && <div className="panel invoice-note-display">
+          <h3>Napomena</h3>
+          <p>{document.note}</p>
+        </div>}
         <InvoiceTotalChecks totals={verification} loading={!result} recordedLabel="Pantheon" />
               <RecordTable title="Stavke dokumenta" headings={headings} className="invoice-table" loading={!result}
                 empty={result?.error ? <ErrorNotice error={result.error} onSessionExpired={onSessionExpired} />
