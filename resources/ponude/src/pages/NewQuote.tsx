@@ -1159,8 +1159,7 @@ function convertDatabasePosition(
       "Haas_UMC500",
 
     surfaceProtectionId:
-      savedPosition.surfaceProtectionId ||
-      "",
+      String(savedPosition.surfaceProtectionId ?? savedPosition.povrsinskaZastitaId ?? ""),
 
     surfaceProtectionName:
       savedPosition.surfaceProtectionName ||
@@ -1168,8 +1167,7 @@ function convertDatabasePosition(
       "",
 
     heatTreatmentId:
-      savedPosition.heatTreatmentId ||
-      "",
+      String(savedPosition.heatTreatmentId ?? savedPosition.termickaObradaId ?? ""),
 
     heatTreatmentName:
       savedPosition.heatTreatmentName ||
@@ -1177,7 +1175,7 @@ function convertDatabasePosition(
       "",
 
     otherOperationId:
-      savedPosition.otherOperationId || "",
+      String(savedPosition.otherOperationId ?? ""),
     otherOperationName:
       savedPosition.otherOperationName || savedPosition.ostaliZahvat || "",
     otherCost1Description:
@@ -2855,6 +2853,7 @@ const [
   // ==========================================
   const buildDraftState = () => ({
     version: 1,
+    positionLookupVersion: 2,
     positions,
     selectedIndex,
     selectedCustomerId,
@@ -2949,8 +2948,9 @@ const [
     setStaffelPricesEnabled(Boolean(state.staffelPricesEnabled))
     setStaffelMode(state.staffelMode === "per-position" ? "per-position" : "shared")
     setStaffelQuantityText(typeof state.staffelQuantityText === "string" ? state.staffelQuantityText : DEFAULT_STAFFEL_QUANTITIES)
-    setPositionLookupStatuses(state.positionLookupStatuses && typeof state.positionLookupStatuses === "object" ? state.positionLookupStatuses : {})
-    setPositionImportReviewByCode(state.positionImportReviewByCode && typeof state.positionImportReviewByCode === "object" ? state.positionImportReviewByCode : {})
+    const hasVerifiedLookups = state.positionLookupVersion === 2
+    setPositionLookupStatuses(hasVerifiedLookups && state.positionLookupStatuses && typeof state.positionLookupStatuses === "object" ? state.positionLookupStatuses : {})
+    setPositionImportReviewByCode(hasVerifiedLookups && state.positionImportReviewByCode && typeof state.positionImportReviewByCode === "object" ? state.positionImportReviewByCode : {})
     setSkipPositionDatabaseSyncCodes(state.skipPositionDatabaseSyncCodes && typeof state.skipPositionDatabaseSyncCodes === "object" ? state.skipPositionDatabaseSyncCodes : {})
     setHistoryPrefillNotice(String(state.historyPrefillNotice || ""))
     setImportPreview(Array.isArray(state.importPreview) ? state.importPreview : null)
@@ -2965,11 +2965,11 @@ const [
         : { positionNumber: 0, code: 1, name: 2, quantity: 3, priceScale: -1 },
     )
     setImportPositionChecks(
-      state.importPositionChecks && typeof state.importPositionChecks === "object"
+      hasVerifiedLookups && state.importPositionChecks && typeof state.importPositionChecks === "object"
         ? state.importPositionChecks
         : {},
     )
-    setImportPositionCheckUsed(Boolean(state.importPositionCheckUsed))
+    setImportPositionCheckUsed(hasVerifiedLookups && Boolean(state.importPositionCheckUsed))
     setScenarioSellingPrices(
       state.scenarioSellingPrices && typeof state.scenarioSellingPrices === "object"
         ? state.scenarioSellingPrices
@@ -3584,7 +3584,7 @@ const [
       setPositionLookupStatus(normalizedCode, "loading")
 
       try {
-        const savedPosition = await getPositionByCode(normalizedCode)
+        const savedPosition = await getPositionByCode(normalizedCode, true)
 
         if (!savedPosition) {
           setPositionLookupStatus(normalizedCode, "not-found")
@@ -3593,7 +3593,7 @@ const [
 
         setPositions((current) =>
           current.map((item, index) =>
-            index === targetIndex
+            index === targetIndex && normalizePositionLookupCode(item.code) === normalizePositionLookupCode(normalizedCode)
               ? convertDatabasePosition(savedPosition, {
                   ...item,
                   code: normalizedCode,
@@ -4025,7 +4025,7 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
         }
 
         try {
-          const savedPosition = await getPositionByCode(code)
+          const savedPosition = await getPositionByCode(code, true)
           if (!savedPosition) {
             return {
               status: "new",
@@ -4185,7 +4185,7 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
         // podatke tiho, nego prikazujemo upozorenje u glavnoj tabeli.
         setPositionLookupStatus(code, "loading")
         try {
-          const savedPosition = await getPositionByCode(code)
+          const savedPosition = await getPositionByCode(code, true)
           if (!savedPosition) {
             setPositionLookupStatus(code, "not-found")
             reviewsByCode[normalizedCode] = {
@@ -4315,7 +4315,7 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
           }
 
           setPositionLookupStatus(normalizedCode, "loading")
-          const savedPosition = await getPositionByCode(normalizedCode)
+          const savedPosition = await getPositionByCode(normalizedCode, true)
 
           if (!savedPosition) {
             setPositionLookupStatus(normalizedCode, "not-found")

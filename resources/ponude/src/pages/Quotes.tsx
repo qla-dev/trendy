@@ -9,6 +9,7 @@ import {
 
 import type { CSSProperties } from "react"
 import { useAuth } from "../auth/AuthContext"
+import { useNavigate } from "react-router-dom"
 import { hasPermission } from "../auth/permissions"
 import { getQuoteExportCostBreakdown } from "../utils/quoteExportCosts"
 import { parseLocalizedNumber } from "../utils/numericInput"
@@ -1090,6 +1091,7 @@ type QuotesProps = {
 }
 
 function Quotes({ view = "offers" }: QuotesProps) {
+  const navigate = useNavigate()
   const { t, language } = useLanguage()
 
   const { profile } = useAuth()
@@ -1616,10 +1618,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
       return
     }
 
-    // NewQuote.tsx koristi ?copy=<ID> da učita podatke kao novu, zasebnu ponudu.
-    const copyUrl = new URL("/new-quote", window.location.origin)
-    copyUrl.searchParams.set("copy", quote.id)
-    window.location.assign(`${copyUrl.pathname}${copyUrl.search}`)
+    navigate(`/new-quote?copy=${encodeURIComponent(quote.id)}`)
   }
 
   const handleDeleteQuote = async (quote: QuoteWithCustomer) => {
@@ -4163,16 +4162,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                     return
                   }
 
-                  // NewQuote.tsx koristi parametar ?edit=<ID>
-                  // kako bi učitao postojeću ponudu umjesto nove.
-                  const editUrl = new URL(
-                    "/new-quote",
-                    window.location.origin,
-                  )
-                  editUrl.searchParams.set("edit", quoteId)
-                  window.location.assign(
-                    `${editUrl.pathname}${editUrl.search}`,
-                  )
+                  navigate(`/new-quote?edit=${encodeURIComponent(quoteId)}`)
                 }}
                 style={buttonStyle}
               >
