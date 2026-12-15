@@ -354,6 +354,7 @@ if ($frontendOnly) {
 } elseif ($alkusOnly) {
     $commands = [
         ['label' => 'Pulling latest Trendy code', 'command' => 'git pull --ff-only origin main'],
+        ['label' => 'Migrating Alküs invoice notes storage', 'command' => 'php ' . escapeshellarg($baseDir . '/artisan') . ' migrate --database=mysql --path=database/migrations/mysql/2026_12_15_000002_create_alkus_pantheon_invoice_notes_table.php --force'],
         ['label' => 'Installing dependencies for Alküs', 'command' => $npmCommand . ' --prefix resources/alkus ci --no-audit --no-fund'],
         ['label' => 'Building Alküs assets', 'command' => $npmCommand . ' --prefix resources/alkus run build'],
     ];

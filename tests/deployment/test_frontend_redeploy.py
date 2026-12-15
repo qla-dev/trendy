@@ -39,6 +39,7 @@ cases = [
         {'alkus_only': '1'},
         [
             ['git', 'pull', '--ff-only', 'origin', 'main'],
+            ['php', '/tmp/trendy/artisan', 'migrate', '--database=mysql', '--path=database/migrations/mysql/2026_12_15_000002_create_alkus_pantheon_invoice_notes_table.php', '--force'],
             ['npm', '--prefix', 'resources/alkus', 'ci', '--no-audit', '--no-fund'],
             ['npm', '--prefix', 'resources/alkus', 'run', 'build'],
         ],
