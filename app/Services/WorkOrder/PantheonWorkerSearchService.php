@@ -60,7 +60,9 @@ class PantheonWorkerSearchService
         // Keep the browser search responsive without sending the full list to
         // every client. The close operation still validates the chosen worker
         // directly against Pantheon immediately before writing documents.
-        $cacheKey = 'pantheon-worker-search.active.v1.' . md5((string) config('services.work_order.target_connection', 'work_order_target'));
+        $cacheKey = 'pantheon-worker-search.active.v2.' . sha1(
+            $this->connection->getName() . ':' . $this->connection->getDatabaseName()
+        );
 
         return Cache::remember($cacheKey, now()->addMinutes(5), function () {
             return $this->connection->table('dbo.tHR_Prsn')

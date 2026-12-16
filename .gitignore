@@ -25,6 +25,8 @@
 /storage/*.key
 /vendor
 .env
+.env.testna
+.envtestna
 .envalkus
 .envalkustest
 .env.backup
