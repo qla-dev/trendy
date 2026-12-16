@@ -2,8 +2,7 @@ import { useLanguage } from "../i18n"
 import { useEffect, useState, type FormEvent } from "react"
 import { api } from "../api"
 import { useAuth } from "../auth/AuthContext"
-import { hasPermission, isAdministrator, roleLabels } from "../auth/permissions"
-import { Link } from "react-router-dom"
+import { isAdministrator, roleLabels } from "../auth/permissions"
 
 import {
   addSurfaceProtection,
@@ -138,24 +137,6 @@ function PasswordSettings() {
       </form>
     </section>
   )
-}
-
-const databasePages = [
-  { module: "materials", icon: "◆", label: "Materijali" },
-  { module: "machines", icon: "⚙", label: "Mašine i satnice" },
-  { module: "customers", icon: "♙", label: "Kupci" },
-  { module: "treatments", icon: "◈", label: "Obrade" },
-] as const
-
-function DatabaseLinks({ pages }: { pages: ReadonlyArray<(typeof databasePages)[number]> }) {
-  const { t } = useLanguage()
-
-  return pages.map(({ module, icon, label }) => (
-    <Link key={module} to={`/${module}`} className="settings-category-card">
-      <span className="settings-category-icon" aria-hidden="true">{icon}</span>
-      <strong>{t(label)}</strong>
-    </Link>
-  ))
 }
 
 function AdministrationSettings() {
@@ -1354,7 +1335,6 @@ function AdministrationSettings() {
             <section className="settings-overview-database">
               <h2>{t("Baza podataka")}</h2>
               <div className="settings-category-grid">
-                <DatabaseLinks pages={databasePages.slice(0, 2)} />
                 <button className="settings-category-card" onClick={() => setActiveView("customers")}>
                   <span className="settings-category-icon" aria-hidden="true">♙</span><span className="settings-category-count">{customers.length}</span>
                   <strong>{t("Kupci")}</strong><span>{t("Upravljanje kupcima")}</span><small>{t("Pretraga, adrese i statusi")}</small>
@@ -1481,7 +1461,6 @@ function Settings() {
   if (!profile) return null
   if (isAdministrator(profile.role)) return <AdministrationSettings />
 
-  const pages = databasePages.filter(({ module }) => hasPermission(profile, module, "view"))
   return (
     <div className="settings-page">
       <div className="settings-shell">
@@ -1492,12 +1471,6 @@ function Settings() {
           </div>
         </header>
         {profile.canChangePassword && <PasswordSettings />}
-        {pages.length > 0 && (
-          <section className="settings-overview-database">
-            <h2>{t("Baza podataka")}</h2>
-            <div className="settings-category-grid"><DatabaseLinks pages={pages} /></div>
-          </section>
-        )}
       </div>
     </div>
   )

@@ -1209,22 +1209,17 @@ function Quotes({ view = "offers" }: QuotesProps) {
   >(null)
 
   const quoteDetailsHeading = useRef<HTMLHeadingElement>(null)
-  const quoteDetailsTrigger = useRef<HTMLButtonElement>(null)
   const selectedQuoteId = selectedQuote?.id
 
   useEffect(() => {
-    if (selectedQuoteId) revealQuoteDetails()
+    if (selectedQuoteId) quoteDetailsHeading.current?.scrollIntoView({ block: "start" })
   }, [selectedQuoteId])
 
-  function revealQuoteDetails() {
-    quoteDetailsHeading.current?.scrollIntoView({ block: "start" })
-    quoteDetailsHeading.current?.focus({ preventScroll: true })
-  }
-
-  function openQuoteDetails(quote: QuoteWithCustomer, trigger: HTMLButtonElement) {
-    quoteDetailsTrigger.current = trigger
+  function openQuoteDetails(quote: QuoteWithCustomer) {
     setSelectedQuote(quote)
-    if (quote.id === selectedQuoteId) revealQuoteDetails()
+    if (quote.id === selectedQuoteId) {
+      quoteDetailsHeading.current?.scrollIntoView({ block: "start" })
+    }
   }
 
   // Export PDF TG za postojeću ponudu; dodatna marža nikada ne mijenja bazni zapis.
@@ -2973,7 +2968,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                               <button
                                 type="button"
                                 className="customer-history-open-button"
-                                onClick={(event) => openQuoteDetails(quote, event.currentTarget)}
+                                onClick={() => openQuoteDetails(quote)}
                               >
                                 {t("Otvori ponudu")}</button>
                             </td>
@@ -3058,7 +3053,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                       <td>
                         <button
                           type="button"
-                          onClick={(event) => openQuoteDetails(quote, event.currentTarget)}
+                          onClick={() => openQuoteDetails(quote)}
                           className="followup-open-button"
                         >
                           {t("Otvori praćenje")}</button>
@@ -3854,7 +3849,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                           <button
                             type="button"
                             className="quotes-row-action is-open"
-                            onClick={(event) => openQuoteDetails(quote, event.currentTarget)}
+                            onClick={() => openQuoteDetails(quote)}
                             style={buttonStyle}
                           >
                             {t("👁 Otvori")}</button>
@@ -4050,8 +4045,6 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 "space-between",
               alignItems:
                 "center",
-              flexWrap: "wrap",
-              gap: "12px",
               marginBottom:
                 "20px",
             }}
@@ -4062,7 +4055,6 @@ function Quotes({ view = "offers" }: QuotesProps) {
               <h2
                 className="quote-details-heading"
                 ref={quoteDetailsHeading}
-                tabIndex={-1}
                 style={{
                   margin: 0,
                 }}
@@ -4197,7 +4189,6 @@ function Quotes({ view = "offers" }: QuotesProps) {
                 type="button"
                 onClick={() => {
                   setSelectedQuote(null)
-                  quoteDetailsTrigger.current?.focus()
                 }}
                 style={buttonStyle}
               >
@@ -4570,7 +4561,8 @@ function Quotes({ view = "offers" }: QuotesProps) {
 
             <div
               style={{
-                width: "min(100%, 420px)",
+                minWidth:
+                  "420px",
                 background:
                   "#f8fafc",
                 borderRadius:
