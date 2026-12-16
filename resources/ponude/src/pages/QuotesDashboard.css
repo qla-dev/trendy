@@ -1880,3 +1880,13 @@
   .quote-tg-modal-actions button { width: 100%; }
 }
 
+.quote-details-heading {
+  scroll-margin-top: 20px;
+}
+
+@media (max-width: 800px) {
+  .quote-details-heading {
+    scroll-margin-top: 86px;
+  }
+}
+

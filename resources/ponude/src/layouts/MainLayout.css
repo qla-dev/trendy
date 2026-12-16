@@ -7,8 +7,13 @@
 /* SIDEBAR */
 
 .sidebar {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
   width: 250px;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
   background: #172033;
   color: white;
   display: flex;
@@ -17,6 +22,7 @@
 }
 
 .sidebar-logo {
+  flex-shrink: 0;
   height: 82px;
   display: flex;
   align-items: center;
@@ -102,6 +108,7 @@
 }
 
 .sidebar-footer {
+  flex-shrink: 0;
   padding: 18px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }

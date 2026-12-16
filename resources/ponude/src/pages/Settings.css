@@ -161,6 +161,7 @@
   border: 1px solid #e5e7eb;
   border-radius: 12px;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
 }

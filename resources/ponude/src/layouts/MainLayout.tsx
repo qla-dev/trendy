@@ -50,9 +50,6 @@ function MainLayout() {
     }
   }
 
-  const hasDatabaseLinks = can('materials', 'view') || can('machines', 'view')
-    || (!isAdmin && (can('customers', 'view') || can('treatments', 'view')))
-
   return (
     <div className="app-layout">
       {mobileNavOpen && (
@@ -124,41 +121,10 @@ function MainLayout() {
             </NavLink>
           )}
 
-          {hasDatabaseLinks && (
-            <>
-              <div className="nav-divider" />
-              <div className="nav-section-title">{t("BAZA PODATAKA")}</div>
-
-              {!isAdmin && can('customers', 'view') && (
-                <NavLink to="/customers" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-                  <span className="nav-icon">♙</span><span>{t("Kupci")}</span>
-                </NavLink>
-              )}
-
-              {can('materials', 'view') && (
-                <NavLink to="/materials" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-                  <span className="nav-icon">◆</span><span>{t("Materijali")}</span>
-                </NavLink>
-              )}
-
-              {can('machines', 'view') && (
-                <NavLink to="/machines" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-                  <span className="nav-icon">⚙</span><span>{t("Mašine i satnice")}</span>
-                </NavLink>
-              )}
-
-              {!isAdmin && can('treatments', 'view') && (
-                <NavLink to="/treatments" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-                  <span className="nav-icon">◈</span><span>{t("Obrade")}</span>
-                </NavLink>
-              )}
-            </>
-          )}
-
+          <div className="nav-divider" />
+          <div className="nav-section-title">{t("POSTAVKE")}</div>
           {isAdmin && (
             <>
-              <div className="nav-divider" />
-              <div className="nav-section-title">{t("POSTAVKE")}</div>
               <NavLink to="/users" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                 <span className="nav-icon">♙</span><span>{t("Korisnici i privilegije")}</span>
               </NavLink>
@@ -166,11 +132,11 @@ function MainLayout() {
               <NavLink to="/activity-log" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                 <span className="nav-icon">☷</span><span>{t("Evidencija aktivnosti")}</span>
               </NavLink>
-              <NavLink to="/settings" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-                <span className="nav-icon">⚙</span><span>{t("Postavke")}</span>
-              </NavLink>
             </>
           )}
+          <NavLink to="/settings" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <span className="nav-icon">⚙</span><span>{t("Postavke")}</span>
+          </NavLink>
         </nav>
 
         <div className="sidebar-footer">
