@@ -575,3 +575,8 @@ $sidebarPages = isset($menuData[0]) ? flatten_sidebar_menu_items($menuData[0]->m
 </ul>
 {{-- Search Ends --}}
 <!-- END: Header-->
+@if (request()->attributes->get(\App\Http\Middleware\UseTrendyTestDatabase::SESSION_KEY))
+  <a href="{{ route('profile.show') }}" class="position-fixed bottom-0 start-0 m-1 badge bg-warning text-dark" style="z-index: 1050">
+    Pantheon · BA_TRENDY_TESTNA
+  </a>
+@endif

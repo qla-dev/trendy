@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\UseTrendyTestDatabase;
 use Illuminate\Http\Request;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
@@ -26,6 +27,27 @@ class AuthenticationController extends Controller
         $this->updateOwnPassword($request, $user);
 
         return redirect()->route('profile.show')->with('status', 'Lozinka je promijenjena.');
+    }
+
+    public function changePantheonDatabase(Request $request)
+    {
+        abort_unless(UseTrendyTestDatabase::allowed($request), 403);
+
+        $mode = $request->validate(['pantheon_database' => 'required|in:production,test'])['pantheon_database'];
+        if ($mode === 'test' && UseTrendyTestDatabase::testConnections() === []) {
+            return redirect()->route('profile.show')->withErrors([
+                'pantheon_database' => 'Provjerite postavke Pantheon baze u datoteci .env.testna.',
+            ]);
+        }
+
+        if ($mode === 'test') {
+            $request->session()->put(UseTrendyTestDatabase::SESSION_KEY, true);
+        } else {
+            $request->session()->forget(UseTrendyTestDatabase::SESSION_KEY);
+        }
+        $request->session()->regenerateToken();
+
+        return redirect()->route('profile.show');
     }
 
     public function changePassword(Request $request)

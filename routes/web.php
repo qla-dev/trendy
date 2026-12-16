@@ -58,6 +58,8 @@ Route::get('ponude/{any?}', function () {
 
 Route::middleware('auth:web')->group(function () {
     Route::get('moj-profil', [AuthenticationController::class, 'profile'])->name('profile.show');
+    Route::post('moj-profil/pantheon', [AuthenticationController::class, 'changePantheonDatabase'])
+        ->name('profile.pantheon');
     Route::post('moj-profil/lozinka', [AuthenticationController::class, 'changeProfilePassword'])
         ->middleware('throttle:6,1')->name('profile.password');
     Route::get('cnc-ulaz', fn () => redirect('/ponude/'))->name('cnc.entry');

@@ -182,6 +182,9 @@ class OrderAiScanService
         bool $forceProviderScan = false
     ): OrderAiScan {
         $scan->refresh();
+        $background = $background ?? ((string) ($scan->source_origin ?? 'manual') === 'imap');
+        abort_if($background && request()->attributes->get(\App\Http\Middleware\UseTrendyTestDatabase::SESSION_KEY),
+            409, 'Pozadinsko AI skeniranje koristi produkcijsku bazu. Prebacite se na produkciju za ovu radnju.');
 
         if (!$this->canRescan($scan)) {
             throw new RuntimeException('Ponovno AI skeniranje nije moguce jer izvorni dokument vise nije dostupan.');
@@ -266,8 +269,6 @@ class OrderAiScanService
         }
 
         $scan->forceFill($attributes)->save();
-
-        $background = $background ?? ((string) ($scan->source_origin ?? 'manual') === 'imap');
 
         Log::info('Order AI scan rescan requested.', [
             'scan_id' => $scan->id,
