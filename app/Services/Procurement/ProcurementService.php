@@ -47,15 +47,25 @@ class ProcurementService
             if (($purchase['document_type'] ?? 'order') === 'inquiry' || !empty($purchase['deleted_at']) || !empty($purchase['cancelled_at'])) continue;
             foreach ($purchase['items'] as $line) {
                 $receivedLeft = $line['received'] ?? '0';
+                // FAZA 3 task 04: izdvojeni i vraćeni materijal nije raspoloživ za proizvodnju.
+                $held = $this->heldQuantities($purchase, (string) ($line['id'] ?? ''));
+                $blockedLeft = $held['blocked'];
+                $returnedLeft = $held['returned'];
                 $allocations = $line['allocations'] ?? [['source'=>$line['source'], 'quantity'=>$line['quantity']]];
                 foreach ($allocations as $allocation) {
                     $source = $allocation['source'];
                     // Legacy orders recorded kilograms even for non-KG source rows; never invent a conversion.
                     if (strtoupper($line['unit'] ?? 'KG') !== strtoupper($source['unit'])) continue;
                     $id = $source['id'];
-                    $result[$id] ??= ['ordered'=>'0.000000','received'=>'0.000000','purchases'=>[],'suppliers'=>[],'late'=>false];
+                    $result[$id] ??= ['ordered'=>'0.000000','received'=>'0.000000','blocked'=>'0.000000','returned'=>'0.000000','purchases'=>[],'suppliers'=>[],'late'=>false];
                     $received = bccomp($receivedLeft, $allocation['quantity'], 6) > 0 ? $allocation['quantity'] : $receivedLeft;
                     $receivedLeft = bcsub($receivedLeft, $received, 6);
+                    $blocked = bccomp($blockedLeft, $received, 6) > 0 ? $received : $blockedLeft;
+                    $blockedLeft = bcsub($blockedLeft, $blocked, 6);
+                    $returned = bccomp($returnedLeft, bcsub($received, $blocked, 6), 6) > 0 ? bcsub($received, $blocked, 6) : $returnedLeft;
+                    $returnedLeft = bcsub($returnedLeft, $returned, 6);
+                    $result[$id]['blocked'] = bcadd($result[$id]['blocked'], $blocked, 6);
+                    $result[$id]['returned'] = bcadd($result[$id]['returned'], $returned, 6);
                     $result[$id]['ordered'] = bcadd($result[$id]['ordered'], $allocation['quantity'], 6);
                     $result[$id]['received'] = bcadd($result[$id]['received'], $received, 6);
                     $result[$id]['purchases'][$purchase['id']] = $purchase['number'];
@@ -475,6 +485,107 @@ class ProcurementService
                 'status'=>'open','date'=>substr($this->now(), 0, 10),'expected'=>$line['quantity'],'received'=>$line['received'],'user_id'=>$userId,'at'=>$this->now()];
             $purchase['audit'][] = ['action'=>'complaint_created','user_id'=>$userId,'at'=>$this->now()];
         });
+    }
+
+    public const INSPECTION_REASONS = ['damage' => 'Oštećenje', 'material' => 'Pogrešan materijal', 'dimensions' => 'Dimenzije', 'other' => 'Ostalo'];
+
+    /**
+     * FAZA 3 task 04: ulazna kontrola. Kontrolor na primljenoj stavci evidentira
+     * neispravnu količinu i razlog. Količina se izdvaja iz raspoloživog materijala
+     * za proizvodnju (progress: blocked) dok se nalaz ne riješi. Po potrebi se
+     * odmah otvara reklamacija dobavljaču.
+     */
+    public function inspectIncoming(string $id, array $data, int $userId, string $userName): array
+    {
+        return $this->change($id, function (&$purchase) use ($data, $userId, $userName) {
+            $purchase['inspections'] ??= [];
+            foreach ($purchase['inspections'] as $existing) {
+                if (($existing['submission'] ?? null) === $data['submission']) return;
+            }
+            $line = null;
+            foreach ($purchase['items'] as $item) if (($item['id'] ?? '') === $data['line_id']) $line = $item;
+            if (!$line) throw new InvalidArgumentException('Stavka nabavke nije pronađena.');
+            if (!isset(self::INSPECTION_REASONS[$data['reason']])) throw new InvalidArgumentException('Odaberite razlog neispravnosti.');
+            $quantity = $this->calculator->decimal($data['quantity']);
+            if (bccomp($quantity, '0', 6) <= 0) throw new InvalidArgumentException('Unesite neispravnu količinu.');
+            $held = $this->heldQuantities($purchase, $line['id']);
+            $available = bcsub(bcsub($line['received'] ?? '0', $held['blocked'], 6), $held['returned'], 6);
+            if (bccomp($quantity, $available, 6) > 0) {
+                throw new InvalidArgumentException('Neispravna količina je veća od primljene i još neizdvojene (' . rtrim(rtrim($available, '0'), '.') . ' ' . ($line['unit'] ?? '') . ').');
+            }
+            $note = trim((string) ($data['note'] ?? ''));
+            $inspection = ['id'=>(string) Str::uuid(),'submission'=>$data['submission'],'line_id'=>$line['id'],'quantity'=>$quantity,
+                'reason'=>$data['reason'],'note'=>$note,'status'=>'blocked','complaint_id'=>null,
+                'user_id'=>$userId,'user_name'=>$userName,'at'=>$this->now(),'resolution'=>null];
+            if (!empty($data['complaint'])) {
+                $complaint = ['line_id'=>$line['id'],'receipt_id'=>null,
+                    'type'=>['damage'=>'damage','material'=>'material','dimensions'=>'dimensions','other'=>'quality'][$data['reason']],
+                    'description'=>trim(self::INSPECTION_REASONS[$data['reason']] . ($note !== '' ? ': ' . $note : '')) . ' (ulazna kontrola)',
+                    'responsible'=>$userName !== '' ? $userName : 'Kontrola','accepted'=>'0','rejected'=>$quantity,
+                    'id'=>(string) Str::uuid(),'number'=>'R-' . $purchase['number'] . '-' . (count($purchase['complaints'] ?? []) + 1),
+                    'status'=>'open','date'=>substr($this->now(), 0, 10),'expected'=>$line['quantity'],'received'=>$line['received'],
+                    'user_id'=>$userId,'at'=>$this->now(),'inspection_id'=>$inspection['id']];
+                $purchase['complaints'][] = $complaint;
+                $inspection['complaint_id'] = $complaint['id'];
+                $purchase['audit'][] = ['action'=>'complaint_created','user_id'=>$userId,'at'=>$this->now()];
+            }
+            $purchase['inspections'][] = $inspection;
+            $purchase['audit'][] = ['action'=>'incoming_inspection','user_id'=>$userId,'at'=>$this->now(),'inspection_id'=>$inspection['id'],'quantity'=>$quantity];
+        });
+    }
+
+    /** Rješenje nalaza ulazne kontrole: pušteno u proizvodnju ili vraćeno dobavljaču. */
+    public function resolveIncoming(string $id, string $inspectionId, string $resolution, string $notes, int $userId, string $userName): array
+    {
+        return $this->change($id, function (&$purchase) use ($inspectionId, $resolution, $notes, $userId, $userName) {
+            if (!in_array($resolution, ['released', 'returned'], true)) throw new InvalidArgumentException('Rješenje nije podržano.');
+            if (trim($notes) === '') throw new InvalidArgumentException('Upišite napomenu uz rješenje nalaza.');
+            foreach ($purchase['inspections'] ?? [] as $index => $inspection) {
+                if ($inspection['id'] !== $inspectionId) continue;
+                if ($inspection['status'] !== 'blocked') {
+                    if ($inspection['status'] === $resolution) return;
+                    throw new InvalidArgumentException('Nalaz ulazne kontrole je već riješen.');
+                }
+                $purchase['inspections'][$index]['status'] = $resolution;
+                $purchase['inspections'][$index]['resolution'] = ['notes'=>trim($notes),'user_id'=>$userId,'user_name'=>$userName,'at'=>$this->now()];
+                $purchase['audit'][] = ['action'=>'incoming_inspection_' . $resolution,'user_id'=>$userId,'at'=>$this->now(),'inspection_id'=>$inspectionId];
+                return;
+            }
+            throw new InvalidArgumentException('Nalaz ulazne kontrole nije pronađen.');
+        });
+    }
+
+    /** Nalazi ulazne kontrole na stavkama koje su naručene za dati RN. */
+    public function inspectionsForWorkOrder(string $workOrderKey): array
+    {
+        $key = trim($workOrderKey);
+        $rows = [];
+        foreach ($this->all() as $purchase) {
+            foreach ($purchase['inspections'] ?? [] as $inspection) {
+                foreach ($purchase['items'] as $line) {
+                    if (($line['id'] ?? '') !== $inspection['line_id']) continue;
+                    $keys = array_map(fn ($allocation) => trim((string) ($allocation['source']['work_order_key'] ?? '')), $line['allocations'] ?? [['source'=>$line['source']]]);
+                    if (!in_array($key, $keys, true)) continue;
+                    $rows[] = ['purchase_number'=>$purchase['number'],'url'=>route('app-procurement-show', $purchase['id']),
+                        'material'=>trim(($line['source']['material'] ?? '') . ' ' . ($line['ordered_dimensions'] ?? '')),
+                        'unit'=>$line['unit'] ?? '','quantity'=>$inspection['quantity'],'reason_label'=>self::INSPECTION_REASONS[$inspection['reason']] ?? $inspection['reason'],
+                        'note'=>$inspection['note'],'status'=>$inspection['status'],'at'=>$inspection['at']];
+                }
+            }
+        }
+        usort($rows, fn ($a, $b) => strcmp($b['at'], $a['at']));
+        return $rows;
+    }
+
+    /** Izdvojena (otvoren nalaz) i vraćena količina jedne stavke. */
+    public function heldQuantities(array $purchase, string $lineId): array
+    {
+        $held = ['blocked'=>'0.000000','returned'=>'0.000000'];
+        foreach ($purchase['inspections'] ?? [] as $inspection) {
+            if ($inspection['line_id'] !== $lineId || !isset($held[$inspection['status']])) continue;
+            $held[$inspection['status']] = bcadd($held[$inspection['status']], $inspection['quantity'], 6);
+        }
+        return $held;
     }
 
     public function resolveComplaint(string $id, string $complaintId, string $status, string $notes, int $userId): array

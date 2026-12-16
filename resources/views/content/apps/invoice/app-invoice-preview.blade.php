@@ -2703,6 +2703,9 @@
             </div>
             <!-- Operacija Tab -->
             <div class="tab-pane fade" id="tab-operacija" role="tabpanel">
+              @if(!empty($qualityUrl ?? ''))
+                @include('content.apps.invoice.partials.quality-panel', ['qualityWorkOrderId' => $workOrderRouteId])
+              @endif
               @if(!empty($operatorWorkUrl ?? ''))
                 @include('content.apps.invoice.partials.operator-work-panel', [
                   'operatorWorkId' => $workOrderRouteId,
@@ -4964,19 +4967,58 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
       return pad(date.getDate()) + '.' + pad(date.getMonth() + 1) + '. ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
     }
 
+    // Task 04/05: kad RN ima nalaz kontrole, prijemi su iz kontrole i ne mijenjaju se ručno.
+    function applyClosingQualityReceipts(quality) {
+      var table = document.getElementById('close-work-order-receipts-table');
+      var addButton = document.getElementById('wo-close-add-scrap-receipt-btn');
+      var note = document.getElementById('wo-close-quality-receipts-note');
+      if (!table || !quality) return;
+      var quantities = { vp: '', scrap: '' };
+      (quality.receipts || []).forEach(function (receipt) {
+        quantities[receipt.target] = String(Number(receipt.quantity));
+      });
+      if (quantities.scrap !== '') addScrapReceiptRow();
+      ['vp', 'scrap'].forEach(function (target) {
+        var row = table.querySelector('tr[data-receipt-target="' + target + '"]');
+        if (!row) return;
+        if (target === 'scrap' && quantities.scrap === '') { row.remove(); return; }
+        var input = row.querySelector('.wo-close-receipt-quantity');
+        if (input) { input.value = quantities[target] || '0'; input.readOnly = true; }
+        var remove = row.querySelector('.wo-close-remove-scrap-receipt-btn');
+        if (remove) remove.remove();
+      });
+      if (addButton) addButton.disabled = true;
+      if (!note) {
+        note = document.createElement('div');
+        note.id = 'wo-close-quality-receipts-note';
+        note.className = 'border border-info rounded p-1 mb-1 small';
+        table.closest('.table-responsive').before(note);
+      }
+      var summary = quality.summary || {};
+      note.textContent = 'Količine su iz kontrole kvaliteta: odobreno ' + Number(summary.approved || 0)
+        + ' kom ide u 6100, škart ' + Number(summary.scrap || 0) + ' kom ide u 7100. Ispravka se radi na kontroli, ne ovdje.';
+    }
+
     function renderClosingMeasuredWork(data) {
       var container = document.getElementById('wo-close-measured-work');
       var manual = document.getElementById('wo-close-manual-operations');
       if (!container || !manual) return;
+      applyClosingQualityReceipts(data && data.quality);
 
       var measured = data && data.mode === 'intervals';
       closeMeasuredWork.mode = measured ? 'intervals' : 'manual';
-      closeMeasuredWork.blocked = measured && (data.blocking || []).length > 0;
+      var blockingList = (data && data.blocking) || [];
+      // Task 05: neriješena dorada blokira i ručno zaključivanje.
+      closeMeasuredWork.blocked = blockingList.length > 0;
       closeMeasuredWork.machines = (data && data.machines) || [];
-      container.classList.toggle('d-none', !measured);
+      container.classList.toggle('d-none', !measured && blockingList.length === 0);
       manual.classList.toggle('d-none', measured);
       if (!measured) {
-        container.innerHTML = '';
+        container.innerHTML = blockingList.length
+          ? '<div class="alert alert-danger p-1 mb-1"><strong>Radni nalog se ne može zaključiti.</strong><ul class="mb-0">'
+            + blockingList.map(function (message) { return '<li>' + escapeClosingHtml(message) + '</li>'; }).join('')
+            + '</ul></div>'
+          : '';
         return;
       }
 
@@ -4989,6 +5031,7 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
           return '<tr>'
             + '<td></td><td></td>'
             + '<td>' + escapeClosingHtml(entry.worker)
+              + (entry.kind === 'repair' ? ' <span class="badge bg-light-warning">dorada</span>' : '')
               + (entry.manual ? ' <span class="badge bg-light-info">dodano ručno</span>' : '')
               + (entry.corrected ? ' <span class="badge bg-light-warning">ispravka</span>' : '') + '</td>'
             + '<td>' + escapeClosingHtml(entry.machine || '–') + '</td>'
@@ -5007,6 +5050,7 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
           + '<td>' + escapeClosingHtml(String(operation.position)) + '</td>'
           + '<td><strong>' + escapeClosingHtml(operation.code) + '</strong></td>'
           + '<td colspan="4">' + escapeClosingHtml(operation.name) + openNote
+            + (operation.repair_net_minutes > 0 ? ' <span class="badge bg-light-warning">od toga dorada ' + formatMeasuredMinutes(operation.repair_net_minutes) + ' min</span>' : '')
             + (data.can_add_manual_work ? ' ' + manualWorkButton(operation, 'btn-link p-0 ms-50', '+ propušteni rad') : '') + '</td>'
           + '<td class="text-end">' + formatMeasuredMinutes(operation.gross_minutes) + '</td>'
           + '<td class="text-end">' + formatMeasuredMinutes(operation.holdup_minutes) + '</td>'

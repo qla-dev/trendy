@@ -94,6 +94,7 @@
   <button class="btn btn-success d-flex justify-content-center align-items-center" data-bs-toggle="modal" data-bs-target="#qr-scanner-modal">
     <i class="fa fa-qrcode me-50"></i> Skeniraj radni nalog
   </button>
+  @if(!empty($qualityPreviewUrl ?? ''))<a class="btn btn-primary" href="{{ $qualityPreviewUrl }}">Unesi nalaz kontrole</a>@endif
   <a class="btn btn-outline-primary" href="{{ $previewUrl }}">Detalji RN</a>
 @endsection
 

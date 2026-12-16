@@ -282,6 +282,19 @@ Uz svaki task: nalaz na boardu prije koda, PHPUnit testovi (unit + feature uz SQ
 
 Pitanja 8–15 su za kasnije: prvo se rade taskovi 01 i 02.
 
+**Odgovori (8. 12. 2026.), taskovi 04 i 05**
+
+| # | Odgovor | Šta to znači za implementaciju |
+| --- | --- | --- |
+| 9 | Reklamacija ostaje u e‑Nalogu. | 3850/385S i dalje ručno u Pantheonu. |
+| 10 | Blokada u e‑Nalogu. | Blokirana količina se oduzima od raspoloživog, pa RN-ovi vide manjak. Nema Pantheon prenosa. |
+| 11 | Samo QR prijem od dobavljača. | Interna predaja iz skladišta nije u obuhvatu. |
+| 12 | Automatski. | OP60 se zatvara kad je pregledana cijela količina RN-a i nema otvorene dorade. |
+| 13 | Automatski. | Nalaz *Dorada* odmah otvara zapis dorade. |
+| 14 | Da, u 6600. | Minute dorade idu u 6600 pri zatvaranju RN-a, a u e‑Nalogu se prikazuju odvojeno. |
+
+Detalji su u `docs/faza3-04-pantheon.md` i `docs/faza3-05-pantheon.md`.
+
 **01: Rad operatera**
 1. **Mašine.** Pantheon nema mašine. `tHF_SetResurs` ima samo „hala 1” i „Hala 2”. Odakle dolazi spisak mašina?
    - (a) Mašine se unesu u Pantheon šifrarnik resursa kroz Pantheon. To su podaci, ne promjena šeme, i tada `acResursID` u 6600 ima smisla. **Moj prijedlog.**

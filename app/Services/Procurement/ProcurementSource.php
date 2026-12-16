@@ -369,9 +369,12 @@ class ProcurementSource
         $rows->setCollection($rows->getCollection()->map(function ($raw) use ($progress,$today) {
             $item = $this->map((array)$raw);
             $item += $progress[$item['id']] ?? ['ordered'=>'0','received'=>'0','purchases'=>[],'suppliers'=>[],'late'=>false];
+            $item += ['blocked'=>'0','returned'=>'0'];
+            // FAZA 3 task 04: materijal izdvojen ulaznom kontrolom ili vraćen dobavljaču nije raspoloživ, pa je vidljiv kao manjak.
+            $item['available'] = bcsub(bcsub($item['received'],$item['blocked'],6),$item['returned'],6);
             $item['remaining'] = bccomp($item['required'],$item['ordered'],6)>0 ? bcsub($item['required'],$item['ordered'],6) : '0';
-            $item['missing'] = bccomp($item['required'],$item['received'],6)>0 ? bcsub($item['required'],$item['received'],6) : '0';
-            $item['state'] = bccomp($item['required'],'0',6)<=0 ? 'zero' : (bccomp($item['received'],$item['required'],6)>=0 ? 'received' : (bccomp($item['received'],'0',6)>0 ? 'partial' : (bccomp($item['ordered'],'0',6)>0 ? (bccomp($item['remaining'],'0',6)>0 ? 'part_ordered' : 'ordered') : 'not_ordered')));
+            $item['missing'] = bccomp($item['required'],$item['available'],6)>0 ? bcsub($item['required'],$item['available'],6) : '0';
+            $item['state'] = bccomp($item['required'],'0',6)<=0 ? 'zero' : (bccomp($item['available'],$item['required'],6)>=0 ? 'received' : (bccomp($item['available'],'0',6)>0 ? 'partial' : (bccomp($item['ordered'],'0',6)>0 ? (bccomp($item['remaining'],'0',6)>0 ? 'part_ordered' : 'ordered') : 'not_ordered')));
             $item['late'] = $item['late'] || (bccomp($item['missing'],'0',6)>0 && $item['required_date'] && $item['required_date']<$today);
             return $item;
         }));
