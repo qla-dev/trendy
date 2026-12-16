@@ -166,7 +166,7 @@ function MainLayout() {
             <LanguageSwitcher />
             <div className="header-user">
               <div className="header-user-info">
-                <strong>{displayName}{profile?.username ? ` (${profile.username})` : ""}</strong>
+                <strong>{displayName}</strong>
                 <span>{roleLabel}</span>
               </div>
               <div className="header-avatar" aria-label={`Korisnik ${displayName}`}>

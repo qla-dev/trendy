@@ -1584,7 +1584,7 @@ function buildQuotePdfHtml(
   ${hasStaffelPrices
     ? '<div class="footer"><strong>Napomena:</strong> Navedene količine su alternativni cjenovni nivoi za isti artikal. Ukupne vrijednosti različitih količina se ne sabiraju.</div>'
     : `<div class="totals"><div class="total-row"><span>Ukupna vrijednost</span><span>${escapeExportHtml(formatExportMoney(Number(quote.totalSellingPrice) || 0))} €</span></div></div>`}
-  <div class="footer pdf-footer">${escapeExportHtml(template.footerText)}</div>
+  <div class="footer pdf-footer">${escapeExportHtml(template.footerText || "Cijene su izražene u EUR.")}</div>
 </body>
 </html>`
 
@@ -1669,6 +1669,7 @@ function buildTgQuotePdfHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Angebot ${escapeExportHtml(offerReference)}</title>
   <style>
+    ${templateCss}
     @page { size: A4 portrait; margin: 12mm 13mm 14mm; }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; }
@@ -1798,7 +1799,6 @@ function buildTgQuotePdfHtml(
       body { padding: 14mm; }
       .document { max-width: 190mm; margin: 0 auto; }
     }
-    ${templateCss}
   </style>
 </head>
 <body>
