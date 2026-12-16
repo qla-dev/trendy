@@ -121,10 +121,10 @@ function MainLayout() {
             </NavLink>
           )}
 
-          <div className="nav-divider" />
-          <div className="nav-section-title">{t("POSTAVKE")}</div>
           {isAdmin && (
             <>
+              <div className="nav-divider" />
+              <div className="nav-section-title">{t("POSTAVKE")}</div>
               <NavLink to="/users" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                 <span className="nav-icon">♙</span><span>{t("Korisnici i privilegije")}</span>
               </NavLink>
@@ -132,11 +132,11 @@ function MainLayout() {
               <NavLink to="/activity-log" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                 <span className="nav-icon">☷</span><span>{t("Evidencija aktivnosti")}</span>
               </NavLink>
+              <NavLink to="/settings" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+                <span className="nav-icon">⚙</span><span>{t("Postavke")}</span>
+              </NavLink>
             </>
           )}
-          <NavLink to="/settings" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-            <span className="nav-icon">⚙</span><span>{t("Postavke")}</span>
-          </NavLink>
         </nav>
 
         <div className="sidebar-footer">
