@@ -90,7 +90,7 @@ function App() {
             <Route path="/machines" element={<RequirePermission module="machines"><Machines /></RequirePermission>} />
             <Route path="/treatments" element={<RequirePermission module="treatments"><Treatments /></RequirePermission>} />
 
-            <Route path="/settings" element={<Settings />} />
+            <Route path="/settings" element={<RequireRole allowedRoles={['superadmin', 'admin']}><Settings /></RequireRole>} />
             <Route path="/users" element={<RequireRole allowedRoles={['superadmin', 'admin']}><UserManagement /></RequireRole>} />
             <Route path="/activity-log" element={<RequireRole allowedRoles={['superadmin', 'admin']}><ActivityLog /></RequireRole>} />
             <Route path="/pdf-designer" element={<RequireRole allowedRoles={['superadmin', 'admin']}><PdfDesigner /></RequireRole>} />

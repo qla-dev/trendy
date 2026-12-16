@@ -2,7 +2,6 @@ import { useLanguage } from "../i18n"
 import { useEffect, useState, type FormEvent } from "react"
 import { api } from "../api"
 import { useAuth } from "../auth/AuthContext"
-import { isAdministrator, roleLabels } from "../auth/permissions"
 
 import {
   addSurfaceProtection,
@@ -139,7 +138,7 @@ function PasswordSettings() {
   )
 }
 
-function AdministrationSettings() {
+function Settings() {
   const { profile } = useAuth()
   const { t } = useLanguage()
   const [activeView, setActiveView] = useState<"overview" | "calculation" | "customers" | "surface" | "heat" | "other">("overview")
@@ -1454,26 +1453,4 @@ function AdministrationSettings() {
     </div>
   )
 }
-
-function Settings() {
-  const { profile } = useAuth()
-  const { t } = useLanguage()
-  if (!profile) return null
-  if (isAdministrator(profile.role)) return <AdministrationSettings />
-
-  return (
-    <div className="settings-page">
-      <div className="settings-shell">
-        <header className="settings-header">
-          <div>
-            <h1>{t("Postavke")}</h1>
-            <p>{profile.imePrezime} · {t(roleLabels[profile.role])}</p>
-          </div>
-        </header>
-        {profile.canChangePassword && <PasswordSettings />}
-      </div>
-    </div>
-  )
-}
-
 export default Settings
