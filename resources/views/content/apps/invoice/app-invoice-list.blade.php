@@ -892,6 +892,9 @@
     letter-spacing: 0.01em;
   }
 
+  @can('vedo-preview')
+  @include('content.apps.invoice.partials.order-list-action-style')
+  @else
   .wo-eye-action {
     width: 32px;
     height: 32px;
@@ -925,6 +928,7 @@
     outline: none;
     box-shadow: 0 0 0 0.2rem rgba(66, 82, 110, 0.18);
   }
+  @endcan
 
   .wo-delete-action {
     width: 32px;

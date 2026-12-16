@@ -48,7 +48,7 @@ $configData = Helper::applClasses();
               $menuIconClass = \Illuminate\Support\Str::startsWith($menuIcon, 'fa-') ? 'fas ' . $menuIcon : $menuIcon;
             @endphp
             <li
-              class="nav-item {{ $custom_classes }} {{ Route::currentRouteName() === $menu->slug ? 'active' : '' }}">
+              class="nav-item {{ $custom_classes }} {{ ($menu->active ?? (Route::currentRouteName() === $menu->slug)) ? 'active' : '' }}">
               <a href="{{ isset($menu->rawUrl) ? $menu->rawUrl : (isset($menu->url) ? url($menu->url) : 'javascript:void(0)') }}" class="d-flex align-items-center"
                 target="{{ isset($menu->newTab) ? '_blank' : '_self' }}">
                 @if ($isFontAwesomeIcon)

@@ -25,6 +25,7 @@ class AuthServiceProvider extends ServiceProvider
     {
         $this->registerPolicies();
 
-        //
+        Gate::define('vedo-preview', static fn (\App\Models\User $user): bool =>
+            $user->isAdmin() && $user->username === 'qla.dev');
     }
 }

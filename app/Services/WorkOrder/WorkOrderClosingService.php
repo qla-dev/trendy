@@ -32,12 +32,12 @@ class WorkOrderClosingService
         $this->connection = DB::connection($name !== '' ? $name : 'work_order_target');
     }
 
-    public function close(string $locator, array $submittedOperations, int $userId, string $userName = '', array $submittedMaterials = [], ?array $submittedReceipts = null, string $fullName = '', bool $useMeasuredWork = false): array
+    public function close(string $locator, array $submittedOperations, int $userId, string $userName = '', array $submittedMaterials = [], ?array $submittedReceipts = null, string $fullName = '', bool $useMeasuredWork = false, bool $useVedoPreview = false): array
     {
         $now = Carbon::now();
         $settledIntervalIds = [];
 
-        $result = $this->connection->transaction(function () use ($locator, $submittedOperations, $submittedMaterials, $submittedReceipts, $userId, $userName, $fullName, $now, $useMeasuredWork, &$settledIntervalIds) {
+        $result = $this->connection->transaction(function () use ($locator, $submittedOperations, $submittedMaterials, $submittedReceipts, $userId, $userName, $fullName, $now, $useMeasuredWork, $useVedoPreview, &$settledIntervalIds) {
             $settledIntervalIds = [];
             $workOrder = $this->lockWorkOrder($locator);
             $existing = $this->existingClosingDocuments((string) $workOrder['acKey']);
@@ -52,7 +52,9 @@ class WorkOrderClosingService
                     $this->syncClosedWorkOrderCompletion($workOrder, $now, $userId);
                 }
 
-                return $this->alreadyClosedResult($workOrder, $existing, $statusWasRestored);
+                return $useVedoPreview
+                    ? $this->alreadyClosedPreviewResult($workOrder, $existing, $statusWasRestored)
+                    : $this->alreadyClosedResult($workOrder, $existing, $statusWasRestored);
             }
 
             $blockingExisting = $existing;
@@ -70,6 +72,20 @@ class WorkOrderClosingService
             $producedQuantity = $this->calculator->normalizeNonNegative($workOrder['anPlanQty'] ?? null, 'Planirana količina');
             if (bccomp($producedQuantity, '0', WorkOrderClosingCalculator::SCALE) <= 0) {
                 throw new RuntimeException('Planirana količina mora biti veća od nule.');
+            }
+
+            $operationalScrapQuantity = null;
+            $grossProductionQuantity = $producedQuantity;
+            if ($useVedoPreview) {
+                // Both ledger mutations and closing lock the same RN first. Validate
+                // before generating any documents; the ledger supplies the 7100 qty.
+                $scrapService = app(WorkOrderScrapService::class);
+                $submittedReceipts = $scrapService->closingReceipts(
+                    trim((string) $workOrder['acKey']), $producedQuantity, $submittedReceipts
+                );
+                $operationalScrapQuantity = $scrapService->confirmedScrapQuantity(trim((string) $workOrder['acKey']));
+                $productionPlan = $scrapService->ensureProductionPlan($workOrder, $userId);
+                $grossProductionQuantity = $productionPlan['gross_production_quantity'];
             }
 
             // FAZA 3 probni rad: iz intervala zatvara samo korisnik koji ih vidi.
@@ -113,8 +129,11 @@ class WorkOrderClosingService
             // from the 6400. It makes this a partial close, but must not stop
             // the remaining closing documents from being created.
             $hasPendingMaterials = $missingNamedMaterials !== [];
-            $materialFlow = $this->resolveMaterialFlow($workOrder, $submittedMaterials, $producedQuantity);
+            $materialFlow = $this->resolveMaterialFlow($workOrder, $submittedMaterials, $grossProductionQuantity);
             $materials = $materialFlow['materials'];
+            if ($useVedoPreview) {
+                app(WorkOrderReadinessService::class)->assertCanClose($workOrder, $operations, $materials, $submittedReceipts);
+            }
             $excessMaterials = $materialFlow['excess_materials'];
             $hadExcessMaterials = $excessMaterials !== [];
             $excessIssue = $this->materialStock->limitIssueToAvailable(
@@ -272,6 +291,9 @@ class WorkOrderClosingService
                     throw new RuntimeException('Konfiguracija međuskladišta nije postavljena.');
                 }
                 $this->materialStock->issue($this->connection, $sourceWarehouse, $materials, $now, $userId);
+                if ($useVedoPreview) {
+                    app(WorkOrderReadinessService::class)->applyReturnedMaterialValues($workOrder, $sourceWarehouse, $materials, $now, $userId);
+                }
             }
 
             // A dedicated 6400 for this temporary cleanup workflow. Normal
@@ -357,7 +379,7 @@ class WorkOrderClosingService
             if ($hasPendingMaterials) {
                 $this->markPartiallyClosed($workOrder, $now, $userId);
             } else {
-                $this->markClosed($workOrder, $producedQuantity, $now, $userId);
+                $this->markClosed($workOrder, $producedQuantity, $now, $userId, $operationalScrapQuantity);
                 $this->syncClosedWorkOrderCompletion($workOrder, $now, $userId);
             }
 
@@ -1371,7 +1393,51 @@ class WorkOrderClosingService
         ];
     }
 
-    private function markClosed(array $workOrder, string $quantity, Carbon $now, int $userId): void
+    private function alreadyClosedPreviewResult(array $workOrder, array $existing, bool $statusWasRestored = false): array
+    {
+        $operations = $existing['6600'];
+        $operationNumber = $this->formatNumber((string) ($operations['acKeyView'] ?? $operations['acKey']));
+        $quantity = $this->calculator->normalizeNonNegative($workOrder['anPlanQty'] ?? 0, 'Planirana količina');
+        $operationCost = $this->calculator->normalizeNonNegative($operations['anValue'] ?? 0, 'Trošak operacija');
+        // A retry must show both the good-goods and scrap receipts, with
+        // their actual quantities, rather than hiding 7100 behind 6100.
+        $receiptDocuments = [];
+        foreach (['6100', '7100'] as $type) {
+            if (!isset($existing[$type])) continue;
+            $document = $existing[$type];
+            $documentQuantity = $this->calculator->normalizeNonNegative(
+                $this->connection->table('dbo.tHE_MoveItem')->where('acKey', $document['acKey'])->sum('anQty'),
+                'Količina postojećeg prijema'
+            );
+            $documentValue = $this->calculator->normalizeNonNegative($document['anValue'] ?? 0, 'Vrijednost prijema');
+            $receiptDocuments[] = [
+                'document_key' => $document['acKey'],
+                'document_number' => $this->formatNumber((string) ($document['acKeyView'] ?? $document['acKey'])),
+                'document_type' => $type, 'work_order_code' => $workOrder['acKeyView'] ?? $workOrder['acKey'],
+                'item_code' => $workOrder['acIdent'] ?? '', 'quantity' => $documentQuantity,
+                'price_per_unit' => bccomp($documentQuantity, '0', WorkOrderClosingCalculator::SCALE) > 0
+                    ? $this->calculator->divide($documentValue, $documentQuantity) : '0.000000',
+                'total_price' => $documentValue,
+            ];
+        }
+        $documentNumbers = implode(' i ', [$operationNumber, ...array_column($receiptDocuments, 'document_number')]);
+
+        return [
+            'already_closed' => true,
+            'status' => 'zaključen',
+            'work_order_key' => $workOrder['acKey'],
+            'work_order_number' => $this->formatNumber((string) ($workOrder['acKeyView'] ?? $workOrder['acKey'])),
+            'message' => $statusWasRestored
+                ? 'radni nalog je ponovo zaključen korištenjem postojećih dokumenata ' . $documentNumbers
+                : 'već postoje dokumenti ' . $documentNumbers,
+            'documents' => [
+                ['document_key' => $operations['acKey'], 'document_number' => $operationNumber, 'document_type' => '6600', 'work_order_code' => $workOrder['acKeyView'] ?? $workOrder['acKey'], 'quantity' => $quantity, 'operation_cost' => $operationCost],
+                ...$receiptDocuments,
+            ],
+        ];
+    }
+
+    private function markClosed(array $workOrder, string $quantity, Carbon $now, int $userId, ?string $scrapQuantity = null): void
     {
         $updated = $this->connection->table('dbo.tHF_WOEx')
             ->where('acKey', $workOrder['acKey'])
@@ -1383,7 +1449,7 @@ class WorkOrderClosingService
                 'adWOFinishDate' => $now,
                 'adTimeChg' => $now,
                 'anUserChg' => $userId,
-            ]);
+            ] + ($scrapQuantity !== null ? ['anScrapQty' => $scrapQuantity] : []));
 
         if ($updated < 1) {
             throw new RuntimeException('Status radnog naloga nije ažuriran.');

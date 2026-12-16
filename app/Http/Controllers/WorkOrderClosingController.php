@@ -65,7 +65,8 @@ class WorkOrderClosingController extends Controller
                 $request->validated()['materials'] ?? [],
                 $request->validated()['receipts'] ?? null,
                 trim((string) ($user->name ?? '')),
-                $this->usesMeasuredWork($user)
+                $this->usesMeasuredWork($user),
+                $user?->can('vedo-preview') ?? false
             );
 
             return response()->json(['message' => $result['message'], 'data' => $result]);

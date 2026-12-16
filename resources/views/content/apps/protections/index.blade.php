@@ -3,12 +3,18 @@
 @section('title', 'Površinske zaštite')
 
 @section('vendor-style')
+@can('vedo-preview')
+<link rel="stylesheet" href="{{ asset('vendors/css/pickers/flatpickr/flatpickr.min.css') }}">
+@endcan
 <link rel="stylesheet" href="{{ asset('vendors/css/tables/datatable/dataTables.bootstrap5.min.css') }}">
 <link rel="stylesheet" href="{{ asset('vendors/css/tables/datatable/responsive.bootstrap5.min.css') }}">
 <link rel="stylesheet" href="{{ asset('vendors/css/extensions/sweetalert2.min.css') }}">
 @endsection
 
 @section('page-style')
+@can('vedo-preview')
+<link rel="stylesheet" href="{{ asset('css/base/plugins/forms/pickers/form-flat-pickr.css') }}">
+@endcan
 <style>
   .content-header { margin-top: -6px; margin-bottom: 4px; }
   .content-header-title { margin-top: 5px; }
@@ -39,9 +45,12 @@
 @endsection
 
 @section('content')
+@can('vedo-preview')
+@include('content.apps.protections.execution')
+@endcan
 <section class="protection-catalogue-wrapper">
   <div class="content-header row">
-    <div class="content-header-left col-md-3 col-lg-6 col-12 mb-2"><div class="row breadcrumbs-top"><div class="col-12"><h2 class="content-header-title float-start mb-0">Površinske zaštite</h2></div></div></div>
+    <div class="content-header-left col-md-3 col-lg-6 col-12 mb-2"><div class="row breadcrumbs-top"><div class="col-12"><h2 class="content-header-title float-start mb-0">Katalog zaštita</h2></div></div></div>
     @if($canManageProtections)<div class="content-header-right text-md-end col-md-9 col-lg-6 col-12"><div class="mb-1 breadcrumb-right"><button type="button" id="protection-add-btn" class="btn btn-primary"><i data-feather="plus" class="me-50"></i> Dodaj novu zaštitu</button></div></div>@endif
   </div>
   <div class="card"><div class="card-datatable table-responsive"><table class="table protection-table" id="protection-table"><thead><tr><th>Šifra</th><th>Naziv</th><th>Rok izrade</th><th>Napomena</th>@if($canManageProtections)<th class="protection-actions-cell">Akcija</th>@endif</tr></thead><tbody></tbody></table></div></div>
@@ -54,6 +63,9 @@
 @endsection
 
 @section('vendor-script')
+@can('vedo-preview')
+<script src="{{ asset('vendors/js/pickers/flatpickr/flatpickr.min.js') }}"></script>
+@endcan
 <script src="{{ asset('vendors/js/tables/datatable/jquery.dataTables.min.js') }}"></script>
 <script src="{{ asset('vendors/js/tables/datatable/dataTables.bootstrap5.min.js') }}"></script>
 <script src="{{ asset('vendors/js/tables/datatable/dataTables.responsive.min.js') }}"></script>

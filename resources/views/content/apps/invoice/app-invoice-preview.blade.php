@@ -9,6 +9,30 @@
 <link rel="stylesheet" href="{{asset('css/base/plugins/forms/pickers/form-flat-pickr.css')}}">
 <link rel="stylesheet" href="{{asset('css/base/pages/app-invoice.css')}}">
 <style>
+@can('vedo-preview')
+  .invoice-preview-wrapper :is(.wo-preview-actions-col, .wo-mobile-top-actions) .btn:not(#wo-scrap-trigger) {
+    outline: none !important;
+    box-shadow: none !important;
+  }
+  .wo-preview-actions-col .btn[class*="btn-outline-"]:not(#wo-scrap-trigger) {
+    background-color: transparent !important;
+  }
+  .invoice-preview-wrapper .wo-preview-actions-col .btn[class*="btn-outline-"]:not(#wo-scrap-trigger):not(:disabled):is(:hover, .is-modal-open) {
+    background-color: rgba(130, 134, 139, .2) !important;
+  }
+  body:not(.dark-layout):not(.semi-dark-layout) .wo-preview-actions-col .btn-outline-primary {
+    color: #495b73 !important;
+  }
+  body:not(.dark-layout):not(.semi-dark-layout) .wo-preview-actions-col .btn-outline-secondary:not(#wo-scrap-trigger) {
+    color: #5e5873 !important;
+  }
+  body:not(.dark-layout):not(.semi-dark-layout) .wo-preview-actions-col .btn-outline-success {
+    color: #28c76f !important;
+  }
+  .invoice-preview-wrapper :is(.wo-preview-actions-col, .wo-mobile-top-actions) .btn:not([class*="btn-outline-"]):not(:disabled):is(:hover, .is-modal-open) {
+    background-image: linear-gradient(rgba(0, 0, 0, .12), rgba(0, 0, 0, .12)) !important;
+  }
+@endcan
   #qr-scanner-modal .modal-body {
     background-color: unset !important;
   }
@@ -132,9 +156,11 @@
   .wo-side-meta-btn.wo-side-meta-btn-info { border-color: #00cfe8; color: #00cfe8; background-color: rgba(0, 207, 232, 0.08); }
   .wo-side-meta-btn.wo-side-meta-btn-primary { border-color: #7367f0; color: #7367f0; background-color: rgba(115, 103, 240, 0.08); }
   .wo-side-meta-btn.wo-side-meta-btn-secondary { border-color: #6e6b7b; color: #6e6b7b; background-color: rgba(110, 107, 123, 0.08); }
+  @cannot('vedo-preview')
   .wo-side-meta-btn:hover {
     filter: brightness(0.96);
   }
+  @endcannot
   .wo-other-options-toggle {
     display: none !important;
   }
@@ -2429,13 +2455,16 @@
                 </div>
                 @if($workOrderQuantityDisplay !== '-')
                   <div class="wo-product-qty" aria-label="Količina proizvoda">
-                    <span class="wo-product-qty-label">Količina</span>
+                    <span class="wo-product-qty-label" @can('vedo-preview') id="wo-production-quantity-label" @endcan>Količina</span>
                     <span class="wo-product-qty-metric">
-                      <span class="wo-product-qty-value">{{ $workOrderQuantityDisplay }}</span>
+                      <span class="wo-product-qty-value" @can('vedo-preview') id="wo-production-quantity" @endcan>{{ $workOrderQuantityDisplay }}</span>
                       @if($workOrderQuantityUnit !== '-')
                         <span class="wo-product-qty-unit">{{ $workOrderQuantityUnit }}</span>
                       @endif
                     </span>
+                    @can('vedo-preview')
+                    <small id="wo-production-quantity-breakdown" class="text-muted" hidden></small>
+                    @endcan
                   </div>
                 @endif
               </div>
@@ -2924,6 +2953,7 @@
           </button>
           <button
             id="wo-protection-trigger-btn"
+            @can('vedo-preview') data-highlight-modal="#work-order-protection-modal" @endcan
             class="btn w-100 mb-75 d-flex justify-content-center align-items-center wo-side-meta-btn wo-side-meta-btn-secondary"
             type="button"
             @if (!$hasLoadedWorkOrder || $protectionOptionsUrl === '') disabled aria-disabled="true" title="Skeniraj radni nalog prvo" @endif
@@ -2942,6 +2972,7 @@
             </button>
             <button
               id="wo-department-trigger-btn"
+              @can('vedo-preview') data-highlight-modal="#work-order-department-modal" @endcan
               class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center"
               type="button"
               @if (!$hasLoadedWorkOrder || $departmentOptionsUrl === '') disabled aria-disabled="true" title="Skeniraj radni nalog prvo" @endif
@@ -2950,20 +2981,36 @@
             </button>
           @endif
           @if($isAdminUser)
-            <a class="btn btn-outline-primary w-100 mb-75 d-flex justify-content-center align-items-center" href="{{ route('app-stock', ['open' => 'create-material']) }}">
+            <a @can('vedo-preview') id="wo-add-material-trigger" @endcan class="btn btn-outline-primary w-100 mb-75 d-flex justify-content-center align-items-center" href="{{ route('app-stock', ['open' => 'create-material']) }}">
               <i class="fa fa-cube me-50" style="margin-top: 2px;"></i> Dodaj materijal
             </a>
           @else
-            <button class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center" type="button" @if (!$hasLoadedWorkOrder) disabled @endif id="wo-department-trigger-btn">
+            <button class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center" type="button" @if (!$hasLoadedWorkOrder) disabled @endif id="wo-department-trigger-btn" @can('vedo-preview') data-highlight-modal="#work-order-department-modal" @endcan>
               <i class="fa fa-building me-50" style="margin-top: 1px;"></i> Dodaj odjel
             </button>
-            <button class="btn btn-outline-primary w-100 mb-75 d-flex justify-content-center align-items-center" type="button" onclick="alert('Uskoro')">
+            <button @can('vedo-preview') id="wo-add-material-trigger" @endcan class="btn btn-outline-primary w-100 mb-75 d-flex justify-content-center align-items-center" type="button" onclick="alert('Uskoro')">
               <i class="fa fa-cube me-50" style="margin-top: 2px;"></i> Dodaj materijal
             </button>
           @endif
-          <button class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center" type="button" onclick="alert('Uskoro')">
+          <button @can('vedo-preview') id="wo-add-operation-trigger" @endcan class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center" type="button" onclick="alert('Uskoro')">
             <i class="fa fa-cog me-50" style="margin-top: 2px;"></i> Dodaj operaciju
           </button>
+          @if(auth()->user()?->can('vedo-preview'))
+          <button id="wo-scrap-trigger" class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center"
+                  type="button" data-bs-toggle="modal" data-bs-target="#wo-scrap-modal"
+                  @if(!$hasLoadedWorkOrder) disabled @endif>
+            <i class="fa fa-exclamation-triangle me-50"></i> Evidentiraj škart
+          </button>
+          <button id="wo-cost-trigger" class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center"
+                  type="button" data-bs-toggle="modal" data-bs-target="#wo-cost-modal"
+                  @if(!$hasLoadedWorkOrder) disabled @endif>
+            <i class="fa fa-calculator me-50"></i> Troškovi RN-a
+          </button>
+          <button id="wo-plan-trigger" class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center"
+                  type="button" data-bs-toggle="modal" data-bs-target="#wo-plan-modal" @if(!$hasLoadedWorkOrder) disabled @endif>
+            <i class="fa fa-edit me-50"></i> Plan i povrat materijala
+          </button>
+          @endif
           <button class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center" data-bs-toggle="modal" data-bs-target="#send-invoice-sidebar">
             <i class="fa fa-paper-plane me-50" style="margin-top: 2px; font-size: 12px;"></i> Pošalji
           </button>
@@ -2982,6 +3029,12 @@
     <!-- /Invoice Actions -->
   </div>
 </section>
+
+@can('vedo-preview')
+@include('content.apps.invoice.partials.work-order-scrap')
+@include('content.apps.invoice.partials.work-order-costs')
+@include('content.apps.invoice.partials.work-order-plan')
+@endcan
 
 <div class="modal fade" id="close-work-order-modal" tabindex="-1" aria-labelledby="close-work-order-modal-label" aria-hidden="true">
   <div class="modal-dialog modal-xl modal-dialog-scrollable modal-dialog-centered">
@@ -3351,6 +3404,19 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
 <script src="{{asset('js/scripts/pages/app-invoice.js')}}"></script>
 <script>
   document.addEventListener('DOMContentLoaded', function () {
+@can('vedo-preview')
+    const actionPanels = '.wo-preview-actions-col, .wo-mobile-top-actions';
+    for (const panel of document.querySelectorAll(actionPanels)) {
+      for (const trigger of panel.querySelectorAll('[data-bs-toggle="modal"], [data-highlight-modal]')) {
+        if (trigger.id === 'wo-scrap-trigger') continue;
+        const modal = document.querySelector(trigger.dataset.highlightModal || trigger.dataset.bsTarget);
+        modal?.addEventListener('shown.bs.modal', event => {
+          if (!event.relatedTarget || event.relatedTarget === trigger) trigger.classList.add('is-modal-open');
+        });
+        modal?.addEventListener('hidden.bs.modal', () => trigger.classList.remove('is-modal-open'));
+      }
+    }
+@endcan
     var sidebar = document.querySelector('.invoice-preview-wrapper .invoice-actions');
     var progressBars = document.querySelectorAll('.wo-progress-bar[data-target]');
     var scanLookupNotice = @json(session('scan_lookup_notice') ?? ($scanLookupNotice ?? null));
@@ -3800,6 +3866,19 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
     }
 
     var closeWorkOrderQuantity = Number(@json($workOrder['kolicina'] ?? 0));
+@can('vedo-preview')
+    window.addEventListener('work-order-plan-updated', function (event) {
+      closeWorkOrderQuantity = Number(event.detail.quantity);
+      if (closeWorkOrderModal) closeWorkOrderModal.querySelectorAll('.wo-close-operation-row[data-item-qid]').forEach(function (row) {
+        var duration = row.querySelector('.wo-close-duration');
+        if (duration && String(duration.value || '').trim() !== '') syncPerUnitDuration(row);
+        else syncTotalDuration(row);
+      });
+      var receipt = document.querySelector('#close-work-order-receipts-table tr[data-receipt-target="vp"] .wo-close-receipt-quantity');
+      if (receipt) receipt.value = String(event.detail.quantity).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+      validateWorkOrderClosing(false);
+    });
+@endcan
     var closeOperationPositionMap = @json($closeOperationPositionMap ?? []);
 
     function operationQuantity() {
@@ -6130,6 +6209,10 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
 
         Swal.fire(swalWithTheme({
           title: 'Izbrisati nalog?',
+          @can('vedo-preview')
+          didOpen: () => deleteWorkOrderButton.classList.add('is-modal-open'),
+          willClose: () => deleteWorkOrderButton.classList.remove('is-modal-open'),
+          @endcan
           text: 'Ova akcija je trajna i obrisat će radni nalog iz sistema.',
           icon: 'warning',
           showCancelButton: true,
