@@ -55,7 +55,11 @@ class QualityService
         $accepted = $this->quantity($input['accepted'] ?? '0', 'Zadovoljava', true);
         $repair = $this->quantity($input['repair'] ?? '0', 'Dorada', true);
         $scrap = $this->quantity($input['scrap'] ?? '0', 'Škart', true);
-        $reason = trim(preg_replace('/\s+/u', ' ', (string) ($input['reason'] ?? '')));
+        $clean = fn (mixed $value): string => trim(preg_replace('/\s+/u', ' ', (string) ($value ?? '')));
+        // Stari klijenti šalju jedan zajednički `reason`; tada važi za doradu i škart.
+        $legacyReason = $clean($input['reason'] ?? '');
+        $repairReason = $clean($input['repair_reason'] ?? '') ?: $legacyReason;
+        $scrapReason = $clean($input['scrap_reason'] ?? '') ?: $legacyReason;
         $repairItemQid = (int) ($input['repair_item_qid'] ?? 0);
         $repairId = trim((string) ($input['repair_id'] ?? ''));
 
@@ -70,17 +74,25 @@ class QualityService
                 'sum_mismatch'
             );
         }
-        $defective = bccomp($repair, '0', self::SCALE) > 0 || bccomp($scrap, '0', self::SCALE) > 0;
-        if ($defective && mb_strlen($reason) < 3) {
-            throw new QualityException('Upišite razlog za komade na doradi ili škartu.', 422, 'reason_missing');
+        // Razlog postoji samo uz količinu veću od nule.
+        $hasRepair = bccomp($repair, '0', self::SCALE) > 0;
+        $hasScrap = bccomp($scrap, '0', self::SCALE) > 0;
+        $repairReason = $hasRepair ? $repairReason : '';
+        $scrapReason = $hasScrap ? $scrapReason : '';
+        if ($hasRepair && mb_strlen($repairReason) < 3) {
+            throw new QualityException('Upišite razlog dorade.', 422, 'repair_reason_missing');
         }
-        if (mb_strlen($reason) > 500) {
+        if ($hasScrap && mb_strlen($scrapReason) < 3) {
+            throw new QualityException('Upišite razlog škarta.', 422, 'scrap_reason_missing');
+        }
+        if (mb_strlen($repairReason) > 500 || mb_strlen($scrapReason) > 500) {
             throw new QualityException('Razlog može imati najviše 500 znakova.');
         }
+        $reason = self::combinedReason($repairReason, $scrapReason);
 
-        $fingerprint = hash('sha256', json_encode([$key, $inspected, $accepted, $repair, $scrap, $reason, $repairItemQid, $repairId]));
+        $fingerprint = hash('sha256', json_encode([$key, $inspected, $accepted, $repair, $scrap, $repairReason, $scrapReason, $repairItemQid, $repairId]));
 
-        return $this->store->update(function (array &$data) use ($actor, $workOrder, $key, $userId, $requestId, $fingerprint, $inspected, $accepted, $repair, $scrap, $reason, $repairItemQid, $repairId, $closeCheckpoint) {
+        return $this->store->update(function (array &$data) use ($actor, $workOrder, $key, $userId, $requestId, $fingerprint, $inspected, $accepted, $repair, $scrap, $reason, $repairReason, $scrapReason, $repairItemQid, $repairId, $closeCheckpoint) {
             $requestKey = $userId . ':' . $requestId;
             if (isset($data['requests'][$requestKey])) {
                 $previous = $data['requests'][$requestKey];
@@ -153,6 +165,8 @@ class QualityService
                 'repair' => $repair,
                 'scrap' => $scrap,
                 'reason' => $reason !== '' ? $reason : null,
+                'repair_reason' => $repairReason !== '' ? $repairReason : null,
+                'scrap_reason' => $scrapReason !== '' ? $scrapReason : null,
                 'opened_repair_id' => null,
                 'user_id' => $userId,
                 'user_name' => (string) ($actor['user_name'] ?? ''),
@@ -172,7 +186,7 @@ class QualityService
                     'operation_code' => (string) ($repairOperation['code'] ?? ''),
                     'operation_name' => (string) ($repairOperation['name'] ?? ''),
                     'quantity' => $repair,
-                    'reason' => $reason,
+                    'reason' => $repairReason,
                     'opened_at' => $now->toIso8601String(),
                     'opened_by' => (string) ($actor['user_name'] ?? ''),
                     'parent_repair_id' => $source['id'] ?? null,
@@ -390,6 +404,16 @@ class QualityService
         }
 
         return $repair['work_done_at'] !== null ? 'awaiting_inspection' : 'open';
+    }
+
+    /** Zbirni tekst za stare prikaze: jedan razlog ili "Dorada: …; Škart: …". */
+    private static function combinedReason(string $repairReason, string $scrapReason): string
+    {
+        if ($repairReason === '' || $scrapReason === '' || $repairReason === $scrapReason) {
+            return $repairReason !== '' ? $repairReason : $scrapReason;
+        }
+
+        return 'Dorada: ' . $repairReason . '; Škart: ' . $scrapReason;
     }
 
     /** "95.000000" → "95", "2.500000" → "2,5" */
