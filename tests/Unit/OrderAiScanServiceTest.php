@@ -2632,13 +2632,12 @@ class OrderAiScanServiceTest extends TestCase
         $method = $reflection->getMethod('parseGrobItemsFromPages');
         $method->setAccessible(true);
 
-        $items = $method->invoke($service, [
+        $pages = [
             [
                 'page_number' => 1,
                 'lines' => [
                     '70 3629426 1,00 ST',
                     'Klotz',
-                    'G350-1950-0000-50-01-1',
                 ],
                 'text' => '',
             ],
@@ -2646,6 +2645,8 @@ class OrderAiScanServiceTest extends TestCase
                 'page_number' => 2,
                 'lines' => [
                     '72290 NOVI TRAVNIK',
+                    'BOSNIEN UND HERZEGOWINA',
+                    'G350-1950-0000-50-01-1',
                     'Zeichnung G350-1950-0000-50-01-1 mit Revisionsstand 00',
                     'Werkstoff: St37-2K',
                     'Bruttopreis 3,28 EUR ST 1 3,28',
@@ -2655,12 +2656,47 @@ class OrderAiScanServiceTest extends TestCase
                 ],
                 'text' => '',
             ],
-        ]);
+        ];
+
+        $items = $method->invoke($service, $pages);
 
         $this->assertCount(1, $items);
         $this->assertSame('Klotz G350-1950-0000-50-01-1', $items[0]['product_name']);
         $this->assertStringNotContainsString('72290 NOVI TRAVNIK', $items[0]['product_name']);
         $this->assertStringNotContainsString('Ruesten/Termin abs.', $items[0]['product_name']);
+
+        foreach (['BOSNIEN UND HERZEGOWINA', 'Bosnien   und   Herzegowina', 'BOSNIEN-HERZ.'] as $country) {
+            $pages[1]['lines'][1] = $country;
+            $text = implode("\n", array_merge(...array_column($pages, 'lines')));
+            foreach ([$service, app(OrderAiDigitalPdfRulesParser::class)] as $parser) {
+                $parserReflection = new ReflectionClass($parser);
+                foreach (['parseGrobItemsFromPages' => $pages, 'parseGrobItemsFromText' => $text] as $name => $input) {
+                    $parse = $parserReflection->getMethod($name);
+                    $parse->setAccessible(true);
+                    $parsed = $parse->invoke($parser, $input);
+                    $this->assertCount(1, $parsed);
+                    $this->assertSame('3629426', $parsed[0]['product_code']);
+                    $this->assertSame('Klotz G350-1950-0000-50-01-1', $parsed[0]['product_name']);
+                }
+            }
+        }
+    }
+
+    public function test_grob_ai_fallback_removes_country_from_product_name_without_searchable_text(): void
+    {
+        $service = app(OrderAiScanService::class);
+        $method = (new ReflectionClass($service))->getMethod('postProcessGrobPayload');
+        $method->setAccessible(true);
+
+        $result = $method->invoke($service, [
+            'items' => [
+                ['product_code' => '1234567', 'product_name' => 'Welle BOSNIEN UND HERZEGOWINA G100-10'],
+                ['product_code' => '7654321', 'product_name' => 'Halter BOSNIEN-HERZ. G200-20'],
+                ['product_code' => '2222222', 'product_name' => 'Klotz G300-30'],
+            ],
+        ]);
+
+        $this->assertSame(['Welle G100-10', 'Halter G200-20', 'Klotz G300-30'], array_column($result['items'], 'product_name'));
     }
 
     public function test_parse_grob_items_from_pages_stops_before_attachment_page_for_open_item(): void

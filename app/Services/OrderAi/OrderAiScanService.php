@@ -4186,6 +4186,10 @@ class OrderAiScanService
         $order = is_array($payload['order'] ?? null) ? $payload['order'] : [];
 
         if ($searchableText === '') {
+            if (is_array($payload['items'] ?? null)) {
+                $payload['items'] = $this->sanitizeGrobPayloadItems($payload['items']);
+            }
+
             $payload['order'] = $order;
             return $payload;
         }
@@ -4376,6 +4380,8 @@ class OrderAiScanService
 
     private function sanitizeGrobPayloadProductName(string $value): string
     {
+        // The repeated address can also be merged into a single name by an AI provider.
+        $value = (string) (preg_replace('/\b(?:bosnien\s+und\s+herzegowina|bosnien[- ]herz(?:egowina)?)\b\.?/iu', ' ', $value) ?? $value);
         $lines = array_values(array_filter(array_map(function ($line) {
             $line = trim((string) $line);
 
@@ -4566,7 +4572,7 @@ class OrderAiScanService
                 continue;
             }
 
-            if (!is_array($currentItem)) {
+            if (!is_array($currentItem) || $this->isGrobNonItemNoiseLine($line)) {
                 continue;
             }
 
@@ -4887,7 +4893,7 @@ class OrderAiScanService
         }
 
         return preg_match(
-            '/^(?:grob-werke(?:\s+gmbh\s*&\s*co\.\s*kg)?|gmbh\s*&\s*co\.\s*kg|bestellung|bestell-nr\.:|trendy d\.o\.o\.|mehmeda spahe\b|bosnien-herz\.?|seite\s+\d+\s+von\s+\d+|pos\b|beschreibung\b|menge\b|mengeneinheit\b|w[äa]hrung\b|preis\b|_{10,}|\*{20,}|liefer\.-nr\.|kunden-nr\.|zahlungsbed\.|sachb\.\/tel\.|ekg:|bitte weisen sie|lieferant\b|grob-identnr\.:|material:|banf:)/iu',
+            '/^(?:grob-werke(?:\s+gmbh\s*&\s*co\.\s*kg)?|gmbh\s*&\s*co\.\s*kg|bestellung|bestell-nr\.:|trendy d\.o\.o\.|mehmeda spahe\b|bosnien[- ]herz|bosnien\s+und\s+herzegowina\s*$|seite\s+\d+\s+von\s+\d+|pos\b|beschreibung\b|menge\b|mengeneinheit\b|w[äa]hrung\b|preis\b|_{10,}|\*{20,}|liefer\.-nr\.|kunden-nr\.|zahlungsbed\.|sachb\.\/tel\.|ekg:|bitte weisen sie|lieferant\b|grob-identnr\.:|material:|banf:)/iu',
             $line
         ) === 1;
     }
