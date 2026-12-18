@@ -44,6 +44,7 @@
   .wo-operator-op { display: flex; justify-content: space-between; gap: .5rem; padding: .4rem 0; border-top: 1px solid rgba(34, 41, 47, .08); font-size: .9rem; }
   .wo-operator-op:first-child { border-top: 0; }
   .wo-operator-op small { display: block; }
+  .wo-operator-op > .badge { align-self: center; flex-shrink: 0; }
   @media (min-width: 768px) {
     .wo-operator-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     .wo-operator-actions [data-action="end_close"] { grid-column: auto; }

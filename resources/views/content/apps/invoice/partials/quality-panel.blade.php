@@ -41,14 +41,20 @@
         <input class="form-control" id="wo-quality-scrap" name="scrap" inputmode="decimal" autocomplete="off">
       </div>
     </div>
-    <div class="row g-1 mt-25" data-role="defect" hidden>
-      <div class="col-12 col-md-5" data-role="repair-op-wrap">
+    <div class="row g-1 mt-25" data-role="repair-wrap" hidden>
+      <div class="col-12 col-md-5">
         <label class="form-label mb-25" for="wo-quality-repair-op">Operacija koju treba ponoviti</label>
         <select class="form-select" id="wo-quality-repair-op" name="repair_item_qid"></select>
       </div>
       <div class="col-12 col-md-7">
-        <label class="form-label mb-25" for="wo-quality-reason">Razlog za neispravne komade</label>
-        <input class="form-control" id="wo-quality-reason" name="reason" maxlength="500" autocomplete="off" placeholder="npr. ogrebotina na površini, pogrešna dimenzija">
+        <label class="form-label mb-25" for="wo-quality-repair-reason">Razlog dorade</label>
+        <input class="form-control" id="wo-quality-repair-reason" name="repair_reason" maxlength="500" autocomplete="off" placeholder="npr. ogrebotina na površini">
+      </div>
+    </div>
+    <div class="row g-1 mt-25" data-role="scrap-wrap" hidden>
+      <div class="col-12">
+        <label class="form-label mb-25" for="wo-quality-scrap-reason">Razlog škarta</label>
+        <input class="form-control" id="wo-quality-scrap-reason" name="scrap_reason" maxlength="500" autocomplete="off" placeholder="npr. pogrešna dimenzija, pukotina">
       </div>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
@@ -215,8 +221,17 @@
             + '<td>' + (f.kind === 'reinspection' ? 'Ponovna kontrola dorade' : 'Pregled') + '</td>'
             + '<td class="text-end">' + esc(qty(f.inspected)) + '</td><td class="text-end">' + esc(qty(f.accepted)) + '</td>'
             + '<td class="text-end">' + esc(qty(f.repair)) + '</td><td class="text-end">' + esc(qty(f.scrap)) + '</td>'
-            + '<td>' + esc(f.reason || '') + '</td></tr>';
+            + '<td>' + findingReason(f) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
+    }
+
+    // Stari nalazi imaju samo zajednički `reason`.
+    function findingReason(f) {
+      if (!f.repair_reason && !f.scrap_reason) return esc(f.reason || '');
+      return [
+        f.repair_reason ? '<div><span class="text-warning">Dorada:</span> ' + esc(f.repair_reason) + '</div>' : '',
+        f.scrap_reason ? '<div><span class="text-danger">Škart:</span> ' + esc(f.scrap_reason) + '</div>' : ''
+      ].join('');
     }
 
     function applyMode() {
@@ -229,8 +244,8 @@
       });
       el('split').hidden = mode !== 'split';
       var values = outcome();
-      el('defect').hidden = num(values.repair) <= 0 && num(values.scrap) <= 0;
-      el('repair-op-wrap').hidden = num(values.repair) <= 0;
+      el('repair-wrap').hidden = num(values.repair) <= 0;
+      el('scrap-wrap').hidden = num(values.scrap) <= 0;
       var sum = num(values.accepted) + num(values.repair) + num(values.scrap);
       el('sum').textContent = mode === 'split'
         ? 'Zbir ' + qty(sum) + ' od ' + qty(form.elements.inspected.value) + (Math.abs(sum - num(form.elements.inspected.value)) > 1e-6 ? ' – zbir mora biti jednak pregledanoj količini.' : '')
@@ -293,7 +308,8 @@
       var values = outcome();
       var payload = Object.assign({
         inspected: form.elements.inspected.value,
-        reason: form.elements.reason.value,
+        repair_reason: num(values.repair) > 0 ? form.elements.repair_reason.value : '',
+        scrap_reason: num(values.scrap) > 0 ? form.elements.scrap_reason.value : '',
         repair_item_qid: num(values.repair) > 0 ? parseInt(form.elements.repair_item_qid.value, 10) || null : null
       }, values);
       submit(payload).then(function (saved) {
@@ -313,9 +329,18 @@
           + '<div class="row g-50 text-start"><div class="col-4"><label class="form-label">Zadovoljava</label><input id="wo-re-accepted" class="form-control" inputmode="decimal" value="' + esc(qty(repair.quantity)) + '"></div>'
           + '<div class="col-4"><label class="form-label">Dorada</label><input id="wo-re-repair" class="form-control" inputmode="decimal" value="0"></div>'
           + '<div class="col-4"><label class="form-label">Škart</label><input id="wo-re-scrap" class="form-control" inputmode="decimal" value="0"></div>'
-          + '<div class="col-12"><label class="form-label">Operacija za ponovnu doradu</label><select id="wo-re-op" class="form-select">' + opOptions(repair.item_qid) + '</select></div>'
-          + '<div class="col-12"><label class="form-label">Razlog (za doradu ili škart)</label><input id="wo-re-reason" class="form-control" maxlength="500"></div></div>',
+          + '<div class="col-12" id="wo-re-repair-wrap" hidden><label class="form-label">Operacija za ponovnu doradu</label><select id="wo-re-op" class="form-select mb-50">' + opOptions(repair.item_qid) + '</select>'
+          + '<label class="form-label">Razlog dorade</label><input id="wo-re-repair-reason" class="form-control" maxlength="500"></div>'
+          + '<div class="col-12" id="wo-re-scrap-wrap" hidden><label class="form-label">Razlog škarta</label><input id="wo-re-scrap-reason" class="form-control" maxlength="500"></div></div>',
         showCancelButton: true, confirmButtonText: 'Sačuvaj nalaz', cancelButtonText: 'Odustani',
+        didOpen: function (popup) {
+          var toggle = function () {
+            document.getElementById('wo-re-repair-wrap').hidden = num(document.getElementById('wo-re-repair').value) <= 0;
+            document.getElementById('wo-re-scrap-wrap').hidden = num(document.getElementById('wo-re-scrap').value) <= 0;
+          };
+          popup.addEventListener('input', toggle);
+          toggle();
+        },
         preConfirm: function () {
           var values = {
             accepted: document.getElementById('wo-re-accepted').value || '0',
@@ -329,7 +354,8 @@
           return Object.assign(values, {
             repair_id: repair.id,
             inspected: String(num(repair.quantity)),
-            reason: document.getElementById('wo-re-reason').value,
+            repair_reason: num(values.repair) > 0 ? document.getElementById('wo-re-repair-reason').value : '',
+            scrap_reason: num(values.scrap) > 0 ? document.getElementById('wo-re-scrap-reason').value : '',
             repair_item_qid: num(values.repair) > 0 ? parseInt(document.getElementById('wo-re-op').value, 10) || null : null
           });
         }

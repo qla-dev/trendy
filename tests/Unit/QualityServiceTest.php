@@ -107,10 +107,33 @@ class QualityServiceTest extends TestCase
         $this->expectReason('nothing_to_inspect', fn () => $this->inspect(['inspected' => '1', 'accepted' => '1']));
     }
 
+    public function test_repair_and_scrap_have_separate_reasons_kept_only_for_positive_quantities(): void
+    {
+        $result = $this->inspect([
+            'inspected' => '10', 'accepted' => '5', 'repair' => '2', 'scrap' => '3',
+            'repair_reason' => 'Ogrebotina', 'scrap_reason' => 'Pogrešna dimenzija', 'repair_item_qid' => 920,
+        ]);
+        $finding = $result['finding'];
+        $this->assertSame('Ogrebotina', $finding['repair_reason']);
+        $this->assertSame('Pogrešna dimenzija', $finding['scrap_reason']);
+        $this->assertSame('Dorada: Ogrebotina; Škart: Pogrešna dimenzija', $finding['reason']);
+        // Dorada nosi samo svoj razlog.
+        $this->assertSame('Ogrebotina', $this->service->workOrderView('2660000999001', '100')['repairs'][0]['reason']);
+
+        // Razlog uz količinu 0 se ne čuva.
+        $only = $this->inspect(['inspected' => '5', 'accepted' => '4', 'scrap' => '1', 'repair_reason' => 'Višak', 'scrap_reason' => 'Pukotina']);
+        $this->assertNull($only['finding']['repair_reason']);
+        $this->assertSame('Pukotina', $only['finding']['scrap_reason']);
+        $this->assertSame('Pukotina', $only['finding']['reason']);
+    }
+
     public function test_outcomes_must_sum_to_inspected_and_defects_need_a_reason_and_operation(): void
     {
         $this->expectReason('sum_mismatch', fn () => $this->inspect(['inspected' => '10', 'accepted' => '8', 'scrap' => '1', 'reason' => 'Rupa']));
-        $this->expectReason('reason_missing', fn () => $this->inspect(['inspected' => '10', 'accepted' => '9', 'scrap' => '1']));
+        $this->expectReason('scrap_reason_missing', fn () => $this->inspect(['inspected' => '10', 'accepted' => '9', 'scrap' => '1']));
+        // Razlog dorade ne pokriva škart, i obrnuto.
+        $this->expectReason('scrap_reason_missing', fn () => $this->inspect(['inspected' => '10', 'accepted' => '7', 'repair' => '2', 'scrap' => '1', 'repair_reason' => 'Ogrebotina', 'repair_item_qid' => 920]));
+        $this->expectReason('repair_reason_missing', fn () => $this->inspect(['inspected' => '10', 'accepted' => '7', 'repair' => '2', 'scrap' => '1', 'scrap_reason' => 'Pukotina', 'repair_item_qid' => 920]));
         $this->expectReason('repair_operation_missing', fn () => $this->inspect(['inspected' => '10', 'accepted' => '9', 'repair' => '1', 'reason' => 'Var']));
         // Kontrolna tačka nije operacija za doradu.
         $this->expectReason('repair_operation_missing', fn () => $this->inspect(['inspected' => '10', 'accepted' => '9', 'repair' => '1', 'reason' => 'Var', 'repair_item_qid' => 960]));

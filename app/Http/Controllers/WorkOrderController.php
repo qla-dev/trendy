@@ -1014,6 +1014,8 @@ class WorkOrderController extends Controller
             'repair' => ['nullable', 'string', 'max:20'],
             'scrap' => ['nullable', 'string', 'max:20'],
             'reason' => ['nullable', 'string', 'max:500'],
+            'repair_reason' => ['nullable', 'string', 'max:500'],
+            'scrap_reason' => ['nullable', 'string', 'max:500'],
             'repair_item_qid' => ['nullable', 'integer', 'min:1'],
         ], ['inspected.required' => 'Unesite pregledanu količinu.']);
         if ($validator->fails()) {

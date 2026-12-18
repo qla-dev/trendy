@@ -31,7 +31,7 @@ Odgovorni: aki. Stanje: 8. 12. 2026., grana `faza3-aki`. Oslanja se na task 01 (
 - **Ledger:** `storage/app/quality/<hash konekcije>/ledger.json`, `QualityStore` (flock + atomski rename). Sekcije su `findings`, `repairs` i `requests`.
 - **Servis:** `App\Services\Quality\QualityService::inspect()`.
   - Ishodi su Zadovoljava, Dorada i Škart. Zbir mora biti jednak pregledanoj količini.
-  - Dorada i škart traže razlog (najmanje 3 znaka). Dorada traži operaciju koju treba ponoviti, a kontrolna tačka se ne može odabrati.
+  - Dorada i škart imaju **odvojene razloge** (`repair_reason`, `scrap_reason`, najmanje 3 znaka). Polje postoji i čuva se samo kad je ta količina veća od 0. Nalaz čuva i zbirni `reason` („Dorada: …; Škart: …”) za stare prikaze, a zapis dorade nosi samo razlog dorade. Stari klijent s jednim `reason` i dalje radi. Dorada traži operaciju koju treba ponoviti, a kontrolna tačka se ne može odabrati.
   - Prvi pregled ne može preći preostalu količinu (plan − već pregledano), pa se komadi ne broje dvaput.
   - Idempotentnost: `request_id` po korisniku i otisak sadržaja. Isti zahtjev vraća prvi rezultat, a drugi sadržaj s istim `request_id` daje 409.
   - Svaki nalaz dobija `revision` (redni broj nalaza na RN-u) i kumulativni zbir. To je ulaz za Vedin `publishQuality`.
