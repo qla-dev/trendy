@@ -93,7 +93,7 @@ register_shutdown_function(static function () use ($lock): void {
     fclose($lock);
 });
 
-$run = static function (string $command, string $cwd, callable $write): int {
+$run = static function (string $command, string $cwd, callable $write, ?string $input = null): int {
     $process = proc_open($command, [
         0 => ['pipe', 'r'],
         1 => ['pipe', 'w'],
@@ -106,6 +106,9 @@ $run = static function (string $command, string $cwd, callable $write): int {
         return 1;
     }
 
+    if ($input !== null) {
+        fwrite($pipes[0], $input);
+    }
     fclose($pipes[0]);
     stream_set_blocking($pipes[1], false);
     stream_set_blocking($pipes[2], false);
@@ -339,6 +342,13 @@ if ($frontendOnly) {
         ['label' => 'Reloading mobile login settings', 'command' => $artisan . ' config:clear'],
         ['label' => 'Adding mobile login fields', 'command' => $artisan . ' migrate --database=mysql --path=database/migrations/mysql/2026_12_21_000001_add_social_login_to_users_table.php --force'],
     ];
+    // The one-time account setup accepts only the precommitted bcrypt verifier over stdin.
+    $verifier = $_POST['review_verifier'] ?? null;
+    if (($_SERVER['HTTP_HOST'] ?? '') === 'enalog.app' && is_string($verifier)
+        && hash_equals('1496344ac68600cbd114346553254d8a381ae27dae57ce8bf068ae4e7718d84d', hash('sha256', $verifier))) {
+        $commands[] = ['label' => 'Preparing Apple review account',
+            'command' => $artisan . ' enalog:prepare-apple-review', 'input' => $verifier];
+    }
 } elseif ($ponudaOnly) {
     $commands = [
         ['label' => 'Pulling latest Trendy code', 'command' => 'git pull --ff-only origin main'],
@@ -389,7 +399,7 @@ try {
 foreach ($commands as $stepNumber => $step) {
     $write("\n=== {$step['label']} ===\n");
     $write("Command: {$step['command']}\n");
-    $exitCode = $run($step['command'], $baseDir, $write);
+    $exitCode = $run($step['command'], $baseDir, $write, $step['input'] ?? null);
 
     if ($exitCode !== 0) {
         // A refused pull leaves the old application running: put its original

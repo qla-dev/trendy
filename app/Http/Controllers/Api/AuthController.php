@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\AppleReviewDatabase;
 use App\Models\User;
 use App\Services\AppleAuthorization;
 use App\Support\ApiResponse;
@@ -30,8 +31,16 @@ class AuthController extends Controller
         $identifier = trim($d['login']);
         $field = filter_var($identifier, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
         $u = User::where($field, $identifier)->first();
-        if (! $u || ! $u->password || ! Hash::check($d['password'], $u->password) || ! $this->canSignIn($u)) {
+        $review = $u?->isAppleReviewer() && $u->getRole() === User::ROLE_USER && $field === 'username';
+        if (! $u || ! $u->password || ! Hash::check($d['password'], $u->password) || (! $review && ! $this->canSignIn($u))) {
             throw ValidationException::withMessages(['login' => 'Provjeri e-mail ili korisničko ime i lozinku.']);
+        }
+
+        if ($review) {
+            return app(AppleReviewDatabase::class)->withClone(fn () => ApiResponse::ok([
+                'user' => $u->only('id', 'name', 'email'),
+                'token' => $u->createToken(AppleReviewDatabase::ABILITY, [AppleReviewDatabase::ABILITY], now()->addDays(30))->plainTextToken,
+            ], '', ['test' => true]));
         }
 
         return ApiResponse::ok([

@@ -50,6 +50,10 @@ use App\Http\Controllers\NfcCardController;
 |
 */
 
+foreach (['about', 'privacy', 'terms', 'support', 'delete-account'] as $page) {
+    Route::view('/'.$page, 'enalog.info', ['page' => $page])->name('enalog.'.$page);
+}
+
 require __DIR__ . '/cnc.php';
 
 Route::get('ponude/{any?}', function () {

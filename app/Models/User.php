@@ -19,6 +19,7 @@ class User extends Authenticatable
     public const ROLE_BRAVARIJA = 'bravarija';
     public const ROLE_PROIZVODNJA = 'proizvodnja';
     public const ROLE_SUPPLIER = 'supplier';
+    public const APPLE_REVIEW_USERNAME = 'apple-test-user';
 
     protected $connection = 'mysql';
 
@@ -71,8 +72,18 @@ class User extends Authenticatable
         return $this->hasOne(\App\Models\Cnc\CncUser::class, 'enalog_user_id');
     }
 
+    public function isAppleReviewer(): bool
+    {
+        return strtolower(trim((string) $this->username)) === self::APPLE_REVIEW_USERNAME;
+    }
+
     public function canAccessApplication(string $application): bool
     {
+        // The reviewer may only sign in through the restricted mobile API.
+        if ($this->isAppleReviewer()) {
+            return false;
+        }
+
         // Existing accounts continue to work while the company rollout is pending.
         $company = $this->getAttribute('company_id') === null
             ? ($this->username === 'qla.dev' ? Company::QLA : Company::TRENDY)

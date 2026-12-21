@@ -10,6 +10,9 @@ class RestrictSupplier
     {
         $user = $request->user();
         if ($user instanceof User) {
+            if ($user->isAppleReviewer() || ($user->currentAccessToken()->name ?? null) === AppleReviewDatabase::ABILITY) {
+                return app(AppleReviewDatabase::class)->handle($request, $next);
+            }
             abort_unless($user->canAccessApplication('enalog'), 403);
         }
         if ($user && $user->getRole() === User::ROLE_SUPPLIER) {

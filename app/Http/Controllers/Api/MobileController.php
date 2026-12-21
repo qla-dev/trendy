@@ -28,6 +28,20 @@ class MobileController extends Controller
     /** AI skenovi — AI order scans, stored on the local MySQL connection. */
     public function aiScans(Request $request)
     {
+        // Scan metadata lives in the shared MySQL database, outside the Pantheon clone.
+        if ($request->user()?->isAppleReviewer()) {
+            $items = collect(['completed', 'transferred', 'processing', 'completed', 'failed'])->map(
+                fn ($status, $i) => [
+                    'id' => $i + 1, 'status' => $status, 'title' => 'Primjer_'.(735 - $i).'.pdf',
+                    'subtitle' => 'Probni dokument', 'pages' => 1 + $i % 3, 'origin' => 'Test',
+                    'error' => $status === 'failed' ? 'Nečitljiv dokument' : null,
+                    'created_at' => now()->subDays($i)->toDateString(),
+                ]
+            )->all();
+
+            return ApiResponse::ok(['items' => $items, 'stats' => []], '', ['count' => count($items), 'test' => true]);
+        }
+
         // Older installations have only some of the scan metadata migrations.
         $optional = array_intersect(
             ['source_origin', 'document_profile', 'page_count', 'billed_tokens', 'confidence_score'],

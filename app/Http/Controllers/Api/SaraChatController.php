@@ -105,7 +105,8 @@ class SaraChatController extends Controller
     private function replies(Request $request): Builder
     {
         $user = $request->user();
-        abort_unless($user?->canAccessSaraAi(), 403, 'Nemate pristup Sara AI.');
+        abort_unless($user?->canAccessSaraAi() || ($user?->isAppleReviewer()
+            && $request->attributes->get(\App\Http\Middleware\UseTrendyTestDatabase::SESSION_KEY)), 403, 'Nemate pristup Sara AI.');
         abort_unless(Schema::connection('mysql')->hasTable('sara_ai_replies'), 503, 'SaraAI trenutno nije dostupna.');
 
         return SaraAiReply::query()->where('user_id', $user->id);
