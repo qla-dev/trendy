@@ -12,15 +12,17 @@ import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller
 import Reanimated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
+import { LoginParticles } from '@/components/auth/LoginParticles';
 import { AppleIcon, GoogleIcon } from '@/components/auth/SocialIcons';
 import { AppButton } from '@/components/common/AppButton';
 import { LegalLinks } from '@/components/common/LegalLinks';
 import { useLanguage } from '@/context/LanguageContext';
+import { ApiError } from '@/lib/api';
 import { openLegalPage } from '@/lib/publicSite';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Auth } from '@/services/auth';
 import { playClickSound } from '@/lib/sound';
-import { Mail } from 'lucide-react-native';
+import { UserRound } from 'lucide-react-native';
 
 const googleExtra = Constants.expoConfig?.extra?.googleAuth ?? {};
 const normalizeGoogleClientId = (value?: string) => value?.trim().replace(/\/+$/, '') || '';
@@ -50,6 +52,14 @@ WebBrowser.maybeCompleteAuthSession();
 
 const loginGradient = ['#555557', '#2C2C2E', '#141415'] as const;
 
+function LoginBackground() {
+  return (
+    <LinearGradient pointerEvents="none" colors={loginGradient} style={StyleSheet.absoluteFill}>
+      <LoginParticles />
+    </LinearGradient>
+  );
+}
+
 function LoginBrand() {
   const { t } = useLanguage();
 
@@ -76,9 +86,10 @@ export function AuthScreen() {
   const [promptingProvider, setPromptingProvider] = useState<'apple' | 'google' | null>(null);
   const [signingInProvider, setSigningInProvider] = useState<'apple' | 'google' | null>(null);
   const [showEmailLogin, setShowEmailLogin] = useState(false);
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [signingInEmail, setSigningInEmail] = useState(false);
+  const [loginError, setLoginError] = useState('');
   const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
   const providerFooterHeight = useSharedValue(0);
   const providerFooterStyle = useAnimatedStyle(() => ({
@@ -109,7 +120,7 @@ export function AuthScreen() {
     ? <AppleIcon color={color} />
     : <GoogleIcon color={color} />;
 
-  const finishSignIn = async (result: { token: string; user: { id: number; name: string; email: string } }) => {
+  const finishSignIn = async (result: { token: string; user: { id: number; name: string; email: string | null } }) => {
     await signIn(result.token, result.user);
     transitionX.setValue(width);
     await new Promise<void>(resolve => {
@@ -201,15 +212,16 @@ export function AuthScreen() {
   };
 
   const handleEmailLogin = async () => {
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail || !password || signingInEmail || promptingProvider || signingInProvider) return;
+    const login = identifier.trim();
+    if (!login || !password || signingInEmail || promptingProvider || signingInProvider) return;
     try {
+      setLoginError('');
       setSigningInEmail(true);
-      const result = await Auth.login(trimmedEmail, password);
+      const result = await Auth.login(login, password);
       await finishSignIn(result);
-    } catch {
+    } catch (error) {
       setSigningInEmail(false);
-      Alert.alert(t('auth.failed'), t('auth.checkCredentials'));
+      setLoginError(error instanceof ApiError && error.status !== 422 ? error.message : t('auth.checkCredentials'));
     }
   };
 
@@ -245,7 +257,7 @@ export function AuthScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
-          <LinearGradient colors={loginGradient} style={StyleSheet.absoluteFill} />
+          <LoginBackground />
           <View style={[a.emailBrand, { paddingTop: insets.top + 18 }]}>
             <LoginBrand />
           </View>
@@ -255,13 +267,14 @@ export function AuthScreen() {
               {t('auth.emailSignIn')}
             </Text>
             <TextInput
-              value={email}
-              onChangeText={setEmail}
-              placeholder={t('auth.emailAddress')}
+              value={identifier}
+              onChangeText={setIdentifier}
+              accessibilityLabel={t('auth.identifier')}
+              placeholder={t('auth.identifier')}
               placeholderTextColor={colors.muted}
-              keyboardType="email-address"
+              autoCorrect={false}
               autoCapitalize="none"
-              autoComplete="email"
+              autoComplete="username"
               autoFocus
               returnKeyType="next"
               onSubmitEditing={() => passwordRef.current?.focus()}
@@ -281,11 +294,12 @@ export function AuthScreen() {
               editable={!signingInEmail}
               style={[a.input, { backgroundColor: colors.input, color: colors.text }]}
             />
+            {!!loginError && <Text accessibilityRole="alert" style={{ color: colors.red }}>{loginError}</Text>}
             <AppButton
               tone="dark"
               label={t(signingInEmail ? 'auth.signingIn' : 'auth.signIn')}
-              icon={signingInEmail ? <ActivityIndicator size="small" color={resolvedMode === 'dark' ? '#000000' : '#FFFFFF'} /> : <Mail size={18} color={resolvedMode === 'dark' ? '#000000' : '#FFFFFF'} />}
-              disabled={signingInEmail || promptingProvider !== null || signingInProvider !== null || !email.trim() || !password}
+              icon={signingInEmail ? <ActivityIndicator size="small" color={resolvedMode === 'dark' ? '#000000' : '#FFFFFF'} /> : <UserRound size={18} color={resolvedMode === 'dark' ? '#000000' : '#FFFFFF'} />}
+              disabled={signingInEmail || promptingProvider !== null || signingInProvider !== null || !identifier.trim() || !password}
               onPress={() => void handleEmailLogin()}
               full
             />
@@ -323,7 +337,7 @@ export function AuthScreen() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={a.screen}>
-      <LinearGradient colors={loginGradient} style={StyleSheet.absoluteFill} />
+      <LoginBackground />
       <View style={{ flex: 1, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 14, paddingHorizontal: 18, justifyContent: 'space-between' }}>
         <View style={{ alignItems: 'center', justifyContent: 'center', flex: 1, transform: [{ translateY: -22 }] }}>
           <LoginBrand />
@@ -354,7 +368,7 @@ export function AuthScreen() {
             <AppButton
               tone={providers.length > 0 ? 'ghost' : 'dark'}
               label={t('auth.emailSignIn')}
-              icon={<Mail size={18} color={colors.blue} />}
+              icon={<UserRound size={18} color={providers.length ? colors.blue : resolvedMode === 'dark' ? '#000000' : '#FFFFFF'} />}
               onPress={() => { void Haptics.selectionAsync(); setShowEmailLogin(true); }}
             />
             <LegalLinks />

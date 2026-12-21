@@ -9,7 +9,7 @@ import { clearPurchaseSession } from '@/lib/purchases';
 export type User = {
   id: number;
   name: string;
-  email: string;
+  email: string | null;
 };
 
 type AuthContextValue = {

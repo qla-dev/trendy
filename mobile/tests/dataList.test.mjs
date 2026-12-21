@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchesCatalogSearch } from '../lib/catalogSearch.ts';
-import { categoryFor, formatAmount, listDate, searchFields } from '../lib/dataList.ts';
+import { categoryFor, formatAmount, listDate, searchFields, statusFilters, supplierFor, workStatusFilter } from '../lib/dataList.ts';
 
 test('categories use the status vocabulary of each feed', () => {
   for (const code of ['1', '2', ' E ']) assert.equal(categoryFor('orders', code).id, 'open');
@@ -11,10 +11,25 @@ test('categories use the status vocabulary of each feed', () => {
   }
   assert.equal(categoryFor('scans', 'transferred').id, 'transferred');
   assert.equal(categoryFor('scans', 'failed').id, 'failed');
-  assert.equal(categoryFor('workOrders', '6001').id, '6001');
-  assert.equal(categoryFor('workOrders', '6000').id, '6000');
+  assert.equal(categoryFor('workOrders', '6001').id, 'other');
+  assert.equal(categoryFor('workOrders', '6000').id, 'other');
   assert.equal(categoryFor('orders', '6001').id, 'other');
   assert.equal(categoryFor('scans', undefined).id, 'other');
+});
+
+test('work orders filter on production status even when the first page only contains open orders', () => {
+  const filters = statusFilters('workOrders', ['O', 'D', 'E', 'R', 'Z', 'Z']);
+  assert.deepEqual(filters.map(item => item.name), ['Otvoreni', 'Raspisani', 'U radu', 'Djelomično zaključeni', 'Zaključeni']);
+  assert.equal(workStatusFilter(), undefined);
+  assert.equal(workStatusFilter('working'), 'E,P');
+  assert.equal(categoryFor('workOrders', ' r ').badge, 'Djelomično zaključen');
+});
+
+test('supplier is independent of order status and searchable', () => {
+  const item = { id: 1, title: '0110', status: '2', supplier: 'Čelik', subtitle: 'Kupac', receiver: 'Primalac' };
+  assert.equal(supplierFor(item), 'Čelik');
+  assert.equal(supplierFor({ ...item, supplier: ' ' }), 'Kupac');
+  assert.ok(matchesCatalogSearch('celik', ...searchFields(item, categoryFor('orders', item.status))));
 });
 
 test('search matches the recipient, document, translated status and local date across fields', () => {

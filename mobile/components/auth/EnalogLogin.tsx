@@ -27,7 +27,7 @@ export function EnalogLogin() {
     setError(null);
     try {
       const result = await Enalog.login(email.trim(), password);
-      await signIn(result.token, result.user as never);
+      await signIn(result.token, result.user);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Prijava nije uspjela.');
     } finally {
@@ -62,11 +62,11 @@ export function EnalogLogin() {
 
       <TextInput
         style={styles.input}
-        placeholder="Email"
+        placeholder="E-mail ili korisničko ime"
         placeholderTextColor={colors.muted}
-        keyboardType="email-address"
+        autoCorrect={false}
         autoCapitalize="none"
-        autoComplete="email"
+        autoComplete="username"
         value={email}
         onChangeText={setEmail}
         editable={!busy}

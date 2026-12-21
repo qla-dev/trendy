@@ -6,7 +6,7 @@ export type SignInMethod = { provider: 'google' | 'apple'; email: string | null 
 export type AccountInfo = {
   id: number;
   name: string;
-  email: string;
+  email: string | null;
   sign_in_methods: SignInMethod[];
 };
 
@@ -17,10 +17,10 @@ export type SocialAuthResponse = {
 };
 
 export const Auth = {
-  login: (email: string, password: string) =>
+  login: (login: string, password: string) =>
     apiRequest<{ user: User; token: string }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ login, password }),
     }),
 
   google: (idToken: string) =>

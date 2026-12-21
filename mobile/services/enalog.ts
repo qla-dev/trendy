@@ -1,8 +1,9 @@
 import { apiRequest } from '@/lib/api';
+import type { SaraChart } from '@/lib/saraCharts';
 
 /**
  * The eNalog token API (see routes/api.php in the Laravel app). Every call goes through
- * `apiRequest`, which attaches the Bearer token, talks to EXPO_PUBLIC_API_URL and unwraps the
+ * `apiRequest`, which attaches the Bearer token, uses API_BASE_URL and unwraps the
  * `{ message, data, meta, errors }` envelope down to `data` — so these return the payload directly.
  */
 
@@ -14,6 +15,7 @@ export type DataItem = {
   subtitle?: string;
   status?: string;
   receiver?: string;
+  supplier?: string;
   value?: number | null;
   for_pay?: number | null;
   currency?: string;
@@ -28,7 +30,7 @@ export type DataItem = {
   completed_at?: string | null;
 };
 
-export type DataFeed = { items: DataItem[]; stats: StatTile[] };
+export type DataFeed = { items: DataItem[]; stats: StatTile[]; suppliers?: string[]; statuses?: string[] };
 
 export type AuthUser = { id: number; name: string; email: string | null };
 export type LoginResult = { user: AuthUser; token: string };
@@ -37,14 +39,14 @@ export type SaraSuggestion = { label: string; prompt: string };
 
 export type SaraReply = {
   answer: string;
-  charts?: unknown[];
+  charts?: SaraChart[];
   sources?: unknown[];
   suggestions?: SaraSuggestion[];
   conversationId: string;
   revision: number;
 };
 
-export type SaraChatMessage = { role: 'user' | 'assistant'; content: string; suggestions?: SaraSuggestion[] };
+export type SaraChatMessage = { role: 'user' | 'assistant'; content: string; suggestions?: SaraSuggestion[]; charts?: SaraChart[] };
 export type SaraConversationSummary = { id: string; title: string; updatedAt: string | null };
 export type SaraConversationDetail = SaraConversationSummary & { messages: SaraChatMessage[] };
 
@@ -88,14 +90,12 @@ const previewScans: DataFeed = {
 const previewWorkOrders: DataFeed = {
   stats: [
     { label: 'Nalozi (zadnjih 50)', value: '4' },
-    { label: 'Tip 6000', value: '3' },
-    { label: 'Tip 6001', value: '1' },
   ],
   items: [
-    { id: '1', title: 'RN 6000-25-01184', subtitle: 'Narudžba: 0110-25-00412', status: '6000', created_at: '2026-12-19' },
-    { id: '2', title: 'RN 6000-25-01183', subtitle: 'Narudžba: 0110-25-00410', status: '6000', created_at: '2026-12-18' },
-    { id: '3', title: 'RN 6001-25-00247', subtitle: 'Narudžba: 0110-25-00409', status: '6001', created_at: '2026-12-17' },
-    { id: '4', title: 'RN 6000-25-01181', subtitle: 'Narudžba: 0110-25-00408', status: '6000', created_at: '2026-12-16' },
+    { id: '1', title: 'RN 6000-25-01184', subtitle: 'Narudžba: 0110-25-00412', status: 'O', created_at: '2026-12-19' },
+    { id: '2', title: 'RN 6000-25-01183', subtitle: 'Narudžba: 0110-25-00410', status: 'D', created_at: '2026-12-18' },
+    { id: '3', title: 'RN 6001-25-00247', subtitle: 'Narudžba: 0110-25-00409', status: 'E', created_at: '2026-12-17' },
+    { id: '4', title: 'RN 6000-25-01181', subtitle: 'Narudžba: 0110-25-00408', status: 'Z', created_at: '2026-12-16' },
   ],
 };
 
@@ -106,29 +106,32 @@ const previewConversations: SaraConversationSummary[] = [
 ];
 
 export const Enalog = {
-  orders: (signal?: AbortSignal) => PREVIEW ? preview(previewOrders) : apiRequest<DataFeed>('/mobile/orders', { signal }),
+  orders: (signal?: AbortSignal, supplier?: string) => PREVIEW ? preview(previewOrders)
+    : apiRequest<DataFeed>('/mobile/orders' + (supplier ? '?supplier=' + encodeURIComponent(supplier) : ''), { signal }),
   aiScans: (signal?: AbortSignal) => PREVIEW ? preview(previewScans) : apiRequest<DataFeed>('/mobile/ai-scans', { signal }),
-  workOrders: (signal?: AbortSignal) => PREVIEW ? preview(previewWorkOrders) : apiRequest<DataFeed>('/mobile/work-orders', { signal }),
+  workOrders: (signal?: AbortSignal, status?: string) => PREVIEW ? preview(previewWorkOrders)
+    : apiRequest<DataFeed>('/mobile/work-orders' + (status ? '?status=' + encodeURIComponent(status) : ''), { signal }),
 
   conversations: (signal?: AbortSignal) => PREVIEW ? preview(previewConversations) : apiRequest<SaraConversationSummary[]>('/sara/conversations', { signal }),
   conversation: (id: string, signal?: AbortSignal) => PREVIEW
     ? preview<SaraConversationDetail>({ id, title: 'Razgovor', updatedAt: null, messages: [] })
     : apiRequest<SaraConversationDetail>(`/sara/conversations/${id}`, { signal }),
 
-  login: (email: string, password: string) =>
+  login: (login: string, password: string) =>
     apiRequest<LoginResult>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ login, password }),
     }),
 
   saraChat: (
     conversationId: string,
     messages: { role: 'user' | 'assistant'; content: string }[],
     signal?: AbortSignal,
+    onMj2?: () => void,
   ) =>
-    apiRequest<SaraReply>('/sara/chat', {
+    apiRequest<SaraReply>(onMj2 ? '/sara/chat?progress=1' : '/sara/chat', {
       method: 'POST',
       body: JSON.stringify({ conversationId, messages }),
       signal,
-    }),
+    }, onMj2),
 };

@@ -22,8 +22,13 @@ export const categories: Record<ListKind, Category[]> = {
     { id: 'failed', name: 'Greške', badge: 'Greška', tone: 'red', statuses: ['failed', 'error'] },
   ],
   workOrders: [
-    { id: '6000', name: 'Tip 6000', badge: '6000', tone: 'blue', statuses: ['6000'] },
-    { id: '6001', name: 'Tip 6001', badge: '6001', tone: 'indigo', statuses: ['6001'] },
+    { id: 'open', name: 'Otvoreni', badge: 'Otvoren', tone: 'blue', statuses: ['o'] },
+    { id: 'issued', name: 'Raspisani', badge: 'Raspisan', tone: 'indigo', statuses: ['d', 's'] },
+    { id: 'working', name: 'U radu', badge: 'U radu', tone: 'orange', statuses: ['e', 'p'] },
+    { id: 'partial', name: 'Djelomično zaključeni', badge: 'Djelomično zaključen', tone: 'orange', statuses: ['r'] },
+    { id: 'done', name: 'Zaključeni', badge: 'Zaključen', tone: 'green', statuses: ['z', 'i', 'f'] },
+    { id: 'new', name: 'Novi', badge: 'Nov', tone: 'blue', statuses: ['n'] },
+    { id: 'cancelled', name: 'Otkazani', badge: 'Otkazan', tone: 'red', statuses: ['c'] },
   ],
 };
 
@@ -32,6 +37,19 @@ export const otherCategory: Category = { id: 'other', name: 'Ostalo', badge: '',
 export function categoryFor(kind: ListKind, status?: string) {
   const key = status?.trim().toLowerCase() ?? '';
   return categories[kind].find(category => category.statuses.includes(key)) ?? otherCategory;
+}
+
+export function supplierFor(item: DataItem) {
+  return item.supplier?.trim() || item.subtitle?.trim() || item.receiver?.trim() || '';
+}
+
+export function statusFilters(kind: ListKind, statuses: (string | undefined)[]) {
+  const present = new Set(statuses.map(status => categoryFor(kind, status).id));
+  return [...categories[kind], otherCategory].filter(category => present.has(category.id));
+}
+
+export function workStatusFilter(id?: string) {
+  return categories.workOrders.find(category => category.id === id)?.statuses.join(',').toUpperCase();
 }
 
 // Match the API's 1.234,56 format even on browsers that report US separators for bs-BA.
@@ -51,7 +69,7 @@ export function listDate(value?: string | null) {
 
 export function searchFields(item: DataItem, category: Category) {
   return [
-    String(item.id), item.title, item.subtitle, item.receiver, item.status, category.name, category.badge,
+    String(item.id), item.title, item.subtitle, item.supplier, item.receiver, item.status, category.name, category.badge,
     item.order_view, item.origin, item.error, item.created_at, listDate(item.created_at),
     item.value?.toString(), formatAmount(item.value, item.currency), item.currency,
   ];
