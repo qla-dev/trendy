@@ -1,36 +1,14 @@
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Platform } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
-import * as Google from 'expo-auth-session/providers/google';
-import { makeRedirectUri } from 'expo-auth-session';
-import * as WebBrowser from 'expo-web-browser';
-import Constants from 'expo-constants';
+import { hasGoogleSignIn, useGoogleSignIn } from '@/hooks/useGoogleSignIn';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/theme/ThemeProvider';
 import { AppleIcon, GoogleIcon } from '@/components/auth/SocialIcons';
 import { SettingsRow } from '@/components/common/Rows';
 import { Auth, type SignInMethod } from '@/services/auth';
 
-WebBrowser.maybeCompleteAuthSession();
-
-const googleExtra = Constants.expoConfig?.extra?.googleAuth ?? {};
-const normalizeGoogleClientId = (value?: string) => value?.trim().replace(/\/+$/, '') || '';
-const googleConfig = {
-  webClientId: normalizeGoogleClientId(googleExtra.webClientId),
-  iosClientId: normalizeGoogleClientId(googleExtra.iosClientId),
-  androidClientId: normalizeGoogleClientId(googleExtra.androidClientId),
-};
-export const hasGoogleSignIn = !!Platform.select({
-  ios: googleConfig.iosClientId,
-  android: googleConfig.androidClientId,
-  web: googleConfig.webClientId,
-});
-const reversedIos = googleConfig.iosClientId
-  ? `com.googleusercontent.apps.${googleConfig.iosClientId.replace('.apps.googleusercontent.com', '')}`
-  : null;
-const reversedAndroid = googleConfig.androidClientId
-  ? `com.googleusercontent.apps.${googleConfig.androidClientId.replace('.apps.googleusercontent.com', '')}`
-  : null;
+export { hasGoogleSignIn };
 
 type Props = {
   provider: 'google' | 'apple';
@@ -46,31 +24,14 @@ export function SignInMethodRow({ provider, methods, onUpdated, last }: Props) {
   const linked = methods.find(m => m.provider === provider);
   const connected = !!linked;
 
-  const googleRedirectUri = Platform.OS === 'ios' && reversedIos
-    ? `${reversedIos}:/oauthredirect`
-    : Platform.OS === 'android' && reversedAndroid
-      ? `${reversedAndroid}:/oauthredirect`
-      : Platform.OS === 'web'
-        ? makeRedirectUri({ path: 'oauthredirect' })
-        : undefined;
-
-  const [, , promptGoogle] = Google.useIdTokenAuthRequest({
-    webClientId: googleConfig.webClientId || 'unconfigured.apps.googleusercontent.com',
-    iosClientId: googleConfig.iosClientId || 'unconfigured.apps.googleusercontent.com',
-    androidClientId: googleConfig.androidClientId || 'unconfigured.apps.googleusercontent.com',
-    redirectUri: googleRedirectUri,
-    selectAccount: true,
-  });
-
+  const promptGoogle = useGoogleSignIn();
   const name = provider === 'apple' ? 'Apple' : 'Google';
 
   const linkGoogle = async () => {
     setWorking(true);
     try {
-      const result = await promptGoogle();
-      if (result.type !== 'success') { setWorking(false); return; }
-      const idToken = result.params?.id_token || result.authentication?.idToken;
-      if (!idToken) throw new Error(t('auth.providerTokenMissing', { provider: 'Google' }));
+      const idToken = await promptGoogle();
+      if (!idToken) return;
       await Auth.linkMethod('google', { id_token: idToken });
       onUpdated();
     } catch (e: any) {

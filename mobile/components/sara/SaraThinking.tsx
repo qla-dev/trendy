@@ -3,6 +3,7 @@ import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { BarChart3, Bot, Database, ListChecks, ScanSearch, Table2, TrendingUp } from 'lucide-react-native';
 import { useTheme } from '@/theme/ThemeProvider';
+import { markReplyTypography } from '@/components/mark/MarkThinking';
 import { lastThinkingStep, thinkingMessages, thinkingStepInterval } from '@/lib/saraThinking';
 
 const icons = { BarChart3, Bot, Database, ListChecks, ScanSearch, Table2, TrendingUp };
@@ -21,7 +22,7 @@ function Phrase({ text }: { text: string }) {
     loop.start();
     return () => loop.stop();
   }, [opacity, reduced]);
-  return <Animated.Text numberOfLines={1} style={[styles.phrase, { color: colors.muted, opacity }]}>{text}</Animated.Text>;
+  return <Animated.Text style={[styles.phrase, { color: colors.muted, opacity }]}>{text}</Animated.Text>;
 }
 
 export function SaraThinking({ report }: { report: boolean }) {
@@ -59,5 +60,5 @@ export function SaraThinking({ report }: { report: boolean }) {
 const styles = StyleSheet.create({
   rows: { gap: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  phrase: { flexShrink: 1, fontSize: 15, lineHeight: 21 },
+  phrase: { flexShrink: 1, ...markReplyTypography },
 });

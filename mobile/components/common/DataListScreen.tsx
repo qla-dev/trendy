@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { HeaderHeightContext } from 'expo-router/build/react-navigation/elements/Header/HeaderHeightContext';
+import { useNativeIOSHeadersActive } from '@/lib/nativeTabBarPreference';
 import {
   ActivityIndicator, Keyboard, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View,
   type ScrollViewInstance,
@@ -42,6 +44,10 @@ export function DataListScreen({ queryKey, title, kind, load }: {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const bottomPad = useTabScrollPadding();
+  const nativeHeader = useNativeIOSHeadersActive();
+  const headerHeight = useContext(HeaderHeightContext) ?? 0;
+  const [filtersHeight, setFiltersHeight] = useState(0);
+  const offset = nativeHeader ? headerHeight + filtersHeight : 0;
   const screen = screens[kind];
   const scroll = useRef<ScrollViewInstance>(null);
   const [query, setQuery] = useState('');
@@ -87,26 +93,29 @@ export function DataListScreen({ queryKey, title, kind, load }: {
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <AppHeader title={title} onRefresh={() => void refetch()} />
-      <CatalogSearchField rounded value={query} onChangeText={setQuery} placeholder={screen.placeholder} />
-      <CategoryPills
-        items={filters} value={active?.id} allLabel={screen.all} onChange={chooseFilter}
-        renderIcon={(category, color) => {
-          const Icon = kind === 'orders'
-            ? (category.id === 'menu' ? ChevronDown : Building2)
-            : categoryIcons[category.id] ?? ListFilter;
-          return <Icon size={15} color={color} />;
-        }}
-      />
+      <View pointerEvents="box-none" onLayout={event => setFiltersHeight(event.nativeEvent.layout.height)}
+        style={nativeHeader ? [styles.floatingFilters, { top: headerHeight }] : undefined}>
+        <CatalogSearchField rounded value={query} onChangeText={setQuery} placeholder={screen.placeholder} />
+        <CategoryPills
+          items={filters} value={active?.id} allLabel={screen.all} onChange={chooseFilter}
+          renderIcon={(category, color) => {
+            const Icon = kind === 'orders'
+              ? (category.id === 'menu' ? ChevronDown : Building2)
+              : categoryIcons[category.id] ?? ListFilter;
+            return <Icon size={15} color={color} />;
+          }}
+        />
+      </View>
       <ScrollView
         ref={scroll}
         style={styles.screen}
         contentInsetAdjustmentBehavior="never"
-        contentContainerStyle={[styles.content, { paddingBottom: Math.max(bottomPad, insets.bottom + 16) }]}
+        contentContainerStyle={[styles.content, { paddingTop: 4 + offset, paddingBottom: Math.max(bottomPad, insets.bottom + 16) }]}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} tintColor={colors.blue} />}
+        refreshControl={<RefreshControl progressViewOffset={offset} refreshing={isRefetching} onRefresh={() => void refetch()} tintColor={colors.blue} />}
       >
         {error && (
           <View style={styles.error}>
@@ -181,7 +190,8 @@ export function DataListScreen({ queryKey, title, kind, load }: {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingTop: 4, gap: 14 },
+  floatingFilters: { position: 'absolute', left: 0, right: 0, zIndex: 10 },
+  content: { paddingHorizontal: 16, gap: 14 },
   count: { fontSize: 12, fontWeight: '600', marginRight: 5, fontVariant: ['tabular-nums'] },
   empty: { alignItems: 'center' },
   loading: { marginTop: 32 },

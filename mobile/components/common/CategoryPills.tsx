@@ -4,6 +4,7 @@ import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeProvider';
 import { GlassPanel } from './GlassPanel';
+import { useLiquidGlassActive } from '@/lib/nativeTabBarPreference';
 
 export function CategoryPills<T extends { id: string; name: string }>({
   items, value, allLabel, onChange, renderIcon, inBottomSheet = false,
@@ -16,6 +17,7 @@ export function CategoryPills<T extends { id: string; name: string }>({
   inBottomSheet?: boolean;
 }) {
   const { colors, resolvedMode } = useTheme();
+  const glass = useLiquidGlassActive();
   const HorizontalScroll = inBottomSheet ? GestureScrollView : ScrollView;
 
   return (
@@ -26,7 +28,8 @@ export function CategoryPills<T extends { id: string; name: string }>({
         const tint = selected ? colors.blue : undefined;
         const foreground = selected ? (resolvedMode === 'dark' ? '#151517' : '#FFFFFF') : colors.text;
         return (
-          <GlassPanel key={item?.id ?? 'all'} interactive radius={20} tintColor={tint} fallbackColor={tint}>
+          <GlassPanel key={item?.id ?? 'all'} interactive radius={20} tintColor={tint} fallbackColor={tint}
+            style={glass ? undefined : { borderWidth: 1, borderColor: selected ? colors.blue : colors.text + '30' }}>
             <Pressable accessibilityRole="button" accessibilityState={{ selected }}
               onPress={() => {
                 void Haptics.selectionAsync();

@@ -20,19 +20,21 @@ function IosTabs() {
       labelVisibilityMode="labeled"
       screenListeners={TAB_SCREEN_LISTENERS}
     >
-      <NativeTabs.Trigger name="index">
+      <NativeTabs.Trigger name="(orders)" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon sf={{ default: 'cart', selected: 'cart.fill' } as any} />
         <NativeTabs.Trigger.Label>Narudžbe</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="ai-skenovi">
+      <NativeTabs.Trigger name="ai-skenovi" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon sf={{ default: 'doc.text.viewfinder', selected: 'doc.text.viewfinder' } as any} />
         <NativeTabs.Trigger.Label>AI skenovi</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="nalozi">
+      <NativeTabs.Trigger name="nalozi" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon sf={{ default: 'list.clipboard', selected: 'list.clipboard.fill' } as any} />
         <NativeTabs.Trigger.Label>Nalozi</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="sara" role="search" disableAutomaticSearchActivation prominent>
+      {/* Emit tabPress without selecting a tab behind the modal, so X returns to the current list. */}
+      <NativeTabs.Trigger name="sara" role="search" disableAutomaticSearchActivation prominent disabled
+        listeners={{ tabPress: () => router.navigate('/sara-chat') }}>
         <NativeTabs.Trigger.Icon sf={{ default: 'sparkles', selected: 'sparkles' } as any} />
         <NativeTabs.Trigger.Label>Sara</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
@@ -47,13 +49,13 @@ function FallbackTabs() {
       screenOptions={{ headerShown: false }}
       tabBar={props => <FallbackTabBar {...props} />}
     >
-      <Tabs.Screen name="index" options={{ title: 'Narudžbe', tabBarIcon: ({ color, size }) => <ShoppingCart color={color} size={size} /> }} />
+      <Tabs.Screen name="(orders)" options={{ title: 'Narudžbe', tabBarIcon: ({ color, size }) => <ShoppingCart color={color} size={size} /> }} />
       <Tabs.Screen name="ai-skenovi" options={{ title: 'AI skenovi', tabBarIcon: ({ color, size }) => <ScanLine color={color} size={size} /> }} />
       <Tabs.Screen name="nalozi" options={{ title: 'Nalozi', tabBarIcon: ({ color, size }) => <ClipboardList color={color} size={size} /> }} />
       <Tabs.Screen
         name="sara"
         options={{ title: 'Sara', tabBarIcon: ({ color, size }) => <Sparkles color={color} size={size} /> }}
-        listeners={{ tabPress: e => { e.preventDefault(); router.push('/sara-chat'); } }}
+        listeners={{ tabPress: e => { e.preventDefault(); router.navigate('/sara-chat'); } }}
       />
     </Tabs>
   );

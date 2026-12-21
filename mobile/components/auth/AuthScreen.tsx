@@ -1,12 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Trans } from 'react-i18next';
 import { ActivityIndicator, Alert, Animated, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
-import * as Google from 'expo-auth-session/providers/google';
-import { makeRedirectUri } from 'expo-auth-session';
 import * as Haptics from 'expo-haptics';
-import * as WebBrowser from 'expo-web-browser';
-import Constants from 'expo-constants';
+import { hasGoogleSignIn, useGoogleSignIn } from '@/hooks/useGoogleSignIn';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Reanimated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
@@ -23,32 +20,6 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { Auth } from '@/services/auth';
 import { playClickSound } from '@/lib/sound';
 import { UserRound } from 'lucide-react-native';
-
-const googleExtra = Constants.expoConfig?.extra?.googleAuth ?? {};
-const normalizeGoogleClientId = (value?: string) => value?.trim().replace(/\/+$/, '') || '';
-const googleConfig = {
-  webClientId: normalizeGoogleClientId(googleExtra.webClientId),
-  iosClientId: normalizeGoogleClientId(googleExtra.iosClientId),
-  androidClientId: normalizeGoogleClientId(googleExtra.androidClientId),
-};
-const platformClientId = Platform.select({
-  ios: googleConfig.iosClientId,
-  android: googleConfig.androidClientId,
-  web: googleConfig.webClientId,
-});
-const googleRequestConfig = {
-  webClientId: googleConfig.webClientId || 'unconfigured.apps.googleusercontent.com',
-  iosClientId: googleConfig.iosClientId || 'unconfigured.apps.googleusercontent.com',
-  androidClientId: googleConfig.androidClientId || 'unconfigured.apps.googleusercontent.com',
-};
-const reversedGoogleClientId = googleConfig.iosClientId
-  ? `com.googleusercontent.apps.${googleConfig.iosClientId.replace('.apps.googleusercontent.com', '')}`
-  : null;
-const reversedAndroidGoogleClientId = googleConfig.androidClientId
-  ? `com.googleusercontent.apps.${googleConfig.androidClientId.replace('.apps.googleusercontent.com', '')}`
-  : null;
-
-WebBrowser.maybeCompleteAuthSession();
 
 const loginGradient = ['#555557', '#2C2C2E', '#141415'] as const;
 
@@ -97,24 +68,12 @@ export function AuthScreen() {
       ? Math.max(0, providerFooterHeight.value - Math.abs(keyboardHeight.value))
       : undefined,
   }));
-  const processedGoogleToken = useRef<string | null>(null);
   const passwordRef = useRef<any>(null);
   const transitionX = useRef(new Animated.Value(width)).current;
-  const googleRedirectUri = Platform.OS === 'ios' && reversedGoogleClientId
-    ? `${reversedGoogleClientId}:/oauthredirect`
-    : Platform.OS === 'android' && reversedAndroidGoogleClientId
-      ? `${reversedAndroidGoogleClientId}:/oauthredirect`
-      : Platform.OS === 'web'
-        ? makeRedirectUri({ path: 'oauthredirect' })
-        : undefined;
-  const [, googleResponse, promptGoogleSignIn] = Google.useIdTokenAuthRequest({
-    ...googleRequestConfig,
-    redirectUri: googleRedirectUri,
-    selectAccount: true,
-  });
+  const promptGoogleSignIn = useGoogleSignIn();
   const primaryProvider = Platform.OS === 'ios' ? 'apple' : 'google';
   const providers: ('apple' | 'google')[] = Platform.OS === 'ios' ? ['apple'] : [];
-  if (platformClientId) providers.push('google');
+  if (hasGoogleSignIn) providers.push('google');
   const providerLabel = (provider: 'apple' | 'google') => t('auth.continueProvider', { provider: provider === 'apple' ? 'Apple' : 'Google' });
   const providerIcon = (provider: 'apple' | 'google', color: string) => provider === 'apple'
     ? <AppleIcon color={color} />
@@ -156,21 +115,25 @@ export function AuthScreen() {
     void openLegalPage('privacy', language).catch(() => Alert.alert(t('legal.openFailed')));
   };
 
+  const consent = (
+    <Pressable accessibilityRole="link" accessibilityLabel={t('auth.privacyLink')}
+      onPress={openPrivacy} style={({ pressed }) => [a.consentRow, pressed && { opacity: .55 }]}>
+      <Text style={[a.consentText, { color: colors.secondaryText }]}>
+        <Trans i18nKey="auth.consent" components={{ policy: <Text style={{ color: colors.text, fontWeight: '700' }} /> }} />
+      </Text>
+    </Pressable>
+  );
+
   const handleSignIn = async (provider: 'apple' | 'google') => {
     Keyboard.dismiss();
     try {
       setPromptingProvider(provider);
       if (provider === 'google') {
-        if (!platformClientId) {
-          throw new Error(t('auth.providerNotConfigured', { provider: 'Google' }));
-        }
-        const result = await promptGoogleSignIn();
+        const idToken = await promptGoogleSignIn();
+        if (!idToken) return showAuthCancelled();
         setPromptingProvider(null);
-        if (result.type === 'success') {
-          setSigningInProvider('google');
-        } else if (result.type === 'cancel' || result.type === 'dismiss') {
-          showAuthCancelled();
-        }
+        setSigningInProvider('google');
+        await finishSignIn(await Auth.google(idToken));
         return;
       }
 
@@ -224,30 +187,6 @@ export function AuthScreen() {
       setLoginError(error instanceof ApiError && error.status !== 422 ? error.message : t('auth.checkCredentials'));
     }
   };
-
-  useEffect(() => {
-    if (!googleResponse) return;
-    if (googleResponse.type !== 'success') {
-      setPromptingProvider(null);
-      setSigningInProvider(null);
-      return;
-    }
-    const idToken = googleResponse.params?.id_token || googleResponse.authentication?.idToken;
-    if (!idToken) {
-      showAuthError(new Error(t('auth.providerTokenMissing', { provider: 'Google' })));
-      return;
-    }
-    if (processedGoogleToken.current === idToken) return;
-    setPromptingProvider(null);
-    setSigningInProvider('google');
-    processedGoogleToken.current = idToken;
-    void Auth.google(idToken)
-      .then(finishSignIn)
-      .catch(error => {
-        processedGoogleToken.current = null;
-        showAuthError(error);
-      });
-  }, [googleResponse]);
 
   if (showEmailLogin) {
     return (
@@ -303,6 +242,7 @@ export function AuthScreen() {
               onPress={() => void handleEmailLogin()}
               full
             />
+            {consent}
             {providers.length > 0 && <View>
               <View style={a.divider}>
                 <View style={[a.dividerLine, { backgroundColor: colors.separator }]} />
@@ -343,16 +283,6 @@ export function AuthScreen() {
           <LoginBrand />
         </View>
         <View style={a.loginFooter}>
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel={t('auth.privacyLink')}
-            onPress={openPrivacy}
-            style={({ pressed }) => [a.consentRow, pressed && { opacity: .55 }]}
-          >
-            <Text style={a.consentText}>
-              <Trans i18nKey="auth.consent" components={{ policy: <Text style={a.consentLink} /> }} />
-            </Text>
-          </Pressable>
           <View style={[a.sheet, {
             backgroundColor: colors.card,
             marginHorizontal: -18,
@@ -371,6 +301,7 @@ export function AuthScreen() {
               icon={<UserRound size={18} color={providers.length ? colors.blue : resolvedMode === 'dark' ? '#000000' : '#FFFFFF'} />}
               onPress={() => { void Haptics.selectionAsync(); setShowEmailLogin(true); }}
             />
+            {consent}
             <LegalLinks />
           </View>
         </View>
@@ -397,7 +328,7 @@ const a = StyleSheet.create({
   brand: { alignItems: 'center', gap: 10, maxWidth: '100%' },
   title: { color: '#FFFFFF', fontFamily: 'FacebookSansBold', fontSize: 46, letterSpacing: -1.3 },
   subtitle: { color: '#DEDEE0', fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  loginFooter: { gap: 4 },
+  loginFooter: { flexShrink: 0 },
   emailContent: { flexGrow: 1 },
   emailBrand: { alignItems: 'center', justifyContent: 'center', flex: 1, paddingHorizontal: 18, paddingBottom: 20 },
   sheet: { backgroundColor: '#fff', borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 19, gap: 11, shadowColor: '#000', shadowOpacity: .3, shadowRadius: 28, shadowOffset: { width: 0, height: 15 } },
@@ -408,9 +339,8 @@ const a = StyleSheet.create({
   providerCell: { flex: 1 },
   providerFooter: { overflow: 'hidden' },
   providerFooterContent: { flexShrink: 0, paddingTop: 11 },
-  consentRow: { minHeight: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
-  consentText: { color: '#C7C7CC', textAlign: 'center', fontSize: 10, lineHeight: 15 },
-  consentLink: { color: '#FFFFFF', fontWeight: '800' },
+  consentRow: { minHeight: 26, marginTop: -8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  consentText: { textAlign: 'center', fontSize: 11, lineHeight: 15 },
   transition: { zIndex: 100, alignItems: 'center', justifyContent: 'center' },
   suiteText: { color: '#AEAEB2', fontSize: 13, fontFamily: 'FacebookSansBold' },
   trendyText: { color: '#E5E5EA' },

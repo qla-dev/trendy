@@ -19,7 +19,6 @@ class MobileLoginTest extends TestCase
         config([
             'database.default' => 'mysql',
             'database.connections.mysql' => ['driver' => 'sqlite', 'database' => ':memory:'],
-            'services.google.client_ids' => ['enalog-test'],
         ]);
         DB::purge('mysql');
         DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT, username TEXT,
@@ -39,6 +38,7 @@ class MobileLoginTest extends TestCase
 
     public function test_external_identity_cannot_create_a_business_account(): void
     {
+        config(['services.google.client_ids' => ['enalog-test']]);
         Http::fake(['*' => Http::response([
             'aud' => 'enalog-test', 'sub' => 'external', 'exp' => time() + 120,
             'email' => 'external@example.com', 'email_verified' => true,
@@ -46,6 +46,27 @@ class MobileLoginTest extends TestCase
         $this->postJson('/api/auth/google', ['id_token' => 'fixture'])->assertForbidden();
         $this->assertDatabaseCount('users', 0);
         $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_only_the_public_enalog_clients_can_sign_in_an_existing_google_user(): void
+    {
+        $clients = json_decode(file_get_contents(base_path('mobile/app.json')), true)['expo']['extra']['googleAuth'];
+        $this->assertEqualsCanonicalizing([$clients['iosClientId'], $clients['webClientId']], config('services.google.client_ids'));
+        $user = User::create(['name' => 'Test', 'email' => 'test@example.com', 'password' => Hash::make('example')]);
+        $payload = ['sub' => 'test-google', 'exp' => time() + 120, 'email' => $user->email, 'email_verified' => true];
+        Http::fake(['*' => Http::sequence()
+            ->push(['aud' => 'another-client'] + $payload)
+            ->push(['aud' => $clients['iosClientId']] + $payload)
+            ->push(['aud' => $clients['webClientId']] + $payload)]);
+
+        $this->postJson('/api/auth/google', ['id_token' => 'wrong-audience'])->assertUnauthorized();
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+        foreach (['ios', 'web'] as $platform) {
+            $this->postJson('/api/auth/google', ['id_token' => $platform])
+                ->assertOk()->assertJsonPath('data.user.id', $user->id)->assertJsonStructure(['data' => ['token']]);
+        }
+        $this->assertSame('test-google', $user->fresh()->google_id);
+        $this->assertDatabaseCount('users', 1);
     }
 
     public function test_one_field_accepts_email_or_username_and_accounts_without_email(): void

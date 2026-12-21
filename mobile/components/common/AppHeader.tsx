@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { RotateCw, UserRound } from 'lucide-react-native';
-import TabHeader from '@/components/common/TabHeader';
+import { FallbackTabHeader } from '@/components/common/TabHeader';
+import { useScreenHeader } from '@/hooks/useScreenHeader';
 import { useTheme } from '@/theme/ThemeProvider';
 
 /**
@@ -13,9 +14,16 @@ import { useTheme } from '@/theme/ThemeProvider';
  */
 export function AppHeader({ title, onRefresh }: { title: string; onRefresh?: () => void }) {
   const { colors } = useTheme();
+  const profile = () => router.navigate('/profil');
+  useScreenHeader({
+    title,
+    left: onRefresh ? [{ identifier: 'refresh', sfSymbol: 'arrow.clockwise', accessibilityLabel: 'Osvježi', onPress: onRefresh }] : [],
+    right: [{ identifier: 'profile', sfSymbol: 'person', accessibilityLabel: 'Račun', onPress: profile }],
+    nativeOptions: { headerLargeTitleEnabled: false, headerTransparent: true, headerShadowVisible: false },
+  });
 
   return (
-    <TabHeader
+    <FallbackTabHeader
       title={title}
       left={onRefresh ? [{
         icon: <RotateCw size={20} color={colors.blue} />,
@@ -25,7 +33,7 @@ export function AppHeader({ title, onRefresh }: { title: string; onRefresh?: () 
       right={[{
         icon: <UserRound size={21} color={colors.blue} />,
         accessibilityLabel: 'Račun',
-        onPress: () => router.push('/profil'),
+        onPress: profile,
       }]}
     />
   );

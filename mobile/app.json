@@ -18,7 +18,7 @@
         "NSMicrophoneUsageDescription": "eNalog koristi mikrofon za glasovne poruke.",
         "NSPhotoLibraryUsageDescription": "Odaberite sliku dokumenta za obradu u eNalogu."
       },
-      "buildNumber": "2",
+      "buildNumber": "3",
       "bitcode": false
     },
     "android": {
@@ -96,11 +96,11 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#000000",
-          "image": "./assets/splash-icon.png",
-          "imageWidth": 160,
+          "backgroundColor": "#2C2C2E",
+          "image": "./assets/enalog-foreground.png",
+          "imageWidth": 274,
           "dark": {
-            "backgroundColor": "#000000"
+            "backgroundColor": "#2C2C2E"
           }
         }
       ],
@@ -123,6 +123,10 @@
     "scheme": "enalog",
     "owner": "kulasinn",
     "extra": {
+      "googleAuth": {
+        "iosClientId": "235202093780-feojgjgetngs3m2etu61i7pufkjf5k0c.apps.googleusercontent.com",
+        "webClientId": "235202093780-r4idgg7ejuoj6aklj3idc2aq7j690vq2.apps.googleusercontent.com"
+      },
       "router": {
         "asyncRoutes": {
           "web": true

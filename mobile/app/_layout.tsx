@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { Image, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
@@ -75,10 +76,18 @@ function RootStack() {
   );
 }
 
+function LaunchScreen() {
+  return (
+    <View style={{ flex: 1, backgroundColor: '#2C2C2E', alignItems: 'center', justifyContent: 'center' }}>
+      <Image accessibilityLabel="eNalog" source={require('../assets/enalog-foreground.png')} style={{ width: 274, height: 274 }} />
+    </View>
+  );
+}
+
 function AuthGate() {
   const { authenticated, ready } = useAuth();
 
-  if (!ready) return null;
+  if (!ready) return <LaunchScreen />;
   if (!authenticated) return <AuthScreen />;
 
   return (
@@ -95,7 +104,7 @@ export default function RootLayout() {
     FacebookSansBold: require('../assets/fonts/FacebookSansBold.ttf'),
   });
 
-  if (!fontsLoaded) return null;
+  if (!fontsLoaded) return <LaunchScreen />;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import { router } from 'expo-router';
-import { BarChart3, ChartArea, ChartColumnStacked, ChartLine, ChartPie, Check, History, X } from 'lucide-react-native';
+import { History, Table2, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useLanguage } from '@/context/LanguageContext';
 import { MarkComposer } from '@/components/mark/MarkComposer';
 import { markReplyTypography } from '@/components/mark/MarkThinking';
-import TabHeader from '@/components/common/TabHeader';
+import { FallbackTabHeader } from '@/components/common/TabHeader';
+import { useScreenHeader } from '@/hooks/useScreenHeader';
+import { HeaderHeightContext } from 'expo-router/build/react-navigation/elements/Header/HeaderHeightContext';
 import { CustomBottomSheet } from '@/components/common/Sheets';
 import { Enalog, type SaraChatMessage, type SaraConversationSummary } from '@/services/enalog';
 import { ApiError } from '@/lib/api';
@@ -17,12 +19,9 @@ import { saraSuggestions } from '@/lib/saraSuggestions';
 import { SaraSuggestions } from './SaraSuggestions';
 import { SaraThinking } from './SaraThinking';
 import { SaraChartFigure } from './SaraChartFigure';
-import { chartKinds, chartQuestion, type ChartKind } from '@/lib/saraCharts';
+import { SaraAnswer } from './SaraAnswer';
 
 type ChatMessage = SaraChatMessage & { id: number; failed?: boolean };
-
-const chartIcons = { bar: BarChart3, line: ChartLine, area: ChartArea, stacked: ChartColumnStacked, doughnut: ChartPie };
-const trendPrompt = 'Uporedi broj otvorenih radnih naloga po mjesecu u posljednjih šest završenih mjeseci. Prikaži grafikon i istakni najveću promjenu.';
 
 /** RFC-4122 v4, so it passes the backend's `uuid` validation rule. No native crypto needed. */
 const newConversationId = () =>
@@ -41,8 +40,6 @@ export function SaraChat() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(false);
-  const [chartMenu, setChartMenu] = useState(false);
-  const [chartKind, setChartKind] = useState<ChartKind>();
   const [composerHeight, setComposerHeight] = useState(120);
   const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
   const threadSpace = useAnimatedStyle(() => ({
@@ -66,7 +63,7 @@ export function SaraChat() {
   }, []);
 
   const send = useCallback(async (prompt?: string) => {
-    const text = chartQuestion(prompt ?? input, chartKind);
+    const text = (prompt ?? input).trim();
     if (!text || text.length > 3500 || busy || request.current) return;
     const controller = new AbortController();
     request.current = controller;
@@ -77,7 +74,6 @@ export function SaraChat() {
     scrollToEnd();
     setBusy(true);
     setReport(false);
-    setChartKind(undefined);
     try {
       const reply = await Enalog.saraChat(conversationId.current, [{ role: 'user', content: text }], controller.signal, () => {
         if (request.current === controller && !controller.signal.aborted) setReport(true);
@@ -98,7 +94,7 @@ export function SaraChat() {
         scrollToEnd();
       }
     }
-  }, [busy, input, chartKind, scrollToEnd, t]);
+  }, [busy, input, scrollToEnd, t]);
 
   const openHistory = useCallback(async () => {
     Keyboard.dismiss();
@@ -117,7 +113,6 @@ export function SaraChat() {
     request.current?.abort();
     request.current = null;
     setBusy(false);
-    setChartKind(undefined);
     setInput('');
     conversationId.current = newConversationId();
     setMessages([]);
@@ -129,7 +124,6 @@ export function SaraChat() {
     const controller = new AbortController();
     request.current = controller;
     setHistoryOpen(false);
-    setChartKind(undefined);
     setBusy(true);
     try {
       const detail = await Enalog.conversation(id, controller.signal);
@@ -164,9 +158,7 @@ export function SaraChat() {
     histTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
     histDate: { color: colors.muted, fontSize: 12.5, marginTop: 2 },
     histNote: { color: colors.muted, fontSize: 14, textAlign: 'center', paddingVertical: 20 },
-    chartChoice: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
-    chartPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5,
-      borderRadius: 999, backgroundColor: chartKind ? colors.blue : colors.input },
+    tableAction: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
     newBtn: { backgroundColor: colors.blue, borderRadius: 14, paddingVertical: 13, alignItems: 'center' },
     newBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   });
@@ -175,10 +167,21 @@ export function SaraChat() {
   const last = messages[messages.length - 1];
   const suggestions = last?.role === 'assistant' ? last.suggestions : undefined;
   const showSuggestions = () => { Keyboard.dismiss(); setSuggestionsOpen(true); };
-  const showCharts = () => { Keyboard.dismiss(); setSuggestionsOpen(false); setChartMenu(true); };
-  const chartTint = chartKind ? colors.card : colors.text;
-  const ChartIcon = chartKind ? chartIcons[chartKind] : BarChart3;
-  const tooLong = chartQuestion(input, chartKind).length > 3500;
+  const tooLong = input.trim().length > 3500;
+  const close = () => {
+    Keyboard.dismiss();
+    request.current?.abort();
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  };
+  const headerHeight = useContext(HeaderHeightContext) ?? 0;
+  const nativeHeader = useScreenHeader({
+    title: 'Sara',
+    left: [{ identifier: 'history', sfSymbol: 'clock.arrow.circlepath', accessibilityLabel: t('history.title'), onPress: openHistory }],
+    right: [{ identifier: 'close', sfSymbol: 'xmark', accessibilityLabel: t('common.close'), onPress: close }],
+    nativeOptions: { headerLargeTitleEnabled: false, headerBackVisible: false, headerTransparent: true,
+      headerShadowVisible: false, headerStyle: undefined, headerLeft: undefined },
+  });
   const choose = (prompt: string) => {
     setSuggestionsOpen(false);
     Keyboard.dismiss();
@@ -187,15 +190,15 @@ export function SaraChat() {
 
   return (
     <View style={styles.screen}>
-      <TabHeader
+      <FallbackTabHeader
         title="Sara"
         left={[{ icon: <History size={21} color={colors.blue} />, accessibilityLabel: t('history.title'), onPress: () => void openHistory() }]}
-        right={[{ icon: <X size={22} color={colors.blue} />, accessibilityLabel: t('common.close'), onPress: () => router.back() }]}
+        right={[{ icon: <X size={22} color={colors.blue} />, accessibilityLabel: t('common.close'), onPress: close }]}
       />
 
       <Animated.View style={[styles.thread, threadSpace]}>
         {empty ? (
-          <ScrollView contentContainerStyle={styles.empty} keyboardShouldPersistTaps="handled"
+          <ScrollView contentContainerStyle={[styles.empty, nativeHeader && { paddingTop: headerHeight + 16 }]} keyboardShouldPersistTaps="handled"
             contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false} bounces={false}>
             <SaraSuggestions initial onSelect={choose} disabled={busy} />
           </ScrollView>
@@ -204,7 +207,7 @@ export function SaraChat() {
             key="sara-thread"
             ref={scrollRef}
             style={{ flex: 1 }}
-            contentContainerStyle={styles.content}
+            contentContainerStyle={[styles.content, nativeHeader && { paddingTop: headerHeight + 12 }]}
             contentInsetAdjustmentBehavior="never"
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
@@ -220,9 +223,9 @@ export function SaraChat() {
               const mine = message.role === 'user';
               return (
                 <View key={message.id} style={mine ? [styles.bubble, styles.mine] : styles.answer}>
-                  {!!message.content && <Text style={mine ? styles.mineText : [styles.hisText, message.failed && styles.failed]}>
-                    {message.content}
-                  </Text>}
+                  {!mine && !message.failed
+                    ? <SaraAnswer content={message.content} />
+                    : <Text style={mine ? styles.mineText : [styles.hisText, styles.failed]}>{message.content}</Text>}
                   {!mine && message.charts?.map((chart, index) => <SaraChartFigure key={index} chart={chart} />)}
                 </View>
               );
@@ -242,52 +245,26 @@ export function SaraChat() {
         onSkills={showSuggestions}
         onSkillDetails={showSuggestions}
         above={tooLong ? (
-          <Text accessibilityRole="alert" style={{ color: colors.red, padding: 12 }}>Skrati pitanje na najviše 3500 znakova, uključujući zahtjev za grafikon.</Text>
+          <Text accessibilityRole="alert" style={{ color: colors.red, padding: 12 }}>Skrati pitanje na najviše 3500 znakova.</Text>
         ) : empty ? undefined : (
           <SaraSuggestions key={last?.id} suggestions={suggestions} onSelect={choose} disabled={busy} />
         )}
         skillLabel="Sara"
-        modePills={
-          <Pressable accessibilityRole="button" accessibilityLabel="Grafikon" accessibilityState={{ selected: !!chartKind }}
-            disabled={busy} onPress={showCharts} style={styles.chartPill}>
-            <ChartIcon size={14} color={chartTint} />
-            <Text style={{ color: chartTint, fontSize: 12, fontWeight: '700' }}>{chartKind ? chartKinds[chartKind] : 'Grafikon'}</Text>
-          </Pressable>
-        }
         busy={busy}
         canSend={!busy && !tooLong}
         canSpeak={false}
         onHeight={setComposerHeight}
       />
 
-      <CustomBottomSheet open={chartMenu} onClose={() => setChartMenu(false)} title="Napravi grafikon" scrollable snapPoints={['75%']}>
-        <Text style={styles.histDate}>Odaberi prikaz pa napiši šta želiš uporediti.</Text>
-        {(Object.keys(chartKinds) as ChartKind[]).map(kind => {
-          const Icon = chartIcons[kind];
-          return (
-            <Pressable key={kind} accessibilityRole="button" accessibilityState={{ selected: chartKind === kind }}
-              style={styles.chartChoice} onPress={() => { setChartKind(kind === chartKind ? undefined : kind); setChartMenu(false); }}>
-              <Icon size={20} color={colors.blue} />
-              <Text style={[styles.histTitle, { flex: 1 }]}>{chartKinds[kind]}</Text>
-              {chartKind === kind && <Check size={18} color={colors.blue} />}
-            </Pressable>
-          );
-        })}
-        {chartKind && <Pressable accessibilityRole="button" style={styles.chartChoice}
-          onPress={() => { setChartKind(undefined); setChartMenu(false); }}>
-          <X size={18} color={colors.secondaryText} /><Text style={styles.histTitle}>Ukloni odabir</Text>
-        </Pressable>}
-        <Pressable accessibilityRole="button" style={styles.histRow} onPress={() => {
-          setChartMenu(false); setChartKind('line'); if (!input.trim()) setInput(trendPrompt);
-        }}>
-          <Text style={styles.histTitle}>Mjesečni trend proizvodnje</Text>
-          <Text style={styles.histDate}>{trendPrompt}</Text>
-        </Pressable>
-      </CustomBottomSheet>
-
       <CustomBottomSheet open={suggestionsOpen} onClose={() => setSuggestionsOpen(false)} title="Prijedlozi" scrollable>
-        <Pressable accessibilityRole="button" style={styles.chartChoice} disabled={busy} onPress={showCharts}>
-          <BarChart3 size={20} color={colors.blue} /><Text style={styles.histTitle}>Napravi grafikon</Text>
+        <Pressable accessibilityRole="button" style={styles.tableAction} disabled={busy}
+          onPress={() => {
+            setSuggestionsOpen(false);
+            if (input.trim()) setInput(input.trim() + '\nPrikaži rezultate u tabeli.');
+            else if (last?.role === 'assistant' && !last.failed) choose('Prikaži podatke iz prethodnog odgovora u tabeli.');
+            else setInput('Prikaži u tabeli ');
+          }}>
+          <Table2 size={20} color={colors.blue} /><Text style={styles.histTitle}>Prikaži u tabeli</Text>
         </Pressable>
         {saraSuggestions(suggestions).map(choice => (
           <Pressable key={choice.prompt} accessibilityRole="button" disabled={busy}

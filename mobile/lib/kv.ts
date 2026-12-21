@@ -8,6 +8,8 @@ import { createMMKV } from 'react-native-mmkv';
 export type KV = {
   getString(key: string): string | undefined;
   getBoolean(key: string): boolean | undefined;
+  getNumber(key: string): number | undefined;
+  addOnValueChangedListener(listener: (key: string) => void): { remove(): void };
   set(key: string, value: string | boolean | number): void;
   remove(key: string): void;
   getAllKeys(): string[];

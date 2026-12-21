@@ -7,6 +7,8 @@ import type { KV } from './kv';
  */
 export type { KV } from './kv';
 
+const listeners = new Map<string, Set<(key: string) => void>>();
+
 export function createKV(id: string): KV {
   const prefix = `${id}:`;
   const safe = typeof localStorage !== 'undefined';
@@ -22,11 +24,25 @@ export function createKV(id: string): KV {
       const value = localStorage.getItem(prefix + key);
       return value === null ? undefined : value === 'true';
     },
+    getNumber(key) {
+      const value = safe ? localStorage.getItem(prefix + key) : null;
+      return value !== null && Number.isFinite(Number(value)) ? Number(value) : undefined;
+    },
+    addOnValueChangedListener(listener) {
+      const group = listeners.get(id) ?? new Set();
+      listeners.set(id, group);
+      group.add(listener);
+      return { remove: () => { group.delete(listener); } };
+    },
     set(key, value) {
-      if (safe) localStorage.setItem(prefix + key, String(value));
+      if (!safe) return;
+      localStorage.setItem(prefix + key, String(value));
+      listeners.get(id)?.forEach(listener => listener(key));
     },
     remove(key) {
-      if (safe) localStorage.removeItem(prefix + key);
+      if (!safe) return;
+      localStorage.removeItem(prefix + key);
+      listeners.get(id)?.forEach(listener => listener(key));
     },
     getAllKeys() {
       if (!safe) return [];

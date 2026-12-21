@@ -22,7 +22,7 @@ export function HeaderCircleButton({ children, onPress, hapticOnPress = true, ..
       onPress={onPress && hapticOnPress ? event => { void Haptics.selectionAsync().catch(() => {}); onPress(event); } : onPress}
       style={glass ? undefined : ({ pressed }) => [
         styles.button,
-        { backgroundColor: fill },
+        { backgroundColor: fill, borderColor: colors.text + (resolvedMode === 'dark' ? '54' : '33'), borderWidth: 1 },
         pressed && styles.pressed,
         props.disabled && styles.disabled,
       ]}

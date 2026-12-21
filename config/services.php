@@ -40,12 +40,10 @@ return [
 
     // Only accept tokens issued to an eNalog client.
     'google' => [
-        'client_ids' => array_values(array_unique(array_filter([
-            ...array_map('trim', explode(',', (string) env('GOOGLE_CLIENT_IDS', ''))),
-            trim((string) env('GOOGLE_WEB_CLIENT_ID', '')),
-            trim((string) env('GOOGLE_IOS_CLIENT_ID', '')),
-            trim((string) env('GOOGLE_ANDROID_CLIENT_ID', '')),
-        ]))),
+        'client_ids' => [
+            '235202093780-feojgjgetngs3m2etu61i7pufkjf5k0c.apps.googleusercontent.com',
+            '235202093780-r4idgg7ejuoj6aklj3idc2aq7j690vq2.apps.googleusercontent.com',
+        ],
     ],
 
     'apple' => [
