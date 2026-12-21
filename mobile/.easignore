@@ -7,3 +7,13 @@ ios
 android
 .expo
 dist
+dist-preview
+dist-web
+_shots
+targets/widget
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.mobileprovision

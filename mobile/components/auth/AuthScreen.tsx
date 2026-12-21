@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Trans } from 'react-i18next';
-import { ActivityIndicator, Alert, Animated, Easing, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Google from 'expo-auth-session/providers/google';
 import { makeRedirectUri } from 'expo-auth-session';
@@ -13,7 +13,6 @@ import Reanimated, { useAnimatedStyle, useSharedValue } from 'react-native-reani
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
 import { AppleIcon, GoogleIcon } from '@/components/auth/SocialIcons';
-import { LoginParticles } from '@/components/auth/LoginParticles';
 import { AppButton } from '@/components/common/AppButton';
 import { LegalLinks } from '@/components/common/LegalLinks';
 import { useLanguage } from '@/context/LanguageContext';
@@ -30,6 +29,11 @@ const googleConfig = {
   iosClientId: normalizeGoogleClientId(googleExtra.iosClientId),
   androidClientId: normalizeGoogleClientId(googleExtra.androidClientId),
 };
+const platformClientId = Platform.select({
+  ios: googleConfig.iosClientId,
+  android: googleConfig.androidClientId,
+  web: googleConfig.webClientId,
+});
 const googleRequestConfig = {
   webClientId: googleConfig.webClientId || 'unconfigured.apps.googleusercontent.com',
   iosClientId: googleConfig.iosClientId || 'unconfigured.apps.googleusercontent.com',
@@ -43,6 +47,25 @@ const reversedAndroidGoogleClientId = googleConfig.androidClientId
   : null;
 
 WebBrowser.maybeCompleteAuthSession();
+
+const loginGradient = ['#555557', '#2C2C2E', '#141415'] as const;
+
+function LoginBrand() {
+  const { t } = useLanguage();
+
+  return (
+    <View style={a.brand}>
+      <Text style={a.title} accessibilityRole="header">eNalog</Text>
+      <Text style={a.subtitle}>{t('auth.tagline')}</Text>
+      <Text style={a.suiteText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
+        <Text style={a.trendyText}>Trendy CNC</Text>
+        <Text> · </Text>
+        <Text style={a.qlaText}>qla</Text>
+        <Text style={a.devText}>.dev</Text>
+      </Text>
+    </View>
+  );
+}
 
 export function AuthScreen() {
   const { signIn } = useAuth();
@@ -79,7 +102,8 @@ export function AuthScreen() {
     selectAccount: true,
   });
   const primaryProvider = Platform.OS === 'ios' ? 'apple' : 'google';
-  const providers = Platform.OS === 'ios' ? (['apple', 'google'] as const) : (['google'] as const);
+  const providers: ('apple' | 'google')[] = Platform.OS === 'ios' ? ['apple'] : [];
+  if (platformClientId) providers.push('google');
   const providerLabel = (provider: 'apple' | 'google') => t('auth.continueProvider', { provider: provider === 'apple' ? 'Apple' : 'Google' });
   const providerIcon = (provider: 'apple' | 'google', color: string) => provider === 'apple'
     ? <AppleIcon color={color} />
@@ -126,11 +150,6 @@ export function AuthScreen() {
     try {
       setPromptingProvider(provider);
       if (provider === 'google') {
-        const platformClientId = Platform.OS === 'ios'
-          ? googleConfig.iosClientId
-          : Platform.OS === 'android'
-            ? googleConfig.androidClientId
-            : googleConfig.webClientId;
         if (!platformClientId) {
           throw new Error(t('auth.providerNotConfigured', { provider: 'Google' }));
         }
@@ -220,26 +239,15 @@ export function AuthScreen() {
 
   if (showEmailLogin) {
     return (
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, backgroundColor: colors.card }}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[a.screen, { backgroundColor: colors.card }]}>
         <ScrollView
           contentContainerStyle={a.emailContent}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
-          <LinearGradient colors={['#11182A', '#080B12', '#05070B']} style={StyleSheet.absoluteFill} />
-          <LoginParticles />
+          <LinearGradient colors={loginGradient} style={StyleSheet.absoluteFill} />
           <View style={[a.emailBrand, { paddingTop: insets.top + 18 }]}>
-            <Image source={require('../../assets/icon.png')} style={a.logo} />
-            <View style={{ alignItems: 'center', gap: 3 }}>
-              <Text style={a.brand}>ABC Doctors</Text>
-              <Text style={a.subtitle}>{t('auth.tagline')}</Text>
-              <Text style={a.suiteText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
-                <Text style={a.cognipulseText}>Cognipulse.ai</Text>
-                <Text> · </Text>
-                <Text style={a.qlaText}>qla</Text>
-                <Text style={a.devText}>.dev</Text>
-              </Text>
-            </View>
+            <LoginBrand />
           </View>
 
           <View style={[a.sheet, { backgroundColor: colors.card, paddingBottom: 0 }]}>
@@ -281,7 +289,7 @@ export function AuthScreen() {
               onPress={() => void handleEmailLogin()}
               full
             />
-            <View>
+            {providers.length > 0 && <View>
               <View style={a.divider}>
                 <View style={[a.dividerLine, { backgroundColor: colors.separator }]} />
                 <Text style={[a.dividerLabel, { color: colors.muted }]}>{t('auth.orContinueWith')}</Text>
@@ -300,37 +308,25 @@ export function AuthScreen() {
                   </View>
                 </View>
               </Reanimated.View>
-            </View>
+            </View>}
           </View>
         </ScrollView>
         <Animated.View
           pointerEvents="none"
           style={[StyleSheet.absoluteFill, a.transition, { backgroundColor: colors.background, transform: [{ translateX: transitionX }] }]}
         >
-          <Image source={require('../../assets/icon.png')} style={a.transitionLogo} />
-          <Text style={[a.transitionText, { color: colors.text }]}>ABC Doctors</Text>
+          <Text style={[a.title, { color: colors.text }]}>eNalog</Text>
         </Animated.View>
       </KeyboardAvoidingView>
     );
   }
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-      <LinearGradient colors={['#11182A', '#080B12', '#05070B']} style={[StyleSheet.absoluteFill]} />
-      <LoginParticles />
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={a.screen}>
+      <LinearGradient colors={loginGradient} style={StyleSheet.absoluteFill} />
       <View style={{ flex: 1, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 14, paddingHorizontal: 18, justifyContent: 'space-between' }}>
-        <View style={{ alignItems: 'center', justifyContent: 'center', flex: 1, gap: 7, transform: [{ translateY: -22 }] }}>
-          <Image source={require('../../assets/icon.png')} style={a.logo} />
-          <View style={{ alignItems: 'center', gap: 3 }}>
-            <Text style={a.brand}>ABC Doctors</Text>
-            <Text style={a.subtitle}>{t('auth.tagline')}</Text>
-            <Text style={a.suiteText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
-              <Text style={a.cognipulseText}>Cognipulse.ai</Text>
-              <Text> · </Text>
-              <Text style={a.qlaText}>qla</Text>
-              <Text style={a.devText}>.dev</Text>
-            </Text>
-          </View>
+        <View style={{ alignItems: 'center', justifyContent: 'center', flex: 1, transform: [{ translateY: -22 }] }}>
+          <LoginBrand />
         </View>
         <View style={a.loginFooter}>
           <Pressable
@@ -340,7 +336,7 @@ export function AuthScreen() {
             style={({ pressed }) => [a.consentRow, pressed && { opacity: .55 }]}
           >
             <Text style={a.consentText}>
-              <Trans i18nKey="auth.consent" components={{ policy: <Text style={[a.consentLink, { color: colors.blue }]} /> }} />
+              <Trans i18nKey="auth.consent" components={{ policy: <Text style={a.consentLink} /> }} />
             </Text>
           </Pressable>
           <View style={[a.sheet, {
@@ -350,13 +346,13 @@ export function AuthScreen() {
             paddingBottom: 13,
           }]}>
             {providers.map(provider => providerButton(provider, provider === primaryProvider ? 'dark' : 'secondary'))}
-            <View style={a.divider}>
+            {providers.length > 0 && <View style={a.divider}>
               <View style={[a.dividerLine, { backgroundColor: colors.separator }]} />
               <Text style={[a.dividerLabel, { color: colors.muted }]}>{t('auth.or')}</Text>
               <View style={[a.dividerLine, { backgroundColor: colors.separator }]} />
-            </View>
+            </View>}
             <AppButton
-              tone="ghost"
+              tone={providers.length > 0 ? 'ghost' : 'dark'}
               label={t('auth.emailSignIn')}
               icon={<Mail size={18} color={colors.blue} />}
               onPress={() => { void Haptics.selectionAsync(); setShowEmailLogin(true); }}
@@ -376,20 +372,20 @@ export function AuthScreen() {
           },
         ]}
       >
-        <Image source={require('../../assets/icon.png')} style={a.transitionLogo} />
-        <Text style={[a.transitionText, { color: colors.text }]}>ABC Doctors</Text>
+        <Text style={[a.title, { color: colors.text }]}>eNalog</Text>
       </Animated.View>
     </KeyboardAvoidingView>
   );
 }
 
 const a = StyleSheet.create({
-  logo: { width: 84, height: 84, borderRadius: 18 },
-  brand: { color: '#fff', fontFamily: 'FacebookSansBold', fontSize: 30, letterSpacing: -.7 },
-  subtitle: { color: '#8C93A3', fontSize: 13, marginTop: -2 },
+  screen: { flex: 1, overflow: 'hidden' },
+  brand: { alignItems: 'center', gap: 10, maxWidth: '100%' },
+  title: { color: '#FFFFFF', fontFamily: 'FacebookSansBold', fontSize: 46, letterSpacing: -1.3 },
+  subtitle: { color: '#DEDEE0', fontSize: 14, lineHeight: 20, textAlign: 'center' },
   loginFooter: { gap: 4 },
   emailContent: { flexGrow: 1 },
-  emailBrand: { alignItems: 'center', justifyContent: 'center', flex: 1, gap: 7, paddingHorizontal: 18, paddingBottom: 20 },
+  emailBrand: { alignItems: 'center', justifyContent: 'center', flex: 1, paddingHorizontal: 18, paddingBottom: 20 },
   sheet: { backgroundColor: '#fff', borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 19, gap: 11, shadowColor: '#000', shadowOpacity: .3, shadowRadius: 28, shadowOffset: { width: 0, height: 15 } },
   divider: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 2 },
   dividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
@@ -399,14 +395,12 @@ const a = StyleSheet.create({
   providerFooter: { overflow: 'hidden' },
   providerFooterContent: { flexShrink: 0, paddingTop: 11 },
   consentRow: { minHeight: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
-  consentText: { color: '#8C93A3', textAlign: 'center', fontSize: 10, lineHeight: 15 },
-  consentLink: { fontWeight: '800' },
-  transition: { zIndex: 100, alignItems: 'center', justifyContent: 'center', gap: 10 },
-  transitionLogo: { width: 74, height: 74, borderRadius: 17 },
-  transitionText: { fontFamily: 'FacebookSansBold', fontSize: 24 },
-  suiteText: { color: '#8C93A3', fontSize: 12, marginTop: 1 },
-  cognipulseText: { color: '#FF9500', fontFamily: 'FacebookSansBold', fontSize: 12 },
-  qlaText: { color: '#FFFFFF', fontFamily: 'FacebookSansBold', fontSize: 12 },
-  devText: { color: '#0195F5', fontFamily: 'FacebookSansBold', fontSize: 12 },
+  consentText: { color: '#C7C7CC', textAlign: 'center', fontSize: 10, lineHeight: 15 },
+  consentLink: { color: '#FFFFFF', fontWeight: '800' },
+  transition: { zIndex: 100, alignItems: 'center', justifyContent: 'center' },
+  suiteText: { color: '#AEAEB2', fontSize: 13, fontFamily: 'FacebookSansBold' },
+  trendyText: { color: '#E5E5EA' },
+  qlaText: { color: '#FFFFFF' },
+  devText: { color: '#0095F8' },
   input: { borderRadius: 14, paddingHorizontal: 14, paddingVertical: 13, fontSize: 15 },
 });

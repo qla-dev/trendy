@@ -4,10 +4,10 @@ import { Enalog } from '@/services/enalog';
 export default function NaloziScreen() {
   return (
     <DataListScreen
-      queryKey="work-orders"
+      queryKey="mobile-work-orders"
       title="Nalozi"
-      subtitle="Radni nalozi (RN) iz Pantheona"
-      load={signal => Enalog.workOrders(signal)}
+      kind="workOrders"
+      load={Enalog.workOrders}
     />
   );
 }

@@ -9,7 +9,6 @@ use App\Support\ApiResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -27,7 +26,7 @@ class AuthController extends Controller
     {
         $d = $r->validate(['email' => 'required|email', 'password' => 'required|string']);
         $u = User::where('email', $d['email'])->first();
-        if (! $u || ! $u->password || ! Hash::check($d['password'], $u->password)) {
+        if (! $u || ! $u->password || ! Hash::check($d['password'], $u->password) || ! $this->canSignIn($u)) {
             throw ValidationException::withMessages(['email' => 'Pogrešan email ili lozinka.']);
         }
 
@@ -139,7 +138,7 @@ class AuthController extends Controller
             ? $this->verifyGoogleIdToken($r->id_token)
             : $this->verifyGoogleAccessToken($r->access_token);
 
-        return $this->authenticateSocial('google_id', $payload['sub'], $payload['email'], $payload['name'] ?? null);
+        return $this->authenticateSocial('google_id', $payload['sub'], $payload['email']);
     }
 
     private function verifyGoogleIdToken(string $idToken): array
@@ -151,7 +150,7 @@ class AuthController extends Controller
 
         $data = $res->json();
         $clientIds = config('services.google.client_ids', []);
-        if ($clientIds && ! in_array($data['aud'] ?? '', $clientIds, true)) {
+        if (! in_array($data['aud'] ?? '', $clientIds, true)) {
             abort(401, 'Google token audience mismatch.');
         }
         if (empty($data['email_verified']) || $data['email_verified'] === 'false') {
@@ -173,7 +172,7 @@ class AuthController extends Controller
 
         $info = $tokenInfo->json();
         $clientIds = config('services.google.client_ids', []);
-        if ($clientIds && ! in_array($info['aud'] ?? '', $clientIds, true)) {
+        if (! in_array($info['aud'] ?? '', $clientIds, true)) {
             abort(401, 'Google token audience mismatch.');
         }
         if (($info['exp'] ?? 0) < time()) {
@@ -186,6 +185,7 @@ class AuthController extends Controller
         }
 
         $profile = $userInfo->json();
+        abort_unless(filter_var($profile['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN), 401);
 
         return ['sub' => $profile['sub'], 'email' => $profile['email'], 'name' => $profile['name'] ?? null];
     }
@@ -202,7 +202,7 @@ class AuthController extends Controller
 
         $payload = $this->verifyAppleIdentityToken($r->identity_token);
 
-        return $this->authenticateSocial('apple_id', $payload['sub'], $payload['email'] ?? null, $r->full_name,
+        return $this->authenticateSocial('apple_id', $payload['sub'], $payload['email'] ?? null,
             fn (User $user) => $this->storeAppleAuthorization($user, $r->input('authorization_code'), $payload));
     }
 
@@ -246,7 +246,7 @@ class AuthController extends Controller
             abort(401, 'Apple token issuer mismatch.');
         }
         $clientIds = config('services.apple.client_ids', []);
-        if ($clientIds && ! in_array($payload['aud'] ?? '', $clientIds, true)) {
+        if (! in_array($payload['aud'] ?? '', $clientIds, true)) {
             abort(401, 'Apple token audience mismatch.');
         }
         if (($payload['exp'] ?? 0) < time()) {
@@ -255,7 +255,7 @@ class AuthController extends Controller
 
         return [
             'sub' => $payload['sub'],
-            'email' => $payload['email'] ?? null,
+            'email' => filter_var($payload['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN) ? ($payload['email'] ?? null) : null,
             'aud' => (string) ($payload['aud'] ?? ''),
         ];
     }
@@ -298,37 +298,24 @@ class AuthController extends Controller
 
     // ── Shared social auth ───────────────────────────────────────────────
 
-    private function authenticateSocial(string $providerKey, string $providerId, ?string $email, ?string $name, ?\Closure $onAuthenticated = null)
+    private function canSignIn(User $user): bool
+    {
+        return $user->canAccessApplication('enalog') && $user->getRole() !== User::ROLE_SUPPLIER;
+    }
+
+    private function authenticateSocial(string $providerKey, string $providerId, ?string $email, ?\Closure $onAuthenticated = null)
     {
         $user = User::where($providerKey, $providerId)->first();
 
         if (! $user && $email) {
             $user = User::where('email', $email)->first();
         }
-        if ($user?->{$providerKey} && $user->{$providerKey} !== $providerId) {
-            return ApiResponse::fail('Ovaj email je povezan s drugim identitetom za prijavu.', [], 409);
+        // Business data belongs to provisioned eNalog accounts only.
+        if (! $user || ! $this->canSignIn($user)) {
+            return ApiResponse::fail('Za prijavu je potreban postojeći eNalog račun.', [], 403);
         }
-
-        if (! $user) {
-            if (! $email) {
-                return ApiResponse::fail('Email je obavezan za kreiranje računa.', [], 422);
-            }
-
-            $user = User::create([
-                'name' => $name ?: Str::before($email, '@'),
-                'email' => $email,
-                'password' => Hash::make(Str::random(48)),
-                $providerKey => $providerId,
-                'email_verified_at' => now(),
-            ]);
-
-            $onAuthenticated?->__invoke($user);
-
-            return ApiResponse::ok([
-                'user' => $user->only('id', 'name', 'email'),
-                'token' => $user->createToken('mobile', ['*'], now()->addDays(30))->plainTextToken,
-                'is_new_user' => true,
-            ]);
+        if ($user->{$providerKey} && $user->{$providerKey} !== $providerId) {
+            return ApiResponse::fail('Ovaj email je povezan s drugim identitetom za prijavu.', [], 409);
         }
 
         if (! $user->{$providerKey}) {

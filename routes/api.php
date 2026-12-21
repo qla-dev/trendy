@@ -36,7 +36,7 @@ Route::prefix('auth')->name('api.auth.')->group(function () {
     Route::post('google', [AuthController::class, 'google'])->middleware('throttle:10,1')->name('google');
     Route::post('apple', [AuthController::class, 'apple'])->middleware('throttle:10,1')->name('apple');
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', \App\Http\Middleware\RestrictSupplier::class])->group(function () {
         Route::post('logout', [AuthController::class, 'logout'])->name('logout');
         Route::get('me', [AuthController::class, 'me'])->name('me');
         Route::patch('profile', [AuthController::class, 'updateProfile'])->name('profile');
@@ -45,7 +45,7 @@ Route::prefix('auth')->name('api.auth.')->group(function () {
     });
 });
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', \App\Http\Middleware\RestrictSupplier::class])->group(function () {
     Route::get('mobile/orders', [MobileController::class, 'orders'])->name('api.mobile.orders');
     Route::get('mobile/ai-scans', [MobileController::class, 'aiScans'])->name('api.mobile.ai-scans');
     Route::get('mobile/work-orders', [MobileController::class, 'workOrders'])->name('api.mobile.work-orders');

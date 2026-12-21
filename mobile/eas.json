@@ -46,6 +46,11 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6850258402",
+        "appleTeamId": "M3W7V5G2TS"
+      }
+    }
   }
 }

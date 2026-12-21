@@ -1,125 +1,159 @@
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator, Keyboard, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
+import {
+  ArrowRightLeft, CircleCheck, CircleAlert, ClipboardList, Clock3, FileText, ListFilter,
+  ScanLine, Search, ShoppingCart, type LucideIcon,
+} from 'lucide-react-native';
 import { useTheme } from '@/theme/ThemeProvider';
-import { AppCard } from '@/components/common/AppCard';
+import { AppHeader } from '@/components/common/AppHeader';
+import { CatalogSearchField } from '@/components/common/CatalogSearchField';
+import { CategoryPills } from '@/components/common/CategoryPills';
+import { EmptyState } from '@/components/common/EmptyState';
+import { List } from '@/components/common/List';
 import { SectionHeader } from '@/components/common/SectionHeader';
-import type { DataFeed, DataItem } from '@/services/enalog';
+import { useTabScrollPadding } from '@/components/common/TabHeader';
+import { matchesCatalogSearch } from '@/lib/catalogSearch';
+import { categories, categoryFor, otherCategory, searchFields, type ListKind } from '@/lib/dataList';
+import type { DataFeed } from '@/services/enalog';
+import { DataListRow } from './DataListRow';
 
-/**
- * The shared skeleton for the read-only data tabs (narudžbe / AI skenovi / nalozi), modelled on
- * ABC Doctors' list screens: a title, a row of stat tiles, then a list of cards — no editing.
- * Each tab just hands it a title and a loader; everything else is here.
- */
-export function DataListScreen({
-  queryKey,
-  title,
-  subtitle,
-  load,
-}: {
+const screens = {
+  orders: { all: 'Sve', placeholder: 'Pretraži narudžbe', icon: ShoppingCart },
+  workOrders: { all: 'Svi', placeholder: 'Pretraži radne naloge', icon: ClipboardList },
+  scans: { all: 'Svi', placeholder: 'Pretraži AI skenove', icon: ScanLine },
+};
+const categoryIcons: Record<string, LucideIcon> = {
+  open: Clock3, processing: Clock3, done: CircleCheck, transferred: ArrowRightLeft,
+  failed: CircleAlert, '6000': ClipboardList, '6001': FileText, other: ListFilter,
+};
+
+export function DataListScreen({ queryKey, title, kind, load }: {
   queryKey: string;
   title: string;
-  subtitle?: string;
+  kind: ListKind;
   load: (signal?: AbortSignal) => Promise<DataFeed>;
 }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-
+  const bottomPad = useTabScrollPadding();
+  const screen = screens[kind];
+  const scroll = useRef<ScrollViewInstance>(null);
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<string>();
   const { data, error, isLoading, isRefetching, refetch } = useQuery({
     queryKey: [queryKey],
     queryFn: ({ signal }) => load(signal),
   });
 
-  const statusColor = (status?: string): string => {
-    const s = (status ?? '').toLowerCase();
-    if (['completed', 'done', 'transferred', 'success'].some(k => s.includes(k))) return colors.green;
-    if (['failed', 'error', 'greš'].some(k => s.includes(k))) return colors.red;
-    if (['processing', 'pending', 'queue', 'obrad'].some(k => s.includes(k))) return colors.orange;
-    return colors.muted;
-  };
-
-  const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: colors.background },
-    content: { padding: 16, paddingBottom: 40, gap: 14 },
-    h1: { color: colors.text, fontSize: 30, fontWeight: '700' },
-    sub: { color: colors.muted, fontSize: 14, marginTop: 2 },
-    statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-    statTile: { flexGrow: 1, flexBasis: '30%', backgroundColor: colors.card, borderRadius: 16, padding: 14 },
-    statValue: { color: colors.text, fontSize: 22, fontWeight: '800' },
-    statLabel: { color: colors.muted, fontSize: 11.5, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.4 },
-    rowTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
-    rowSub: { color: colors.muted, fontSize: 12.5, marginTop: 2 },
-    rowRight: { alignItems: 'flex-end', gap: 4 },
-    badge: { fontSize: 11, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' },
-    meta: { color: colors.muted, fontSize: 12 },
-    note: { color: colors.muted, fontSize: 14, textAlign: 'center', paddingVertical: 24 },
-    err: { color: colors.red, fontSize: 14 },
-  });
-
-  const items: DataItem[] = data?.items ?? [];
-
-  const money = (v?: number | null, currency?: string) =>
-    v === null || v === undefined ? null : `${v.toLocaleString('bs-BA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${currency ? ' ' + currency : ''}`;
+  const rows = useMemo(() => (data?.items ?? []).map(item => ({
+    item, category: categoryFor(kind, item.status),
+  })), [data, kind]);
+  const filters = [...categories[kind], otherCategory].filter(category =>
+    rows.some(row => row.category.id === category.id)
+  );
+  const active = filters.find(category => category.id === selected);
+  const needle = query.trim();
+  const results = rows.filter(({ item, category }) =>
+    (!active || active.id === category.id) && (!needle || matchesCatalogSearch(needle, ...searchFields(item, category)))
+  );
+  const filtered = !!(needle || active);
+  useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [query, active?.id]);
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingTop: insets.top + 12 }]}
-      refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} tintColor={colors.blue} />}
-    >
-      <View>
-        <Text style={styles.h1}>{title}</Text>
-        {subtitle ? <Text style={styles.sub}>{subtitle}</Text> : null}
-      </View>
-
-      {data?.stats?.length ? (
-        <View style={styles.statsRow}>
-          {data.stats.map((s, i) => (
-            <View key={i} style={styles.statTile}>
-              <Text style={styles.statValue} numberOfLines={1}>{s.value}</Text>
-              <Text style={styles.statLabel} numberOfLines={1}>{s.label}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-
-      {error ? <Text style={styles.err}>{(error as Error).message}</Text> : null}
-      {isLoading ? <ActivityIndicator color={colors.blue} style={{ marginTop: 20 }} /> : null}
-
-      {!isLoading && !error ? (
-        <>
-          <SectionHeader title="Lista" />
-          {items.length === 0 ? (
-            <Text style={styles.note}>Nema podataka za prikaz.</Text>
-          ) : (
-            items.map(item => {
-              const value = money(item.value, item.currency);
-              return (
-                <AppCard key={String(item.id)}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.rowTitle} numberOfLines={1}>{item.title}</Text>
-                      {item.subtitle ? <Text style={styles.rowSub} numberOfLines={2}>{item.subtitle}</Text> : null}
-                      {item.error ? <Text style={[styles.rowSub, { color: colors.red }]} numberOfLines={2}>{item.error}</Text> : null}
+    <View style={[styles.screen, { backgroundColor: colors.background }]}>
+      <AppHeader title={title} onRefresh={() => void refetch()} />
+      <CatalogSearchField rounded value={query} onChangeText={setQuery} placeholder={screen.placeholder} />
+      {filters.length > 0 && (
+        <CategoryPills
+          items={filters} value={active?.id} allLabel={screen.all} onChange={setSelected}
+          renderIcon={(category, color) => {
+            const Icon = categoryIcons[category.id];
+            return <Icon size={15} color={color} />;
+          }}
+        />
+      )}
+      <ScrollView
+        ref={scroll}
+        style={styles.screen}
+        contentInsetAdjustmentBehavior="never"
+        contentContainerStyle={[styles.content, { paddingBottom: Math.max(bottomPad, insets.bottom + 16) }]}
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} tintColor={colors.blue} />}
+      >
+        {error && (
+          <View style={styles.error}>
+            <Text accessibilityRole="alert" style={{ color: colors.red }}>{error.message}</Text>
+            <Pressable accessibilityRole="button" hitSlop={8} onPress={() => void refetch()}>
+              <Text style={[styles.action, { color: colors.text }]}>Pokušaj ponovo</Text>
+            </Pressable>
+          </View>
+        )}
+        {isLoading && <ActivityIndicator color={colors.blue} style={styles.loading} />}
+        {data && (
+          <>
+            <SectionHeader compact title={active?.name ?? (needle ? 'Rezultati pretrage' : title)}
+              action={<Text accessibilityLiveRegion="polite" style={[styles.count, { color: colors.secondaryText }]}>
+                {filtered ? `${results.length} / ${rows.length}` : rows.length}
+              </Text>} />
+            {results.length ? (
+              <List>
+                {results.map(({ item, category }, index) => (
+                  <DataListRow key={item.id} item={item} category={category} icon={screen.icon} last={index === results.length - 1} />
+                ))}
+              </List>
+            ) : (
+              <View style={styles.empty}>
+                <EmptyState
+                  icon={<Search size={29} color={colors.muted} />}
+                  title={filtered ? 'Nema rezultata' : 'Nema podataka za prikaz'}
+                  body={filtered ? 'Pokušaj s drugim pojmom ili promijeni kategoriju.' : undefined}
+                />
+                {filtered && (
+                  <Pressable accessibilityRole="button" hitSlop={10}
+                    onPress={() => { setQuery(''); setSelected(undefined); Keyboard.dismiss(); }}>
+                    <Text style={[styles.action, { color: colors.text }]}>Prikaži sve</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+            {!filtered && data.stats.length > 0 && (
+              <>
+                <SectionHeader compact title="Sažetak" />
+                <List style={styles.summary}>
+                  {data.stats.map(stat => (
+                    <View key={stat.label} style={styles.stat}>
+                      <Text style={[styles.label, { color: colors.secondaryText }]}>{stat.label}</Text>
+                      <Text style={[styles.value, { color: colors.text }]}>{stat.value}</Text>
                     </View>
-                    <View style={styles.rowRight}>
-                      {item.status ? (
-                        <Text style={[styles.badge, { color: statusColor(item.status), backgroundColor: statusColor(item.status) + '22' }]} numberOfLines={1}>
-                          {item.status}
-                        </Text>
-                      ) : null}
-                      {value ? <Text style={styles.meta}>{value}</Text> : null}
-                      {item.item_count ? <Text style={styles.meta}>{item.item_count} poz.</Text> : null}
-                      {item.tokens ? <Text style={styles.meta}>{item.tokens} tok.</Text> : null}
-                      {item.created_at ? <Text style={styles.meta}>{String(item.created_at).slice(0, 10)}</Text> : null}
-                    </View>
-                  </View>
-                </AppCard>
-              );
-            })
-          )}
-        </>
-      ) : null}
-    </ScrollView>
+                  ))}
+                </List>
+              </>
+            )}
+          </>
+        )}
+      </ScrollView>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: { paddingHorizontal: 16, paddingTop: 4, gap: 14 },
+  count: { fontSize: 12, fontWeight: '600', marginRight: 5, fontVariant: ['tabular-nums'] },
+  empty: { alignItems: 'center' },
+  loading: { marginTop: 32 },
+  action: { fontSize: 14, fontWeight: '700' },
+  error: { padding: 16, alignItems: 'center', gap: 12 },
+  summary: { padding: 16, gap: 10 },
+  stat: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  label: { fontSize: 13, flexShrink: 1 },
+  value: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+});

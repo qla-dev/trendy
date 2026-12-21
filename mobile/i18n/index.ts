@@ -30,8 +30,9 @@ export function deviceLanguage(): Language {
 
 void i18n.use(initReactI18next).init({
   resources: { en: { translation: en }, bs: { translation: bs }, de: { translation: de } },
-  lng: deviceLanguage(),
-  fallbackLng: 'en',
+  // eNalog is a Bosnian-first app (see CLAUDE.md): default to bs regardless of device locale.
+  lng: 'bs',
+  fallbackLng: 'bs',
   // A missing Bosnian string falls back to English rather than rendering a raw key at a student.
   returnEmptyString: false,
   interpolation: { escapeValue: false },

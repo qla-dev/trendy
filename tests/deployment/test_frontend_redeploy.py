@@ -8,6 +8,15 @@ source = (Path(__file__).resolve().parents[2] / 'public/redeploy.php').read_text
 selection = source[source.index('$npmCommand ='):source.index('$startedAt =')]
 cases = [
     (
+        {'mobile_only': '1'},
+        [
+            ['git', 'pull', '--ff-only', 'origin', 'main'],
+            ['php', '/tmp/trendy/artisan', 'route:clear'],
+            ['php', '/tmp/trendy/artisan', 'config:clear'],
+            ['php', '/tmp/trendy/artisan', 'migrate', '--database=mysql', '--path=database/migrations/mysql/2026_12_21_000001_add_social_login_to_users_table.php', '--force'],
+        ],
+    ),
+    (
         {'frontend_only': '1'},
         [
             ['git', 'pull', '--ff-only', 'origin', 'main'],
@@ -18,7 +27,7 @@ cases = [
         ],
     ),
     (
-        {'frontend_only': '1', 'ponude_only': '1'},
+        {'frontend_only': '1', 'ponude_only': '1', 'mobile_only': '1'},
         [
             ['git', 'pull', '--ff-only', 'origin', 'main'],
             ['npm', 'ci', '--no-audit', '--no-fund'],

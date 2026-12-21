@@ -20,6 +20,11 @@ const googleConfig = {
   iosClientId: normalizeGoogleClientId(googleExtra.iosClientId),
   androidClientId: normalizeGoogleClientId(googleExtra.androidClientId),
 };
+export const hasGoogleSignIn = !!Platform.select({
+  ios: googleConfig.iosClientId,
+  android: googleConfig.androidClientId,
+  web: googleConfig.webClientId,
+});
 const reversedIos = googleConfig.iosClientId
   ? `com.googleusercontent.apps.${googleConfig.iosClientId.replace('.apps.googleusercontent.com', '')}`
   : null;

@@ -20,8 +20,8 @@ export function FallbackTabBar({ state, descriptors, emitter, navigateToTab, ins
     backgroundColor: dark ? 'rgba(0, 0, 0, 0.9)' : '#FFFFFF',
     borderColor: dark ? '#171B21' : '#DADEE7',
   };
-  const tabs = state.routes.filter(route => route.name !== 'ai');
-  const mark = state.routes.find(route => route.name === 'ai');
+  const tabs = state.routes.filter(route => route.name !== 'sara');
+  const mark = state.routes.find(route => route.name === 'sara');
 
   const renderTab = (route: (typeof state.routes)[number], separated = false) => {
     const { options } = descriptors[route.key];

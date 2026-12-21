@@ -1,47 +1,65 @@
-import { Redirect, Tabs } from 'expo-router';
+import { router, Tabs } from 'expo-router';
+import { NativeTabs } from 'expo-router/unstable-native-tabs';
+import * as Haptics from 'expo-haptics';
 import { ClipboardList, ScanLine, ShoppingCart, Sparkles } from 'lucide-react-native';
 import { useTheme } from '@/theme/ThemeProvider';
-import { useAuth } from '@/context/AuthContext';
+import { useNativeIOSTabsActive } from '@/lib/nativeTabBarPreference';
+import { FallbackTabBar } from '@/components/navigation/FallbackTabBar';
 
-/**
- * Four tabs, ABC-Doctors style: three read-only data views, with Sara AI chat on the far right.
- * The plain `Tabs` navigator (not the iOS-only native tabs) is used so the same bar renders in the
- * browser for the web preview. Guarded: a signed-out visitor is bounced back to the gate at `/`.
- */
-export default function TabsLayout() {
-  const { colors } = useTheme();
-  const { ready, authenticated } = useAuth();
+const TAB_SCREEN_LISTENERS = { tabPress: () => void Haptics.selectionAsync() };
 
-  if (ready && !authenticated) return <Redirect href="/" />;
+/** The four eNalog tabs: three read-only data areas, then Sara on the far right. */
+function IosTabs() {
+  const { colors, resolvedMode } = useTheme();
+  return (
+    <NativeTabs
+      key={resolvedMode}
+      tintColor={colors.blue}
+      iconColor={{ default: colors.muted, selected: colors.blue }}
+      labelStyle={{ default: { color: colors.muted }, selected: { color: colors.blue } }}
+      labelVisibilityMode="labeled"
+      screenListeners={TAB_SCREEN_LISTENERS}
+    >
+      <NativeTabs.Trigger name="index">
+        <NativeTabs.Trigger.Icon sf={{ default: 'cart', selected: 'cart.fill' } as any} />
+        <NativeTabs.Trigger.Label>Narudžbe</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="ai-skenovi">
+        <NativeTabs.Trigger.Icon sf={{ default: 'doc.text.viewfinder', selected: 'doc.text.viewfinder' } as any} />
+        <NativeTabs.Trigger.Label>AI skenovi</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="nalozi">
+        <NativeTabs.Trigger.Icon sf={{ default: 'list.clipboard', selected: 'list.clipboard.fill' } as any} />
+        <NativeTabs.Trigger.Label>Nalozi</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="sara" role="search" disableAutomaticSearchActivation prominent>
+        <NativeTabs.Trigger.Icon sf={{ default: 'sparkles', selected: 'sparkles' } as any} />
+        <NativeTabs.Trigger.Label>Sara</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+    </NativeTabs>
+  );
+}
 
+function FallbackTabs() {
   return (
     <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.blue,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: {
-          backgroundColor: colors.card,
-          borderTopColor: colors.separator ?? colors.muted + '33',
-        },
-      }}
+      screenListeners={TAB_SCREEN_LISTENERS}
+      screenOptions={{ headerShown: false }}
+      tabBar={props => <FallbackTabBar {...props} />}
     >
+      <Tabs.Screen name="index" options={{ title: 'Narudžbe', tabBarIcon: ({ color, size }) => <ShoppingCart color={color} size={size} /> }} />
+      <Tabs.Screen name="ai-skenovi" options={{ title: 'AI skenovi', tabBarIcon: ({ color, size }) => <ScanLine color={color} size={size} /> }} />
+      <Tabs.Screen name="nalozi" options={{ title: 'Nalozi', tabBarIcon: ({ color, size }) => <ClipboardList color={color} size={size} /> }} />
       <Tabs.Screen
-        name="narudzbe"
-        options={{ title: 'Narudžbe', tabBarIcon: ({ color, size }) => <ShoppingCart color={color} size={size} /> }}
-      />
-      <Tabs.Screen
-        name="ai-skenovi"
-        options={{ title: 'AI skenovi', tabBarIcon: ({ color, size }) => <ScanLine color={color} size={size} /> }}
-      />
-      <Tabs.Screen
-        name="nalozi"
-        options={{ title: 'Nalozi', tabBarIcon: ({ color, size }) => <ClipboardList color={color} size={size} /> }}
-      />
-      <Tabs.Screen
-        name="chat"
-        options={{ title: 'Sara AI', tabBarIcon: ({ color, size }) => <Sparkles color={color} size={size} /> }}
+        name="sara"
+        options={{ title: 'Sara', tabBarIcon: ({ color, size }) => <Sparkles color={color} size={size} /> }}
+        listeners={{ tabPress: e => { e.preventDefault(); router.push('/sara-chat'); } }}
       />
     </Tabs>
   );
+}
+
+export default function TabsLayout() {
+  const usesNativeTabs = useNativeIOSTabsActive();
+  return usesNativeTabs ? <IosTabs /> : <FallbackTabs />;
 }

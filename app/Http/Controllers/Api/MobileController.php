@@ -76,7 +76,7 @@ class MobileController extends Controller
                 ->table(Order::qualifiedSourceTableName().' as ord')
                 ->select([
                     'ord.acKey', 'ord.acKeyView', 'ord.acDocType', 'ord.acConsignee',
-                    'ord.acReceiver', 'ord.acCurrency', 'ord.anValue', 'ord.anForPay', 'ord.adDate',
+                    'ord.acReceiver', 'ord.acStatus', 'ord.acCurrency', 'ord.anValue', 'ord.anForPay', 'ord.adDate',
                 ])
                 ->selectRaw('(SELECT COUNT(*) FROM '.Order::qualifiedItemTableName().' item WHERE item.acKey = ord.acKey) as item_count')
                 ->where('ord.acDocType', $docType)
@@ -88,7 +88,8 @@ class MobileController extends Controller
                 'id' => (string) ($r->acKey ?? ''),
                 'title' => (string) ($r->acKeyView ?: $r->acKey),
                 'subtitle' => trim((string) ($r->acConsignee ?: $r->acReceiver ?: '')),
-                'status' => (string) ($r->acReceiver ?? ''),
+                'receiver' => trim((string) ($r->acReceiver ?? '')),
+                'status' => trim((string) ($r->acStatus ?? '')),
                 'value' => $r->anValue !== null ? (float) $r->anValue : null,
                 'for_pay' => $r->anForPay !== null ? (float) $r->anForPay : null,
                 'currency' => (string) ($r->acCurrency ?? ''),

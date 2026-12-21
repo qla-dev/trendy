@@ -33,7 +33,7 @@ while (ob_get_level() > 0) {
     }
 }
 ob_implicit_flush(true);
-echo "eNalog redeploy revision 2026-12-15.1 (frontend only)\n";
+echo "eNalog redeploy revision 2026-12-21.1\n";
 flush();
 
 if (filter_var($_GET['diagnostics'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
@@ -316,6 +316,7 @@ $ponudaOnly = filter_var($_GET['ponuda_only'] ?? false, FILTER_VALIDATE_BOOLEAN)
 $ponudaSaraAiOnly = filter_var($_GET['ponuda_sara_ai_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
 $ponudeOnly = filter_var($_GET['ponude_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
 $alkusOnly = filter_var($_GET['alkus_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
+$mobileOnly = !$frontendOnly && filter_var($_GET['mobile_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
 $commands = [
     ['label' => 'Pulling latest Trendy code', 'command' => 'git pull --ff-only origin main'],
@@ -330,6 +331,14 @@ if ($frontendOnly) {
     // Frontend releases must not run Artisan, Composer, or database migrations.
     array_splice($commands, 1, 1);
     $write("Frontend-only redeploy: pulls code and installs/builds frontend assets only.\n");
+} elseif ($mobileOnly) {
+    $artisan = 'php ' . escapeshellarg($baseDir . '/artisan');
+    $commands = [
+        ['label' => 'Pulling latest Trendy code', 'command' => 'git pull --ff-only origin main'],
+        ['label' => 'Clearing mobile API route cache', 'command' => $artisan . ' route:clear'],
+        ['label' => 'Reloading mobile login settings', 'command' => $artisan . ' config:clear'],
+        ['label' => 'Adding mobile login fields', 'command' => $artisan . ' migrate --database=mysql --path=database/migrations/mysql/2026_12_21_000001_add_social_login_to_users_table.php --force'],
+    ];
 } elseif ($ponudaOnly) {
     $commands = [
         ['label' => 'Pulling latest Trendy code', 'command' => 'git pull --ff-only origin main'],
@@ -369,7 +378,7 @@ if ($frontendOnly) {
 }
 
 $startedAt = time();
-$manifestBackup = $prepareGeneratedManifest($baseDir, $write, $run);
+$manifestBackup = $mobileOnly ? null : $prepareGeneratedManifest($baseDir, $write, $run);
 try {
     $scriptBackup = $prepareDeployedScript($baseDir, $write, $run);
 } catch (Throwable $error) {
@@ -395,6 +404,11 @@ foreach ($commands as $stepNumber => $step) {
         $write("{$step['label']} failed with exit code {$exitCode}.\n");
         exit($exitCode);
     }
+}
+
+if ($mobileOnly) {
+    $write("\neNalog mobile API redeploy completed successfully in " . (time() - $startedAt) . "s.\n");
+    exit(0);
 }
 
 if (!$offersOnly && !$ponudaOnly && !$ponudaSaraAiOnly && !$ponudeOnly && !$alkusOnly) {

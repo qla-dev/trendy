@@ -1,37 +1,35 @@
 {
   "expo": {
     "name": "eNalog",
-    "slug": "abc-doctor-mobile",
-    "version": "1.0.1",
+    "slug": "enalog",
+    "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/enalog-icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "abc.qla.dev",
+      "bundleIdentifier": "enalog.qla.dev",
+      "appleTeamId": "M3W7V5G2TS",
       "userInterfaceStyle": "automatic",
       "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "The camera is used to capture lecture slides and textbook pages to turn into flashcards.",
-        "NSMicrophoneUsageDescription": "Allow ABC Doctors to hear spoken conversation turns.",
-        "NSPhotoLibraryUsageDescription": "Choose an image of study material to turn into flashcards."
+        "NSCameraUsageDescription": "eNalog koristi kameru za skeniranje dokumenata.",
+        "NSMicrophoneUsageDescription": "eNalog koristi mikrofon za glasovne poruke.",
+        "NSPhotoLibraryUsageDescription": "Odaberite sliku dokumenta za obradu u eNalogu."
       },
-      "entitlements": {
-        "com.apple.security.application-groups": [
-          "group.abc.qla.dev"
-        ]
-      },
-      "buildNumber": "18",
+      "buildNumber": "1",
       "bitcode": false
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#161D9C",
-        "foregroundImage": "./assets/android-icon.png"
+        "backgroundColor": "#495B73",
+        "backgroundImage": "./assets/enalog-background.png",
+        "foregroundImage": "./assets/enalog-foreground.png",
+        "monochromeImage": "./assets/enalog-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "abc.qla.dev",
+      "package": "enalog.qla.dev",
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
@@ -50,12 +48,12 @@
       ]
     },
     "runtimeVersion": {
-      "policy": "appVersion"
+      "policy": "fingerprint"
     },
     "updates": {
-      "url": "https://u.expo.dev/2ee99cf3-4493-4d83-a927-cd3c76c190fe",
+      "url": "https://u.expo.dev/13c9a8cf-b948-48bb-98fd-ba4f11379c9f",
       "checkAutomatically": "ON_LOAD",
-      "fallbackToCacheTimeout": 5000
+      "fallbackToCacheTimeout": 0
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -76,21 +74,21 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "ABC Doctors uses the microphone for spoken consultations with the AI tutor and simulated patients."
+          "microphonePermission": "eNalog koristi mikrofon za glasovne poruke."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "ABC Doctors uses the camera to capture lecture slides and textbook pages and turn them into flashcards.",
-          "microphonePermission": "ABC Doctors uses the microphone for spoken consultations.",
+          "cameraPermission": "eNalog koristi kameru za skeniranje dokumenata.",
+          "microphonePermission": "eNalog koristi mikrofon za glasovne poruke.",
           "recordAudioAndroid": true
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Choose an image of study material to turn into flashcards."
+          "photosPermission": "Odaberite sliku dokumenta za obradu u eNalogu."
         }
       ],
       [
@@ -128,8 +126,7 @@
         }
       ],
       "expo-apple-authentication",
-      "expo-updates",
-      "@bacons/apple-targets"
+      "expo-updates"
     ],
     "scheme": "enalog",
     "owner": "kulasinn",
@@ -140,35 +137,7 @@
         }
       },
       "eas": {
-        "build": {
-          "experimental": {
-            "ios": {
-              "appExtensions": [
-                {
-                  "bundleIdentifier": "abc.qla.dev.widget",
-                  "targetName": "ABCDoctorWidget",
-                  "entitlements": {
-                    "com.apple.security.application-groups": [
-                      "group.abc.qla.dev"
-                    ]
-                  }
-                }
-              ]
-            }
-          }
-        },
-        "projectId": "2ee99cf3-4493-4d83-a927-cd3c76c190fe"
-      },
-      "googleAuth": {
-        "webClientId": "338186716107-j8ifac27k51mlucgmjd9d4hohaarpsef.apps.googleusercontent.com",
-        "iosClientId": "338186716107-kcqu0kisks6ir0hjp0kbj4d544fouupt.apps.googleusercontent.com",
-        "androidClientId": "338186716107-hbl7oa630j5ir50eu1tmt36b4ojr1tk2.apps.googleusercontent.com"
-      },
-      "revenueCat": {
-        "iosApiKey": "appl_XvLvuCqeciwhjJTzMqKnqqgNZFi",
-        "androidApiKey": "goog_mArwiVdtqvrfQpPRLmgLSSyFfIm",
-        "webBillingKey": "rcb_MCEFupnDOAxmfCjEcIyrWRxXCJmD",
-        "entitlementIdentifier": "ABC Doctor Pro"
+        "projectId": "13c9a8cf-b948-48bb-98fd-ba4f11379c9f"
       }
     }
   }

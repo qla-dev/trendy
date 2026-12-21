@@ -67,6 +67,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setApiAuthToken(storedToken);
         }
         if (storedUser) { const restored = JSON.parse(storedUser) as User; setConversationUser(restored.id); setUser(restored); }
+
+        // Dev-only preview (EXPO_PUBLIC_PREVIEW=1): seed a demo session so the app opens past the
+        // login when the hosted auth DB is unreachable. Logging out clears it and shows the login.
+        if (!storedToken && process.env.EXPO_PUBLIC_PREVIEW === '1') {
+          const demo: User = { id: 0, name: 'Demo korisnik', email: 'demo@enalog.app' };
+          setAccessToken('preview'); setApiAuthToken('preview'); setToken('preview');
+          setConversationUser(demo.id); setUser(demo);
+        }
       } catch {
         // A keychain read can fail on a restored device; treat it as signed out rather than
         // blocking the app behind an error it cannot resolve.
@@ -90,11 +98,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    // Tell the server if we can, but log out locally no matter what it says — a failed or
+    // unreachable logout request must still sign the user out on the device.
     try {
       await apiRequest('/auth/logout', { method: 'POST' });
-    } catch (e) {
-      if ((e as {status?:number}).status === 401) return;
-      throw e;
+    } catch {
+      /* ignore: network/401/500 — we still clear the local session below */
     }
     await clearSession();
   }, [clearSession]);

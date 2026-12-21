@@ -4,10 +4,10 @@ import { Enalog } from '@/services/enalog';
 export default function NarudzbeScreen() {
   return (
     <DataListScreen
-      queryKey="orders"
+      queryKey="mobile-orders"
       title="Narudžbe"
-      subtitle="Narudžbe kupaca iz Pantheona"
-      load={signal => Enalog.orders(signal)}
+      kind="orders"
+      load={Enalog.orders}
     />
   );
 }

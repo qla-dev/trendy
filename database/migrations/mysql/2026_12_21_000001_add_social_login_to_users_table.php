@@ -10,8 +10,7 @@ use Illuminate\Support\Facades\Schema;
  * Users live on the local MySQL connection, never on Pantheon (sqlsrv). The connection is pinned
  * so a plain `php artisan migrate` can not touch the Pantheon database by accident.
  *
- * The `->change()` on `password` is written as raw MySQL rather than via the schema builder,
- * matching 2026_06_10_120000_make_users_email_nullable — the repo avoids doctrine/dbal.
+ * Provider identities attach to existing users. Their passwords stay unchanged.
  */
 return new class extends Migration
 {
@@ -31,10 +30,6 @@ return new class extends Migration
             }
         });
 
-        // A user who only ever signs in with Google/Apple has no password.
-        Schema::connection('mysql')->getConnection()->statement(
-            'ALTER TABLE `users` MODIFY `password` VARCHAR(255) NULL'
-        );
     }
 
     public function down(): void
@@ -47,9 +42,5 @@ return new class extends Migration
             }
         });
 
-        // Restore NOT NULL, backfilling any null passwords so the ALTER can not fail.
-        $connection = Schema::connection('mysql')->getConnection();
-        $connection->statement("UPDATE `users` SET `password` = '' WHERE `password` IS NULL");
-        $connection->statement('ALTER TABLE `users` MODIFY `password` VARCHAR(255) NOT NULL');
     }
 };

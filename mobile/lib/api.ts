@@ -1,7 +1,7 @@
 import i18n from '@/i18n';
 import { catalogTextByValue } from '@/i18n/catalogText';
 import { requestAiConsent, requiresAiConsent } from '@/lib/aiConsent';
-import { PUBLIC_SITE, resolvePublicSite } from '@/lib/publicSite';
+import { PUBLIC_SITE } from '@/lib/publicSite';
 
 let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(handler: (() => void) | null) { onUnauthorized = handler; }
@@ -65,8 +65,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     throw new ApiError(i18n.t('legal.aiRequired'), 0);
   }
 
-  const base = API_BACKEND === 'production' && !apiOverride ? `${await resolvePublicSite()}/api` : API_BASE_URL;
-  const url = `${base}${path.startsWith('/') ? path : `/${path}`}`;
+  const url = `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
   if (token !== (_authToken ?? accessToken)) throw new ApiError(i18n.t('legal.sessionChanged'), 0);
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/json');

@@ -4,10 +4,10 @@ import { Enalog } from '@/services/enalog';
 export default function AiSkenoviScreen() {
   return (
     <DataListScreen
-      queryKey="ai-scans"
+      queryKey="mobile-ai-scans"
       title="AI skenovi"
-      subtitle="AI skeniranje narudžbi"
-      load={signal => Enalog.aiScans(signal)}
+      kind="scans"
+      load={Enalog.aiScans}
     />
   );
 }
