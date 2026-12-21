@@ -18,7 +18,7 @@
         "NSMicrophoneUsageDescription": "eNalog koristi mikrofon za glasovne poruke.",
         "NSPhotoLibraryUsageDescription": "Odaberite sliku dokumenta za obradu u eNalogu."
       },
-      "buildNumber": "1",
+      "buildNumber": "2",
       "bitcode": false
     },
     "android": {
