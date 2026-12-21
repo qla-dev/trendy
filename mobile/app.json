@@ -1,0 +1,175 @@
+{
+  "expo": {
+    "name": "eNalog",
+    "slug": "abc-doctor-mobile",
+    "version": "1.0.1",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "abc.qla.dev",
+      "userInterfaceStyle": "automatic",
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "The camera is used to capture lecture slides and textbook pages to turn into flashcards.",
+        "NSMicrophoneUsageDescription": "Allow ABC Doctors to hear spoken conversation turns.",
+        "NSPhotoLibraryUsageDescription": "Choose an image of study material to turn into flashcards."
+      },
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.abc.qla.dev"
+        ]
+      },
+      "buildNumber": "18",
+      "bitcode": false
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#161D9C",
+        "foregroundImage": "./assets/android-icon.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "abc.qla.dev",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.VIBRATE",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WAKE_LOCK",
+        "android.permission.BLUETOOTH",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ]
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/2ee99cf3-4493-4d83-a927-cd3c76c190fe",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 5000
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "@config-plugins/react-native-webrtc",
+      "expo-localization",
+      "expo-image",
+      "expo-web-browser",
+      "expo-secure-store",
+      "expo-sqlite",
+      "expo-background-task",
+      "expo-task-manager",
+      "expo-navigation-bar",
+      "expo-system-ui",
+      "expo-font",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "ABC Doctors uses the microphone for spoken consultations with the AI tutor and simulated patients."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "ABC Doctors uses the camera to capture lecture slides and textbook pages and turn them into flashcards.",
+          "microphonePermission": "ABC Doctors uses the microphone for spoken consultations.",
+          "recordAudioAndroid": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose an image of study material to turn into flashcards."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#007AFF",
+          "defaultChannel": "reviews",
+          "sounds": [
+            "./assets/audio/study_reminder.wav"
+          ]
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#000000",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
+          "dark": {
+            "backgroundColor": "#000000"
+          }
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36,
+            "minSdkVersion": 26
+          },
+          "ios": {
+            "deploymentTarget": "16.4"
+          }
+        }
+      ],
+      "expo-apple-authentication",
+      "expo-updates",
+      "@bacons/apple-targets"
+    ],
+    "scheme": "enalog",
+    "owner": "kulasinn",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "bundleIdentifier": "abc.qla.dev.widget",
+                  "targetName": "ABCDoctorWidget",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.abc.qla.dev"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "2ee99cf3-4493-4d83-a927-cd3c76c190fe"
+      },
+      "googleAuth": {
+        "webClientId": "338186716107-j8ifac27k51mlucgmjd9d4hohaarpsef.apps.googleusercontent.com",
+        "iosClientId": "338186716107-kcqu0kisks6ir0hjp0kbj4d544fouupt.apps.googleusercontent.com",
+        "androidClientId": "338186716107-hbl7oa630j5ir50eu1tmt36b4ojr1tk2.apps.googleusercontent.com"
+      },
+      "revenueCat": {
+        "iosApiKey": "appl_XvLvuCqeciwhjJTzMqKnqqgNZFi",
+        "androidApiKey": "goog_mArwiVdtqvrfQpPRLmgLSSyFfIm",
+        "webBillingKey": "rcb_MCEFupnDOAxmfCjEcIyrWRxXCJmD",
+        "entitlementIdentifier": "ABC Doctor Pro"
+      }
+    }
+  }
+}

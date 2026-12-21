@@ -33,6 +33,9 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'google_id',
+        'apple_id',
+        'email_verified_at',
     ];
 
     /**
@@ -44,6 +47,7 @@ class User extends Authenticatable
         'password',
         'remember_token',
         'nfc_card_uid',
+        'apple_refresh_token',
     ];
 
     /**
@@ -54,6 +58,7 @@ class User extends Authenticatable
     protected $casts = [
         'email_verified_at' => 'datetime',
         'nfc_card_linked_at' => 'datetime',
+        'apple_refresh_token' => 'encrypted',
     ];
 
     public function company(): \Illuminate\Database\Eloquent\Relations\BelongsTo

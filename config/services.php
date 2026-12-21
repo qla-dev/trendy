@@ -38,4 +38,24 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // Google / Apple sign-in for the eNalog mobile app. client_ids is the allow-list an incoming
+    // token's `aud` must match; leave the envs empty in local dev to skip the audience check.
+    'google' => [
+        'client_ids' => array_values(array_unique(array_filter([
+            ...array_map('trim', explode(',', (string) env('GOOGLE_CLIENT_IDS', ''))),
+            trim((string) env('GOOGLE_WEB_CLIENT_ID', '')),
+            trim((string) env('GOOGLE_IOS_CLIENT_ID', '')),
+            trim((string) env('GOOGLE_ANDROID_CLIENT_ID', '')),
+        ]))),
+    ],
+
+    'apple' => [
+        'client_ids' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('APPLE_CLIENT_IDS', ''))
+        ))),
+        'sign_in_client_id' => env('APPLE_SIGN_IN_CLIENT_ID'),
+        'sign_in_client_secret' => env('APPLE_SIGN_IN_CLIENT_SECRET'),
+    ],
+
 ];

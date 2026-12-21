@@ -1,0 +1,52 @@
+import { useState } from 'react';
+import { Keyboard, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { Search, X } from 'lucide-react-native';
+import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/theme/ThemeProvider';
+import { GlassPanel } from './GlassPanel';
+
+export function CatalogSearchField({ value, onChangeText, placeholder }: {
+  value: string;
+  onChangeText: (value: string) => void;
+  placeholder: string;
+}) {
+  const { t } = useLanguage();
+  const { colors } = useTheme();
+  const [focused, setFocused] = useState(false);
+
+  return (
+    <GlassPanel interactive radius={10} fallbackColor={colors.card} style={styles.field}>
+      <View style={[styles.row, { borderColor: focused ? colors.blue : 'transparent' }]}>
+        <Search size={18} color={colors.muted} />
+        <TextInput
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          accessibilityLabel={placeholder}
+          placeholderTextColor={colors.muted}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          returnKeyType="search"
+          autoCapitalize="none"
+          autoCorrect={false}
+          onSubmitEditing={() => Keyboard.dismiss()}
+          style={[styles.input, { color: colors.text }]}
+        />
+        {value ? (
+          <Pressable
+            onPress={() => { void Haptics.selectionAsync().catch(() => {}); onChangeText(''); }}
+            accessibilityRole="button" accessibilityLabel={t('ai.clearSearch')} hitSlop={10}>
+            <X size={18} color={colors.muted} />
+          </Pressable>
+        ) : null}
+      </View>
+    </GlassPanel>
+  );
+}
+
+const styles = StyleSheet.create({
+  field: { marginHorizontal: 16, marginBottom: 12 },
+  row: { minHeight: 43, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1 },
+  input: { flex: 1, minWidth: 0, height: 23, fontSize: 16, paddingTop: 0, paddingBottom: 2, paddingHorizontal: 0, includeFontPadding: false },
+});

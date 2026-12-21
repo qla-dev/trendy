@@ -1,5 +1,8 @@
 <?php
 
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\MobileController;
+use App\Http\Controllers\Api\SaraChatController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\WorkOrderController;
 use Illuminate\Http\Request;
@@ -18,6 +21,39 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth:sanctum', \App\Http\Middleware\RestrictSupplier::class])->get('/user', function (Request $request) {
     return $request->user();
+});
+
+/*
+|--------------------------------------------------------------------------
+| eNalog mobile app (token auth)
+|--------------------------------------------------------------------------
+| One Sanctum token layer for the Expo app: email/password + Google/Apple
+| login, read-only data feeds (narudžbe / AI skenovi / nalozi) and Sara AI
+| chat. These reuse existing services; the web app (auth:web) is untouched.
+*/
+Route::prefix('auth')->name('api.auth.')->group(function () {
+    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:5,1')->name('login');
+    Route::post('google', [AuthController::class, 'google'])->middleware('throttle:10,1')->name('google');
+    Route::post('apple', [AuthController::class, 'apple'])->middleware('throttle:10,1')->name('apple');
+
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::post('logout', [AuthController::class, 'logout'])->name('logout');
+        Route::get('me', [AuthController::class, 'me'])->name('me');
+        Route::patch('profile', [AuthController::class, 'updateProfile'])->name('profile');
+        Route::post('sign-in-methods/{provider}', [AuthController::class, 'linkMethod'])->middleware('throttle:10,1')->name('link');
+        Route::delete('sign-in-methods/{provider}', [AuthController::class, 'unlinkMethod'])->name('unlink');
+    });
+});
+
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('mobile/orders', [MobileController::class, 'orders'])->name('api.mobile.orders');
+    Route::get('mobile/ai-scans', [MobileController::class, 'aiScans'])->name('api.mobile.ai-scans');
+    Route::get('mobile/work-orders', [MobileController::class, 'workOrders'])->name('api.mobile.work-orders');
+
+    Route::post('sara/chat', [SaraChatController::class, 'chat'])->middleware('throttle:12,1')->name('api.sara.chat');
+    Route::get('sara/conversations', [SaraChatController::class, 'conversations'])->name('api.sara.conversations');
+    Route::get('sara/conversations/{conversationId}', [SaraChatController::class, 'conversation'])
+        ->whereUuid('conversationId')->name('api.sara.conversation');
 });
 
 if (app()->environment('local')) {
