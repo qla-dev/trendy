@@ -1,6 +1,5 @@
 import { useEffect, useMemo } from 'react';
 import { Image, View } from 'react-native';
-import { ChevronLeft } from 'lucide-react-native';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider } from 'expo-router';
@@ -12,8 +11,8 @@ import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
-import { LanguageProvider, useLanguage } from '@/context/LanguageContext';
-import { HeaderCircleButton } from '@/components/common/HeaderCircleButton';
+import { LanguageProvider } from '@/context/LanguageContext';
+import { useNativeIOSHeadersActive } from '@/lib/nativeTabBarPreference';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
@@ -25,7 +24,7 @@ const queryClient = new QueryClient({
 
 function RootStack() {
   const { colors, resolvedMode } = useTheme();
-  const { t } = useLanguage();
+  const glass = useNativeIOSHeadersActive();
   const isDark = resolvedMode === 'dark';
 
   const navigationTheme = useMemo<Theme>(() => {
@@ -53,24 +52,22 @@ function RootStack() {
     <NavigationThemeProvider value={navigationTheme}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack
-        screenOptions={({ navigation }) => ({
+        screenOptions={{
+          headerShown: false,
           headerBackButtonDisplayMode: 'minimal',
           headerShadowVisible: false,
           headerTintColor: colors.blue,
           headerTitleStyle: { color: colors.text },
           contentStyle: { backgroundColor: colors.background },
-          headerStyle: { backgroundColor: colors.background },
-          headerLeft: ({ canGoBack }) => canGoBack ? (
-            <HeaderCircleButton accessibilityLabel={t('common.back')} onPress={() => navigation.goBack()}>
-              <ChevronLeft size={22} color={colors.blue} />
-            </HeaderCircleButton>
-          ) : null,
-        })}
+        }}
       >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        {/* Sara is full-screen above the tabs, as ABC's chat is: no tab bar under it, slides up. */}
-        <Stack.Screen name="sara-chat" options={{ headerShown: false, presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="profil" options={{ headerShown: false, presentation: 'modal' }} />
+        <Stack.Screen name="(tabs)" />
+        {/* Set up the native bar before the transition. Toggling a modal header remounts its content on iOS. */}
+        <Stack.Screen name="sara-chat" options={{
+          presentation: 'card', animation: 'slide_from_bottom', title: 'Sara',
+          headerShown: glass, headerBackVisible: false, headerLargeTitleEnabled: false, headerTransparent: glass,
+        }} />
+        <Stack.Screen name="profil" options={{ presentation: 'modal' }} />
       </Stack>
     </NavigationThemeProvider>
   );

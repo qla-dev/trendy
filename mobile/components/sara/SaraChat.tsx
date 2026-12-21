@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import { router } from 'expo-router';
@@ -12,6 +12,7 @@ import { markReplyTypography } from '@/components/mark/MarkThinking';
 import { FallbackTabHeader } from '@/components/common/TabHeader';
 import { useScreenHeader } from '@/hooks/useScreenHeader';
 import { HeaderHeightContext } from 'expo-router/build/react-navigation/elements/Header/HeaderHeightContext';
+import { ConversationSkeleton, ListSkeleton } from '@/components/common/LoadingSkeleton';
 import { CustomBottomSheet } from '@/components/common/Sheets';
 import { Enalog, type SaraChatMessage, type SaraConversationSummary } from '@/services/enalog';
 import { ApiError } from '@/lib/api';
@@ -37,6 +38,7 @@ export function SaraChat() {
   const insets = useSafeAreaInsets();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [typingId, setTypingId] = useState<number | null>(null);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(false);
@@ -49,6 +51,7 @@ export function SaraChat() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [conversations, setConversations] = useState<SaraConversationSummary[] | null>(null);
+  const [loadingConversation, setLoadingConversation] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
   const conversationId = useRef(newConversationId());
@@ -68,6 +71,7 @@ export function SaraChat() {
     const controller = new AbortController();
     request.current = controller;
     const userMsg: ChatMessage = { id: nextId.current++, role: 'user', content: text };
+    setTypingId(null);
     setMessages(current => [...current, userMsg]);
     if (!prompt) setInput('');
     atBottom.current = true;
@@ -80,8 +84,10 @@ export function SaraChat() {
       });
       if (controller.signal.aborted) return;
       if (reply.conversationId) conversationId.current = reply.conversationId;
+      const id = nextId.current++;
+      setTypingId(id);
       setMessages(current => [...current, {
-        id: nextId.current++, role: 'assistant', content: reply.answer, suggestions: reply.suggestions, charts: reply.charts,
+        id, role: 'assistant', content: reply.answer, suggestions: reply.suggestions, charts: reply.charts,
       }]);
     } catch (e) {
       if (controller.signal.aborted) return;
@@ -114,7 +120,9 @@ export function SaraChat() {
     request.current = null;
     setBusy(false);
     setInput('');
+    setLoadingConversation(false);
     conversationId.current = newConversationId();
+    setTypingId(null);
     setMessages([]);
     setHistoryOpen(false);
   }, []);
@@ -124,6 +132,8 @@ export function SaraChat() {
     const controller = new AbortController();
     request.current = controller;
     setHistoryOpen(false);
+    setLoadingConversation(true);
+    setTypingId(null);
     setBusy(true);
     try {
       const detail = await Enalog.conversation(id, controller.signal);
@@ -138,6 +148,7 @@ export function SaraChat() {
       if (!controller.signal.aborted) {
         request.current = null;
         setBusy(false);
+        setLoadingConversation(false);
         scrollToEnd();
       }
     }
@@ -145,8 +156,8 @@ export function SaraChat() {
 
   const styles = StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
-    thread: { flex: 1, minHeight: 0 },
-    content: { paddingHorizontal: 16, paddingVertical: 12, gap: 14 },
+    thread: { flex: 1, minHeight: 0, overflow: 'hidden' },
+    content: { paddingHorizontal: 16, paddingVertical: 12, gap: 22 },
     bubble: { paddingHorizontal: 13, paddingVertical: 9, borderRadius: 18, maxWidth: '85%' },
     mine: { alignSelf: 'flex-end', backgroundColor: colors.blue },
     answer: { alignSelf: 'stretch', maxWidth: '100%' },
@@ -180,8 +191,10 @@ export function SaraChat() {
     left: [{ identifier: 'history', sfSymbol: 'clock.arrow.circlepath', accessibilityLabel: t('history.title'), onPress: openHistory }],
     right: [{ identifier: 'close', sfSymbol: 'xmark', accessibilityLabel: t('common.close'), onPress: close }],
     nativeOptions: { headerLargeTitleEnabled: false, headerBackVisible: false, headerTransparent: true,
-      headerShadowVisible: false, headerStyle: undefined, headerLeft: undefined },
+      headerShadowVisible: false, animation: 'slide_from_bottom' },
   });
+  // Keep the entire viewport below the bar even before iOS reports its first measurement.
+  const threadTop = nativeHeader ? Math.max(headerHeight, insets.top + 44) : 0;
   const choose = (prompt: string) => {
     setSuggestionsOpen(false);
     Keyboard.dismiss();
@@ -196,9 +209,9 @@ export function SaraChat() {
         right={[{ icon: <X size={22} color={colors.blue} />, accessibilityLabel: t('common.close'), onPress: close }]}
       />
 
-      <Animated.View style={[styles.thread, threadSpace]}>
-        {empty ? (
-          <ScrollView contentContainerStyle={[styles.empty, nativeHeader && { paddingTop: headerHeight + 16 }]} keyboardShouldPersistTaps="handled"
+      <Animated.View style={[styles.thread, { marginTop: threadTop }, threadSpace]}>
+        {loadingConversation ? <ConversationSkeleton /> : empty ? (
+          <ScrollView contentContainerStyle={styles.empty} keyboardShouldPersistTaps="handled"
             contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false} bounces={false}>
             <SaraSuggestions initial onSelect={choose} disabled={busy} />
           </ScrollView>
@@ -207,7 +220,7 @@ export function SaraChat() {
             key="sara-thread"
             ref={scrollRef}
             style={{ flex: 1 }}
-            contentContainerStyle={[styles.content, nativeHeader && { paddingTop: headerHeight + 12 }]}
+            contentContainerStyle={styles.content}
             contentInsetAdjustmentBehavior="never"
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
@@ -224,15 +237,15 @@ export function SaraChat() {
               return (
                 <View key={message.id} style={mine ? [styles.bubble, styles.mine] : styles.answer}>
                   {!mine && !message.failed
-                    ? <SaraAnswer content={message.content} />
+                    ? <SaraAnswer content={message.content} onTypingDone={typingId === message.id
+                        ? () => setTypingId(current => current === message.id ? null : current)
+                        : undefined} />
                     : <Text style={mine ? styles.mineText : [styles.hisText, styles.failed]}>{message.content}</Text>}
-                  {!mine && message.charts?.map((chart, index) => <SaraChartFigure key={index} chart={chart} />)}
+                  {!mine && typingId !== message.id && message.charts?.map((chart, index) => <SaraChartFigure key={index} chart={chart} />)}
                 </View>
               );
             })}
-            {busy && !historyOpen && (last?.role === 'user'
-              ? <SaraThinking report={report} />
-              : <ActivityIndicator color={colors.blue} />)}
+            {busy && !historyOpen && last?.role === 'user' && <SaraThinking report={report} />}
           </ScrollView>
         )}
       </Animated.View>
@@ -246,11 +259,11 @@ export function SaraChat() {
         onSkillDetails={showSuggestions}
         above={tooLong ? (
           <Text accessibilityRole="alert" style={{ color: colors.red, padding: 12 }}>Skrati pitanje na najviše 3500 znakova.</Text>
-        ) : empty ? undefined : (
+        ) : empty || loadingConversation ? undefined : (
           <SaraSuggestions key={last?.id} suggestions={suggestions} onSelect={choose} disabled={busy} />
         )}
         skillLabel="Sara"
-        busy={busy}
+        disabled={busy}
         canSend={!busy && !tooLong}
         canSpeak={false}
         onHeight={setComposerHeight}
@@ -277,7 +290,7 @@ export function SaraChat() {
 
       <CustomBottomSheet open={historyOpen} onClose={() => setHistoryOpen(false)} title={t('history.title')} scrollable>
         {loadingHistory ? (
-          <ActivityIndicator color={colors.blue} style={{ marginVertical: 24 }} />
+          <ListSkeleton history count={4} />
         ) : conversations && conversations.length > 0 ? (
           conversations.map(c => (
             <Pressable key={c.id} style={styles.histRow} onPress={() => void loadConversation(c.id)}>

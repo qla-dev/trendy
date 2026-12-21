@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createPrivateKey, X509Certificate } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,8 +32,16 @@ const work = mkdtempSync(join(temp, 'enalog-ota-'));
 const dist = join(work, 'dist');
 env.TMP = env.TEMP = env.TMPDIR = work;
 try {
-  execFileSync(process.execPath, [cli, 'export', '--platform', 'ios', '--platform', 'android',
-    '--max-workers', '2', '--output-dir', dist], { cwd: root, env, stdio: 'inherit' });
+  // Run one Hermes compiler at a time on memory-constrained release machines.
+  const fileMetadata = {};
+  for (const platform of ['ios', 'android']) {
+    const dir = join(work, platform);
+    execFileSync(process.execPath, [cli, 'export', '--platform', platform,
+      '--max-workers', '1', '--output-dir', dir], { cwd: root, env, stdio: 'inherit' });
+    fileMetadata[platform] = JSON.parse(readFileSync(join(dir, 'metadata.json'), 'utf8')).fileMetadata[platform];
+    cpSync(dir, dist, { recursive: true });
+  }
+  writeFileSync(join(dist, 'metadata.json'), JSON.stringify({ fileMetadata }));
   const releases = packageUpdate({ dist, output, channel, client, privateKey, certificate, types });
   for (const { platform, manifest } of releases) {
     console.log(channel, platform, client.runtimeVersion, JSON.parse(manifest).id);

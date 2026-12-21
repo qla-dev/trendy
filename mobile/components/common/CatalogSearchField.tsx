@@ -1,17 +1,20 @@
 import { useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import * as Haptics from 'expo-haptics';
 import { Search, X } from 'lucide-react-native';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/theme/ThemeProvider';
 import { GlassPanel } from './GlassPanel';
 
-export function CatalogSearchField({ value, onChangeText, placeholder, rounded = false }: {
+export function CatalogSearchField({ value, onChangeText, placeholder, rounded = false, inBottomSheet = false }: {
   value: string;
   onChangeText: (value: string) => void;
   placeholder: string;
   rounded?: boolean;
+  inBottomSheet?: boolean;
 }) {
+  const Input = inBottomSheet && Platform.OS !== 'web' ? BottomSheetTextInput : TextInput;
   const { t } = useLanguage();
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
@@ -20,7 +23,7 @@ export function CatalogSearchField({ value, onChangeText, placeholder, rounded =
     <GlassPanel interactive radius={rounded ? 24 : 10} fallbackColor={colors.card} style={styles.field}>
       <View style={[styles.row, rounded && styles.rounded, { borderColor: focused ? colors.blue : 'transparent' }]}>
         <Search size={18} color={colors.muted} />
-        <TextInput
+        <Input
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}

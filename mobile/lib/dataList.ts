@@ -1,4 +1,4 @@
-import type { DataItem } from '../services/enalog';
+import type { DataFeed, DataItem } from '../services/enalog';
 
 export type ListKind = 'orders' | 'workOrders' | 'scans';
 export type Category = {
@@ -48,6 +48,23 @@ export function statusFilters(kind: ListKind, statuses: (string | undefined)[]) 
   return [...categories[kind], otherCategory].filter(category => present.has(category.id));
 }
 
+export function feedFilter(kind: ListKind, selected?: string, statuses?: string[]) {
+  if (!selected || kind === 'orders') return selected;
+  if (selected === 'other') {
+    return statuses?.filter(status => categoryFor(kind, status).id === 'other').join(',');
+  }
+  if (kind === 'workOrders') return workStatusFilter(selected);
+  return categories.scans.find(category => category.id === selected)?.statuses.join(',');
+}
+
+export function mergeFeedItems(pages: DataFeed[]) {
+  const byId = new Map<string, DataItem>();
+  for (const page of pages) {
+    for (const item of page.items) byId.set(String(item.id), item);
+  }
+  return [...byId.values()];
+}
+
 export function workStatusFilter(id?: string) {
   return categories.workOrders.find(category => category.id === id)?.statuses.join(',').toUpperCase();
 }
@@ -60,6 +77,16 @@ export function formatAmount(value?: number | null, currency?: string) {
   if (value == null) return '';
   const amount = amounts.format(value);
   return currency ? `${amount} ${currency}` : amount;
+}
+
+export function feedSummary(kind: ListKind, pages: DataFeed[], items: DataItem[]) {
+  if (!items.length || kind === 'scans' || pages.length <= 1) return pages[0]?.stats ?? [];
+  if (kind === 'workOrders') return [{ label: 'Nalozi', value: counts.format(items.length) }];
+  return [
+    { label: 'Narudžbe', value: counts.format(items.length) },
+    { label: 'Pozicije', value: counts.format(items.reduce((total, item) => total + (item.item_count ?? 0), 0)) },
+    { label: 'Vrijednost', value: formatAmount(items.reduce((total, item) => total + (item.value ?? 0), 0)) },
+  ];
 }
 
 export function listDate(value?: string | null) {

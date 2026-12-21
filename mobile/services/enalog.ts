@@ -30,7 +30,7 @@ export type DataItem = {
   completed_at?: string | null;
 };
 
-export type DataFeed = { items: DataItem[]; stats: StatTile[]; suppliers?: string[]; statuses?: string[] };
+export type DataFeed = { next_cursor?: string | null; items: DataItem[]; stats: StatTile[]; suppliers?: string[]; statuses?: string[] };
 
 export type AuthUser = { id: number; name: string; email: string | null };
 export type LoginResult = { user: AuthUser; token: string };
@@ -59,7 +59,7 @@ const preview = <T>(value: T) => new Promise<T>(resolve => setTimeout(() => reso
 
 const previewOrders: DataFeed = {
   stats: [
-    { label: 'Narudžbe (zadnjih 50)', value: '4' },
+    { label: 'Narudžbe', value: '4' },
     { label: 'Pozicije', value: '47' },
     { label: 'Vrijednost', value: '89.650,50' },
   ],
@@ -89,7 +89,7 @@ const previewScans: DataFeed = {
 
 const previewWorkOrders: DataFeed = {
   stats: [
-    { label: 'Nalozi (zadnjih 50)', value: '4' },
+    { label: 'Nalozi', value: '4' },
   ],
   items: [
     { id: '1', title: 'RN 6000-25-01184', subtitle: 'Narudžba: 0110-25-00412', status: 'O', created_at: '2026-12-19' },
@@ -105,12 +105,22 @@ const previewConversations: SaraConversationSummary[] = [
   { id: 'a3', title: 'Koji skenovi su pali ovaj mjesec?', updatedAt: '2026-12-19' },
 ];
 
+function feedLoader(path: string, sample: DataFeed, field: 'supplier' | 'status') {
+  return (signal?: AbortSignal, filter?: string, cursor?: string, search?: string) => {
+    if (PREVIEW) return preview(sample);
+    const params = new URLSearchParams();
+    if (filter) params.set(field, filter);
+    if (cursor) params.set('cursor', cursor);
+    if (search) params.set('q', search);
+    const query = params.toString();
+    return apiRequest<DataFeed>(path + (query ? '?' + query : ''), { signal });
+  };
+}
+
 export const Enalog = {
-  orders: (signal?: AbortSignal, supplier?: string) => PREVIEW ? preview(previewOrders)
-    : apiRequest<DataFeed>('/mobile/orders' + (supplier ? '?supplier=' + encodeURIComponent(supplier) : ''), { signal }),
-  aiScans: (signal?: AbortSignal) => PREVIEW ? preview(previewScans) : apiRequest<DataFeed>('/mobile/ai-scans', { signal }),
-  workOrders: (signal?: AbortSignal, status?: string) => PREVIEW ? preview(previewWorkOrders)
-    : apiRequest<DataFeed>('/mobile/work-orders' + (status ? '?status=' + encodeURIComponent(status) : ''), { signal }),
+  orders: feedLoader('/mobile/orders', previewOrders, 'supplier'),
+  aiScans: feedLoader('/mobile/ai-scans', previewScans, 'status'),
+  workOrders: feedLoader('/mobile/work-orders', previewWorkOrders, 'status'),
 
   conversations: (signal?: AbortSignal) => PREVIEW ? preview(previewConversations) : apiRequest<SaraConversationSummary[]>('/sara/conversations', { signal }),
   conversation: (id: string, signal?: AbortSignal) => PREVIEW

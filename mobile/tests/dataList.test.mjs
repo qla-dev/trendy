@@ -1,7 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchesCatalogSearch } from '../lib/catalogSearch.ts';
-import { categoryFor, formatAmount, listDate, searchFields, statusFilters, supplierFor, workStatusFilter } from '../lib/dataList.ts';
+import { categoryFor, feedFilter, feedSummary, formatAmount, listDate, mergeFeedItems, searchFields, statusFilters, supplierFor, workStatusFilter } from '../lib/dataList.ts';
+
+test('pagination keeps supplier, production, grouped scan and other status filters', () => {
+  assert.equal(feedFilter('orders', 'A&B'), 'A&B');
+  assert.equal(feedFilter('workOrders', 'working'), 'E,P');
+  assert.equal(feedFilter('scans', 'failed'), 'failed,error');
+  assert.equal(feedFilter('workOrders', 'other', ['E', '-', 'U']), '-,U');
+  assert.equal(feedFilter('scans', undefined), undefined);
+});
+
+test('overlapping pages do not double count rows or amounts in the final summary', () => {
+  const pages = [
+    { items: [{id: '3', value: 1.25}, {id: '2', value: 4, item_count: 3}], stats: [{label: 'Total', value: '100'}] },
+    { items: [{id: 2, value: 4, item_count: 3}, {id: '1', value: 5, item_count: 2}], stats: [] },
+  ];
+  const rows = mergeFeedItems(pages);
+  assert.deepEqual(rows.map(row => String(row.id)), ['3', '2', '1']);
+  assert.deepEqual(feedSummary('orders', pages, rows).map(tile => tile.value), ['3', '5', '10,25']);
+  assert.equal(feedSummary('workOrders', pages, rows)[0].value, '3');
+  assert.deepEqual(feedSummary('scans', pages, rows), pages[0].stats);
+});
 
 test('categories use the status vocabulary of each feed', () => {
   for (const code of ['1', '2', ' E ']) assert.equal(categoryFor('orders', code).id, 'open');

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\OrderAiScan;
 use App\Support\ApiResponse;
+use App\Support\MobileFeed;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -23,11 +24,10 @@ use Throwable;
  */
 class MobileController extends Controller
 {
-    private const LIST_LIMIT = 50;
-
     /** AI skenovi — AI order scans, stored on the local MySQL connection. */
     public function aiScans(Request $request)
     {
+        $feed = MobileFeed::from($request, ['id']);
         // Scan metadata lives in the shared MySQL database, outside the Pantheon clone.
         if ($request->user()?->isAppleReviewer()) {
             $items = collect(['completed', 'transferred', 'processing', 'completed', 'failed'])->map(
@@ -39,7 +39,12 @@ class MobileController extends Controller
                 ]
             )->all();
 
-            return ApiResponse::ok(['items' => $items, 'stats' => []], '', ['count' => count($items), 'test' => true]);
+            $statuses = array_values(array_unique(array_column($items, 'status')));
+            $items = $feed->filterExamples($items);
+
+            return ApiResponse::ok([
+                'items' => $items, 'statuses' => $statuses, 'stats' => [], 'next_cursor' => null,
+            ], '', ['count' => count($items), 'test' => true]);
         }
 
         // Older installations have only some of the scan metadata migrations.
@@ -52,10 +57,16 @@ class MobileController extends Controller
             'pantheon_order_view', 'error_message', 'completed_at', 'created_at',
         ], $optional);
 
-        $items = OrderAiScan::query()
-            ->orderByDesc('id')
-            ->limit(self::LIST_LIMIT)
-            ->get($columns)
+        $query = OrderAiScan::query();
+        if ($feed->statuses) {
+            $query->whereIn('status', $feed->statuses);
+        }
+        $feed->search($query->getQuery(), [
+            'id', 'source_file_name', 'provider', 'processing_step', 'pantheon_order_view',
+            'error_message', 'status', 'created_at', ...array_intersect(['source_origin', 'document_profile'], $optional),
+        ], 'status', 'scans');
+        $page = $query->orderByDesc('id')->cursorPaginate(MobileFeed::SIZE, $columns, 'cursor', $feed->cursor);
+        $items = $page->getCollection()
             ->map(fn (OrderAiScan $s) => [
                 'id' => (int) $s->id,
                 'title' => $s->source_file_name ?: ('Sken #'.$s->id),
@@ -73,6 +84,11 @@ class MobileController extends Controller
             ->values()
             ->all();
 
+        $data = ['items' => $items, 'next_cursor' => $page->nextCursor()?->encode()];
+        if ($feed->cursor) {
+            return ApiResponse::ok($data + ['stats' => []], '', ['count' => count($items)]);
+        }
+
         $base = OrderAiScan::query();
         $byStatus = (clone $base)->selectRaw('status, COUNT(*) as c')->groupBy('status')->pluck('c', 'status');
         $stats = [
@@ -85,24 +101,29 @@ class MobileController extends Controller
             $stats[] = ['label' => 'Tokeni (ukupno)', 'value' => number_format((int) (clone $base)->sum('billed_tokens'), 0, ',', '.')];
         }
 
-        return ApiResponse::ok(['items' => $items, 'stats' => $stats], '', ['count' => count($items)]);
+        return ApiResponse::ok($data + ['stats' => $stats, 'statuses' => $byStatus->keys()], '', ['count' => count($items)]);
     }
 
     /** Narudžbe — customer orders (doc type 0110) read from Pantheon. */
     public function orders(Request $request)
     {
         $docType = (string) config('work_order_closing.customer_order_doc_type', '0110');
-        $supplier = $request->validate(['supplier' => 'nullable|string|max:255'])['supplier'] ?? null;
+        $feed = MobileFeed::from($request, ['feed_date', 'ord.acKey']);
+        $supplier = $feed->supplier;
         $party = "COALESCE(NULLIF(LTRIM(RTRIM(ord.acConsignee)), ''), LTRIM(RTRIM(ord.acReceiver)), '')";
 
         try {
             $base = DB::connection('sqlsrv')
                 ->table(Order::qualifiedSourceTableName().' as ord')
                 ->where('ord.acDocType', $docType);
-            $suppliers = (clone $base)->selectRaw("$party as supplier")
+            $suppliers = $feed->cursor ? [] : (clone $base)->selectRaw("$party as supplier")
                 ->whereRaw("$party <> ''")->distinct()->orderBy('supplier')->pluck('supplier');
 
-            $rows = $base
+            $feed->search($base, [
+                'ord.acKey', 'ord.acKeyView', $party, 'ord.acReceiver', 'ord.acStatus',
+                'ord.acCurrency', 'ord.anValue', 'ord.adDate',
+            ], 'ord.acStatus', 'orders');
+            $page = $base
                 ->when($supplier !== null, fn ($q) => $q->whereRaw("$party = ?", [$supplier]))
                 ->select([
                     'ord.acKey', 'ord.acKeyView',
@@ -110,10 +131,10 @@ class MobileController extends Controller
                 ])
                 ->selectRaw("$party as supplier")
                 ->selectRaw('(SELECT COUNT(*) FROM '.Order::qualifiedItemTableName().' item WHERE item.acKey = ord.acKey) as item_count')
-                ->orderByDesc('ord.adDate')
-                ->orderByDesc('ord.acKey')
-                ->limit(self::LIST_LIMIT)
-                ->get();
+                ->selectRaw("COALESCE(ord.adDate, '19000101') as feed_date")
+                ->orderByDesc('feed_date')->orderByDesc('ord.acKey')
+                ->cursorPaginate(MobileFeed::SIZE, ['*'], 'cursor', $feed->cursor);
+            $rows = $page->getCollection();
 
             $items = $rows->map(fn ($r) => [
                 'id' => (string) ($r->acKey ?? ''),
@@ -131,14 +152,21 @@ class MobileController extends Controller
 
             $totalValue = $rows->sum(fn ($r) => (float) ($r->anValue ?? 0));
             $stats = [
-                ['label' => 'Narudžbe (zadnjih '.self::LIST_LIMIT.')', 'value' => (string) count($items)],
+                ['label' => 'Narudžbe', 'value' => (string) count($items)],
                 ['label' => 'Pozicije', 'value' => (string) $rows->sum(fn ($r) => (int) ($r->item_count ?? 0))],
                 ['label' => 'Vrijednost', 'value' => number_format($totalValue, 2, ',', '.')],
             ];
 
-            return ApiResponse::ok(['items' => $items, 'stats' => $stats, 'suppliers' => $suppliers], '', ['count' => count($items)]);
+            return ApiResponse::ok([
+                'items' => $items, 'stats' => $stats, 'suppliers' => $suppliers,
+                'next_cursor' => $page->nextCursor()?->encode(),
+            ], '', ['count' => count($items)]);
         } catch (Throwable $e) {
             Log::warning('Mobile orders feed unavailable: '.$e->getMessage());
+
+            if ($feed->cursor) {
+                return ApiResponse::fail('Učitavanje nije uspjelo. Pokušaj ponovo.', [], 503);
+            }
 
             return ApiResponse::ok(
                 ['items' => [], 'stats' => [['label' => 'Narudžbe', 'value' => '—']]],
@@ -153,22 +181,23 @@ class MobileController extends Controller
     {
         $schema = (string) config('workorders.schema', 'dbo');
         $table = $schema.'.'.(string) config('workorders.table', 'tHF_WOEx');
-        $filter = $request->validate(['status' => 'nullable|string|max:64'])['status'] ?? null;
+        $feed = MobileFeed::from($request, ['feed_date', 'wo.acKey']);
         $status = "COALESCE(NULLIF(LTRIM(RTRIM(wo.acStatusMF)), ''), NULLIF(LTRIM(RTRIM(wo.acStatus)), ''), '-')";
 
         try {
             $base = DB::connection('sqlsrv')
                 ->table($table.' as wo')
                 ->whereIn('wo.acDocType', ['6000', '6001']);
-            $statuses = (clone $base)->selectRaw("$status as status")->distinct()->pluck('status');
-            $rows = $base
+            $statuses = $feed->cursor ? [] : (clone $base)->selectRaw("$status as status")->distinct()->pluck('status');
+            $feed->search($base, ['wo.acKey', 'wo.acKeyView', 'wo.adDate', 'wo.acLnkKey', $status], $status, 'workOrders');
+            $page = $base
                 ->select(['wo.acKey', 'wo.acKeyView', 'wo.adDate', 'wo.acLnkKey'])
                 ->selectRaw("$status as status")
-                ->when($filter !== null, fn ($q) => $q->whereIn(DB::raw($status), explode(',', $filter)))
-                ->orderByDesc('wo.adDate')
-                ->orderByDesc('wo.acKey')
-                ->limit(self::LIST_LIMIT)
-                ->get();
+                ->when($feed->statuses, fn ($q) => $q->whereIn(DB::raw($status), $feed->statuses))
+                ->selectRaw("COALESCE(wo.adDate, '19000101') as feed_date")
+                ->orderByDesc('feed_date')->orderByDesc('wo.acKey')
+                ->cursorPaginate(MobileFeed::SIZE, ['*'], 'cursor', $feed->cursor);
+            $rows = $page->getCollection();
 
             $items = $rows->map(fn ($r) => [
                 'id' => (string) ($r->acKey ?? ''),
@@ -179,12 +208,19 @@ class MobileController extends Controller
             ])->values()->all();
 
             $stats = [
-                ['label' => 'Nalozi (zadnjih '.self::LIST_LIMIT.')', 'value' => (string) count($items)],
+                ['label' => 'Nalozi', 'value' => (string) count($items)],
             ];
 
-            return ApiResponse::ok(['items' => $items, 'stats' => $stats, 'statuses' => $statuses], '', ['count' => count($items)]);
+            return ApiResponse::ok([
+                'items' => $items, 'stats' => $stats, 'statuses' => $statuses,
+                'next_cursor' => $page->nextCursor()?->encode(),
+            ], '', ['count' => count($items)]);
         } catch (Throwable $e) {
             Log::warning('Mobile work-orders feed unavailable: '.$e->getMessage());
+
+            if ($feed->cursor) {
+                return ApiResponse::fail('Učitavanje nije uspjelo. Pokušaj ponovo.', [], 503);
+            }
 
             return ApiResponse::ok(
                 ['items' => [], 'stats' => [['label' => 'Nalozi', 'value' => '—']]],

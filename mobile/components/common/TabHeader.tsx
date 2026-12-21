@@ -47,6 +47,7 @@ interface TabHeaderProps {
   left?: TabHeaderAction[];
   right?: TabHeaderAction[];
   skipTopInset?: boolean;
+  compact?: boolean;
 }
 
 /**
@@ -63,6 +64,7 @@ const TabHeader: React.FC<TabHeaderProps> = ({
   left,
   right,
   skipTopInset,
+  compact,
 }) => {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
@@ -89,9 +91,9 @@ const TabHeader: React.FC<TabHeaderProps> = ({
 
   const styles = StyleSheet.create({
     bar: {
-      paddingTop: skipTopInset ? 12 : insets.top + 12,
+      paddingTop: (skipTopInset ? 0 : insets.top) + (compact ? 6 : 12),
       paddingHorizontal: 8,
-      paddingBottom: 16,
+      paddingBottom: compact ? 6 : 16,
       flexDirection: 'row',
       alignItems: 'center',
     },

@@ -1,8 +1,9 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Check, ChevronDown, ChevronUp, Copy, Table2 } from 'lucide-react-native';
 import { markReplyTypography } from '@/components/mark/MarkThinking';
+import { TypingText } from '@/components/common/TypingText';
 import { useTheme } from '@/theme/ThemeProvider';
 import { saraAnswerBlocks, type SaraTable } from '@/lib/saraTables';
 
@@ -69,14 +70,26 @@ function AnswerTable({ table }: { table: SaraTable }) {
   );
 }
 
-export const SaraAnswer = memo(function SaraAnswer({ content }: { content: string }) {
+export const SaraAnswer = memo(function SaraAnswer({ content, onTypingDone }: { content: string; onTypingDone?: () => void }) {
   const { colors } = useTheme();
   const blocks = useMemo(() => saraAnswerBlocks(content), [content]);
+  // Parse first so tables appear as complete rows, never as partially typed Markdown.
+  const [from, setFrom] = useState(0);
+  const typing = onTypingDone ? blocks.findIndex((block, i) => i >= from && block.kind === 'text') : -1;
+  useEffect(() => {
+    if (typing === -1) onTypingDone?.();
+  }, [typing, onTypingDone]);
   if (!blocks.length) return null;
+  const visible = typing < 0 ? blocks : blocks.slice(0, typing + 1);
   return (
     <View style={{ gap: 12 }}>
-      {blocks.map((block, index) => block.kind === 'table'
+      {visible.map((block, index) => block.kind === 'table'
         ? <AnswerTable key={index} table={block} />
+        : index === typing
+        ? <Pressable key={index} accessibilityRole="button" accessibilityHint="Prikaži cijeli odgovor" onPress={onTypingDone}>
+            <TypingText text={block.content.replace(/\*\*([^*]+)\*\*/g, '$1')} startDelay={120}
+              style={[markReplyTypography, { color: colors.text }]} onDone={() => setFrom(index + 1)} />
+          </Pressable>
         : <Text key={index} selectable style={[markReplyTypography, { color: colors.text }]}>
             {block.content.split(/(\*\*[^*]+\*\*)/g).map((part, i) => i % 2
               ? <Text key={i} style={{ fontWeight: '700' }}>{part.slice(2, -2)}</Text> : part)}

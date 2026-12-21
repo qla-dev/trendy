@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Trans } from 'react-i18next';
-import { ActivityIndicator, Alert, Animated, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Alert, Animated, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Haptics from 'expo-haptics';
 import { hasGoogleSignIn, useGoogleSignIn } from '@/hooks/useGoogleSignIn';
@@ -168,7 +168,7 @@ export function AuthScreen() {
       key={provider}
       tone={tone}
       label={signingIn ? t('auth.signingIn') : compact ? (provider === 'apple' ? 'Apple' : 'Google') : providerLabel(provider)}
-      icon={signingIn ? <ActivityIndicator size="small" color={tint} /> : providerIcon(provider, tint)}
+      icon={providerIcon(provider, tint)}
       disabled={signingInEmail || promptingProvider !== null || signingInProvider !== null}
       onPress={() => void handleSignIn(provider)}
     />;
@@ -234,15 +234,15 @@ export function AuthScreen() {
               style={[a.input, { backgroundColor: colors.input, color: colors.text }]}
             />
             {!!loginError && <Text accessibilityRole="alert" style={{ color: colors.red }}>{loginError}</Text>}
+            {consent}
             <AppButton
               tone="dark"
               label={t(signingInEmail ? 'auth.signingIn' : 'auth.signIn')}
-              icon={signingInEmail ? <ActivityIndicator size="small" color={resolvedMode === 'dark' ? '#000000' : '#FFFFFF'} /> : <UserRound size={18} color={resolvedMode === 'dark' ? '#000000' : '#FFFFFF'} />}
+              icon={<UserRound size={18} color={resolvedMode === 'dark' ? '#000000' : '#FFFFFF'} />}
               disabled={signingInEmail || promptingProvider !== null || signingInProvider !== null || !identifier.trim() || !password}
               onPress={() => void handleEmailLogin()}
               full
             />
-            {consent}
             {providers.length > 0 && <View>
               <View style={a.divider}>
                 <View style={[a.dividerLine, { backgroundColor: colors.separator }]} />
@@ -289,6 +289,7 @@ export function AuthScreen() {
             marginBottom: -(insets.bottom + 14),
             paddingBottom: 13,
           }]}>
+            {consent}
             {providers.map(provider => providerButton(provider, provider === primaryProvider ? 'dark' : 'secondary'))}
             {providers.length > 0 && <View style={a.divider}>
               <View style={[a.dividerLine, { backgroundColor: colors.separator }]} />
@@ -301,7 +302,6 @@ export function AuthScreen() {
               icon={<UserRound size={18} color={providers.length ? colors.blue : resolvedMode === 'dark' ? '#000000' : '#FFFFFF'} />}
               onPress={() => { void Haptics.selectionAsync(); setShowEmailLogin(true); }}
             />
-            {consent}
             <LegalLinks />
           </View>
         </View>
@@ -339,7 +339,7 @@ const a = StyleSheet.create({
   providerCell: { flex: 1 },
   providerFooter: { overflow: 'hidden' },
   providerFooterContent: { flexShrink: 0, paddingTop: 11 },
-  consentRow: { minHeight: 26, marginTop: -8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  consentRow: { minHeight: 25, marginBottom: -8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   consentText: { textAlign: 'center', fontSize: 11, lineHeight: 15 },
   transition: { zIndex: 100, alignItems: 'center', justifyContent: 'center' },
   suiteText: { color: '#AEAEB2', fontSize: 13, fontFamily: 'FacebookSansBold' },

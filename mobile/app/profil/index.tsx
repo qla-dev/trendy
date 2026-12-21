@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
-import { Layers, LogOut, Mail, UserRound, X } from 'lucide-react-native';
+import { Layers, LogOut, Mail, UserRound } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import { useScreenHeader } from '@/hooks/useScreenHeader';
 import { canUseLiquidGlass } from '@/lib/liquidGlass';
 import { useAppPreferencesStore } from '@/stores/appPreferencesStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useAuth } from '@/context/AuthContext';
-import { FallbackTabHeader } from '@/components/common/TabHeader';
 import { SectionHeader } from '@/components/common/SectionHeader';
+import { ProfileSkeleton } from '@/components/common/LoadingSkeleton';
 import { List } from '@/components/common/List';
 import { SettingsRow, SettingsSwitch } from '@/components/common/Rows';
 import { hasGoogleSignIn, SignInMethodRow } from '@/components/auth/SignInMethodRow';
@@ -26,14 +24,8 @@ export default function ProfilScreen() {
   const glassAvailable = canUseLiquidGlass();
   const glassEnabled = useAppPreferencesStore(s => s.liquidGlassTabBarEnabled);
   const setGlassEnabled = useAppPreferencesStore(s => s.setLiquidGlassTabBarEnabled);
-  const close = () => router.canGoBack() ? router.back() : router.replace('/');
-  const nativeHeader = useScreenHeader({
-    title: 'Račun',
-    right: [{ identifier: 'close', sfSymbol: 'xmark', accessibilityLabel: 'Zatvori', onPress: close }],
-    nativeOptions: { headerLargeTitleEnabled: false, headerTransparent: true, headerShadowVisible: false,
-      headerStyle: undefined, headerLeft: undefined, headerBackVisible: false },
-  });
-  const [account, setAccount] = useState<AccountInfo | null>(null);
+  const nativeHeader = glassAvailable && glassEnabled;
+  const [account, setAccount] = useState<AccountInfo | null>();
 
   const load = useCallback(() => {
     Auth.me().then(setAccount).catch(() => setAccount(null));
@@ -47,8 +39,8 @@ export default function ProfilScreen() {
 
   const styles = StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
-    content: { padding: 16, gap: 12, paddingBottom: 40 },
-    hero: { alignItems: 'center', gap: 8, paddingVertical: 14 },
+    content: { paddingHorizontal: 16, paddingTop: nativeHeader ? 16 : 8, gap: 12, paddingBottom: 40 },
+    hero: { alignItems: 'center', gap: 8, paddingTop: nativeHeader ? 14 : 4, paddingBottom: 14 },
     avatar: {
       width: 76, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center',
       backgroundColor: colors.blue + '22',
@@ -63,12 +55,17 @@ export default function ProfilScreen() {
     logoutText: { color: colors.red, fontSize: 15, fontWeight: '700' },
   });
 
+  if (account === undefined) {
+    return (
+      <ScrollView style={styles.screen} contentInsetAdjustmentBehavior={nativeHeader ? 'automatic' : 'never'}
+        contentContainerStyle={styles.content} scrollEnabled={false}>
+        <ProfileSkeleton />
+      </ScrollView>
+    );
+  }
+
   return (
     <View style={styles.screen}>
-      <FallbackTabHeader
-        title="Račun"
-        right={[{ icon: <X size={22} color={colors.blue} />, accessibilityLabel: 'Zatvori', onPress: close }]}
-      />
       <ScrollView contentInsetAdjustmentBehavior={nativeHeader ? 'automatic' : 'never'} contentContainerStyle={styles.content}>
         <View style={styles.hero}>
           <View style={styles.avatar}><Text style={styles.avatarText}>{initials}</Text></View>
