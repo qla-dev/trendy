@@ -1,0 +1,30 @@
+# EAS can start at the Git root even when invoked from mobile/.
+# Only include the Expo app. Keep the exclusions in sync with mobile/.easignore.
+/*
+!/mobile
+/mobile/.git
+/mobile/.claude
+/mobile/ios
+/mobile/android
+/mobile/.expo
+/mobile/dist
+/mobile/dist-*
+/mobile/web-build
+/mobile/_shots
+/mobile/targets/widget
+node_modules
+.env
+.env.*
+!/mobile/.env.example
+*.log
+*.p8
+*.pem
+!/mobile/ota-certificate.pem
+*.p12
+*.mobileprovision
+*.key
+*.jks
+*.ipa
+*.apk
+*.aab
+*.tsbuildinfo
