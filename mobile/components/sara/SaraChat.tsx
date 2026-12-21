@@ -1,14 +1,16 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
-import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import { router } from 'expo-router';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardChatScrollView, useReanimatedKeyboardAnimation, type KeyboardChatScrollViewRef } from 'react-native-keyboard-controller';
+import { router, useNavigation } from 'expo-router';
+import type { NativeStackNavigationProp } from 'expo-router/build/react-navigation/native-stack/types';
+import type { ParamListBase } from 'expo-router/build/react-navigation/routers/types';
 import { History, Table2, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useLanguage } from '@/context/LanguageContext';
 import { MarkComposer } from '@/components/mark/MarkComposer';
 import { markReplyTypography } from '@/components/mark/MarkThinking';
+import { BottomScrollEdgeProvider, useBottomScrollEdgeRef } from '@/components/common/BottomScrollEdge';
 import { FallbackTabHeader } from '@/components/common/TabHeader';
 import { useScreenHeader } from '@/hooks/useScreenHeader';
 import { HeaderHeightContext } from 'expo-router/build/react-navigation/elements/Header/HeaderHeightContext';
@@ -33,6 +35,10 @@ const newConversationId = () =>
   });
 
 export function SaraChat() {
+  return <BottomScrollEdgeProvider><SaraChatContent /></BottomScrollEdgeProvider>;
+}
+
+function SaraChatContent() {
   const { colors, resolvedMode } = useTheme();
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
@@ -44,9 +50,14 @@ export function SaraChat() {
   const [report, setReport] = useState(false);
   const [composerHeight, setComposerHeight] = useState(120);
   const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
-  const threadSpace = useAnimatedStyle(() => ({
-    marginBottom: composerHeight + Math.max(insets.bottom, -keyboardHeight.value),
-  }));
+  const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>();
+  const headerHeight = useContext(HeaderHeightContext) ?? 0;
+  const edgeRef = useBottomScrollEdgeRef();
+  const scroller = useRef<KeyboardChatScrollViewRef>(null);
+  const scrollRef = useCallback((node: KeyboardChatScrollViewRef | null) => {
+    scroller.current = node;
+    edgeRef?.(node);
+  }, [edgeRef]);
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
@@ -56,14 +67,12 @@ export function SaraChat() {
 
   const conversationId = useRef(newConversationId());
   const nextId = useRef(1);
-  const scrollRef = useRef<ScrollViewInstance>(null);
+  const viewport = useRef(0);
+  const content = useRef(0);
+  const dragging = useRef(false);
   const atBottom = useRef(true);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
-
-  const scrollToEnd = useCallback(() => {
-    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
-  }, []);
 
   const send = useCallback(async (prompt?: string) => {
     const text = (prompt ?? input).trim();
@@ -75,7 +84,6 @@ export function SaraChat() {
     setMessages(current => [...current, userMsg]);
     if (!prompt) setInput('');
     atBottom.current = true;
-    scrollToEnd();
     setBusy(true);
     setReport(false);
     try {
@@ -97,10 +105,9 @@ export function SaraChat() {
       if (!controller.signal.aborted) {
         request.current = null;
         setBusy(false);
-        scrollToEnd();
       }
     }
-  }, [busy, input, scrollToEnd, t]);
+  }, [busy, input, t]);
 
   const openHistory = useCallback(async () => {
     Keyboard.dismiss();
@@ -113,18 +120,6 @@ export function SaraChat() {
     } finally {
       setLoadingHistory(false);
     }
-  }, []);
-
-  const newChat = useCallback(() => {
-    request.current?.abort();
-    request.current = null;
-    setBusy(false);
-    setInput('');
-    setLoadingConversation(false);
-    conversationId.current = newConversationId();
-    setTypingId(null);
-    setMessages([]);
-    setHistoryOpen(false);
   }, []);
 
   const loadConversation = useCallback(async (id: string) => {
@@ -149,29 +144,25 @@ export function SaraChat() {
         request.current = null;
         setBusy(false);
         setLoadingConversation(false);
-        scrollToEnd();
       }
     }
-  }, [scrollToEnd]);
+  }, []);
 
   const styles = StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
-    thread: { flex: 1, minHeight: 0, overflow: 'hidden' },
-    content: { paddingHorizontal: 16, paddingVertical: 12, gap: 22 },
+    content: { paddingHorizontal: 16, paddingTop: 16, gap: 22, width: '100%', maxWidth: 860, alignSelf: 'center' },
     bubble: { paddingHorizontal: 13, paddingVertical: 9, borderRadius: 18, maxWidth: '85%' },
     mine: { alignSelf: 'flex-end', backgroundColor: colors.blue },
     answer: { alignSelf: 'stretch', maxWidth: '100%' },
     mineText: { color: resolvedMode === 'dark' ? '#151517' : '#FFFFFF', ...markReplyTypography },
     hisText: { color: colors.text, ...markReplyTypography },
     failed: { color: colors.red },
-    empty: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 20, paddingVertical: 16 },
+    empty: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 20 },
     histRow: { paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
     histTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
     histDate: { color: colors.muted, fontSize: 12.5, marginTop: 2 },
     histNote: { color: colors.muted, fontSize: 14, textAlign: 'center', paddingVertical: 20 },
     tableAction: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
-    newBtn: { backgroundColor: colors.blue, borderRadius: 14, paddingVertical: 13, alignItems: 'center' },
-    newBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   });
 
   const empty = !messages.length && !busy;
@@ -185,16 +176,24 @@ export function SaraChat() {
     if (router.canGoBack()) router.back();
     else router.replace('/');
   };
-  const headerHeight = useContext(HeaderHeightContext) ?? 0;
   const nativeHeader = useScreenHeader({
     title: 'Sara',
     left: [{ identifier: 'history', sfSymbol: 'clock.arrow.circlepath', accessibilityLabel: t('history.title'), onPress: openHistory }],
     right: [{ identifier: 'close', sfSymbol: 'xmark', accessibilityLabel: t('common.close'), onPress: close }],
     nativeOptions: { headerLargeTitleEnabled: false, headerBackVisible: false, headerTransparent: true,
-      headerShadowVisible: false, animation: 'slide_from_bottom' },
+      headerShadowVisible: false, headerStyle: undefined, headerTitle: undefined, animation: 'slide_from_bottom' },
   });
-  // Keep the entire viewport below the bar even before iOS reports its first measurement.
-  const threadTop = nativeHeader ? Math.max(headerHeight, insets.top + 44) : 0;
+  const keyboardSpace = useCallback(() => Math.max(0, Math.abs(keyboardHeight.get()) - insets.bottom),
+    [keyboardHeight, insets.bottom]);
+
+  // Match MarkAI: UIKit insets the resting content, but the scroll view fills the entire screen.
+  const follow = useCallback(() => {
+    if (empty || loadingConversation || !viewport.current || !atBottom.current) return;
+    const end = content.current - viewport.current + keyboardSpace();
+    if (end <= (nativeHeader ? -headerHeight : 0)) return;
+    scroller.current?.scrollTo({ y: end, animated: false });
+  }, [empty, loadingConversation, headerHeight, nativeHeader, keyboardSpace]);
+  useEffect(() => navigation.addListener('transitionEnd', follow), [navigation, follow]);
   const choose = (prompt: string) => {
     setSuggestionsOpen(false);
     Keyboard.dismiss();
@@ -209,29 +208,32 @@ export function SaraChat() {
         right={[{ icon: <X size={22} color={colors.blue} />, accessibilityLabel: t('common.close'), onPress: close }]}
       />
 
-      <Animated.View style={[styles.thread, { marginTop: threadTop }, threadSpace]}>
+      <KeyboardChatScrollView
+        ref={scrollRef}
+        style={{ flex: 1 }}
+        keyboardLiftBehavior="whenAtEnd"
+        offset={insets.bottom}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        contentInsetAdjustmentBehavior={nativeHeader ? 'automatic' : 'never'}
+        contentContainerStyle={[styles.content, empty && styles.empty, { paddingBottom: composerHeight + insets.bottom + 12 }]}
+        onLayout={event => { viewport.current = event.nativeEvent.layout.height; follow(); }}
+        onContentSizeChange={(_, height) => { content.current = height; follow(); }}
+        onScrollBeginDrag={() => { dragging.current = true; }}
+        onScrollEndDrag={({ nativeEvent }) => {
+          if (!nativeEvent.velocity || Math.abs(nativeEvent.velocity.y) < 0.01) dragging.current = false;
+        }}
+        onMomentumScrollEnd={() => { dragging.current = false; }}
+        onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+          if (!dragging.current) return;
+          atBottom.current = contentOffset.y >= contentSize.height - layoutMeasurement.height + keyboardSpace() - 100;
+        }}
+        scrollEventThrottle={16}
+      >
         {loadingConversation ? <ConversationSkeleton /> : empty ? (
-          <ScrollView contentContainerStyle={styles.empty} keyboardShouldPersistTaps="handled"
-            contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false} bounces={false}>
-            <SaraSuggestions initial onSelect={choose} disabled={busy} />
-          </ScrollView>
+          <SaraSuggestions initial onSelect={choose} disabled={busy} />
         ) : (
-          <ScrollView
-            key="sara-thread"
-            ref={scrollRef}
-            style={{ flex: 1 }}
-            contentContainerStyle={styles.content}
-            contentInsetAdjustmentBehavior="never"
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            onLayout={() => { if (atBottom.current) scrollToEnd(); }}
-            onContentSizeChange={() => { if (atBottom.current) scrollToEnd(); }}
-            onScroll={({ nativeEvent }) => {
-              const distance = nativeEvent.contentSize.height - nativeEvent.contentOffset.y - nativeEvent.layoutMeasurement.height;
-              atBottom.current = distance < 80;
-            }}
-            scrollEventThrottle={32}
-          >
+          <>
             {messages.map(message => {
               const mine = message.role === 'user';
               return (
@@ -246,9 +248,9 @@ export function SaraChat() {
               );
             })}
             {busy && !historyOpen && last?.role === 'user' && <SaraThinking report={report} />}
-          </ScrollView>
+          </>
         )}
-      </Animated.View>
+      </KeyboardChatScrollView>
 
       <MarkComposer
         value={input}
@@ -301,9 +303,6 @@ export function SaraChat() {
         ) : (
           <Text style={styles.histNote}>Još nema razgovora.</Text>
         )}
-        <Pressable style={[styles.newBtn, { marginTop: 14 }]} onPress={newChat}>
-          <Text style={styles.newBtnText}>Novi razgovor</Text>
-        </Pressable>
       </CustomBottomSheet>
     </View>
   );
