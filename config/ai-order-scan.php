@@ -49,6 +49,7 @@ $grobPromptRules = <<<'PROMPT'
 - Never shorten a material/article name to only its family or first word if the document shows a longer multi-line article/name block.
 - GROB item names are often German nouns. Preserve umlauts and eszett in product_name, drawing_reference, material_hint, and note.
 - If a line item article/name spans multiple stacked lines, merge only those article/name lines into product_name in reading order.
+- When an item continues on another page, skip repeated page headers and address lines such as BOSNIEN UND HERZEGOWINA or BOSNIEN-HERZ. before continuing its product_name.
 - For GROB item blocks where the first stacked row contains the numeric article code together with quantity/unit, use only that numeric article code as product_code.
 - If that same first GROB row also shows quantity and unit after the article code, do not keep them inside product_code.
 - Instead, map that trailing quantity to quantity and that trailing unit to unit/komad.

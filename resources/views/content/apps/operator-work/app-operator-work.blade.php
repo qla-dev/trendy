@@ -8,7 +8,10 @@
     .ow-table td, .ow-table th { vertical-align: middle; white-space: nowrap; }
     .ow-table td.ow-wrap { white-space: normal; min-width: 12rem; }
     .ow-muted { color: #6e6b7b; font-size: .85rem; }
-    .ow-machines { min-height: 9rem; font-family: inherit; }
+    .ow-machines { min-height: 12rem; font-family: inherit; max-width: 40rem; }
+    .ow-tabs-card .nav-tabs { margin-bottom: 0 !important; padding: 0 1rem; }
+    body:not(.dark-layout):not(.semi-dark-layout) .ow-tabs-card .nav-tabs .nav-link:not(.active) { color: #9aa0b5; }
+    body:not(.dark-layout):not(.semi-dark-layout) .ow-tabs-card .nav-tabs .nav-link:hover:not(.active) { color: #8b92aa; }
   </style>
 @endsection
 
@@ -25,65 +28,69 @@
     <button type="button" class="btn btn-outline-primary btn-sm" data-ow="refresh">Osvježi</button>
   </div>
 
-  <div class="card">
-    <div class="card-header"><h4 class="card-title mb-0">Otvoreni radovi</h4></div>
-    <div class="table-responsive">
-      <table class="table ow-table mb-0">
-        <thead><tr><th>Radnik</th><th>RN</th><th>Operacija</th><th>Mašina</th><th>Početak</th><th>Status</th><th>Bruto / zastoj (min)</th><th></th></tr></thead>
-        <tbody data-ow="open"><tr><td colspan="8" class="text-center text-muted">Učitavanje…</td></tr></tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="card-header"><h4 class="card-title mb-0">Posljednji završeni radovi</h4></div>
-    <div class="table-responsive">
-      <table class="table ow-table mb-0">
-        <thead><tr><th>Radnik</th><th>RN</th><th>Operacija</th><th>Mašina</th><th>Početak</th><th>Kraj</th><th>Bruto / zastoj (min)</th><th></th></tr></thead>
-        <tbody data-ow="recent"></tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="card-header"><h4 class="card-title mb-0">Historija zastoja</h4></div>
-    <div class="card-body pb-50">
-      <form class="row g-1 align-items-end" data-ow="holdup-filter">
-        <div class="col-sm-6 col-lg-3"><label class="form-label" for="ow-h-rn">RN</label><input class="form-control" id="ow-h-rn" name="work_order" placeholder="npr. 5128"></div>
-        <div class="col-sm-6 col-lg-3"><label class="form-label" for="ow-h-reason">Razlog</label><select class="form-select" id="ow-h-reason" name="reason"><option value="">Svi razlozi</option></select></div>
-        <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-from">Od</label><input class="form-control" type="date" id="ow-h-from" name="from"></div>
-        <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-to">Do</label><input class="form-control" type="date" id="ow-h-to" name="to"></div>
-        <div class="col-lg-2 d-flex gap-50"><button type="submit" class="btn btn-primary">Prikaži</button><button type="reset" class="btn btn-outline-secondary">Očisti</button></div>
-      </form>
-      <div class="d-flex flex-wrap gap-50 mt-1" data-ow="holdup-summary"></div>
-    </div>
-    <div class="table-responsive">
-      <table class="table ow-table mb-0">
-        <thead><tr><th>Razlog</th><th>Napomena</th><th>RN</th><th>Operacija</th><th>Radnik</th><th>Mašina</th><th>Od</th><th>Do</th><th class="text-end">Min</th></tr></thead>
-        <tbody data-ow="holdups"><tr><td colspan="9" class="text-center text-muted">Učitavanje…</td></tr></tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="row">
-    <div class="col-lg-7">
-      <div class="card">
-        <div class="card-header"><h4 class="card-title mb-0">Operateri i Pantheon radnici</h4></div>
-        <div class="table-responsive">
-          <table class="table ow-table mb-0">
-            <thead><tr><th>Korisnik</th><th>Uloga</th><th>Pantheon radnik</th><th></th></tr></thead>
-            <tbody data-ow="users"></tbody>
-          </table>
+  <div class="card ow-tabs-card">
+    <div class="nav-align-top">
+      <ul class="nav nav-tabs" role="tablist">
+        <li class="nav-item"><button type="button" class="nav-link active" id="ow-tab-open-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-open" data-ow-tab="open" aria-controls="ow-tab-open" aria-selected="true"><i class="fa fa-play-circle me-50"></i> Otvoreni radovi <span class="badge rounded-pill bg-light-secondary ms-25" data-ow="count-open">0</span></button></li>
+        <li class="nav-item"><button type="button" class="nav-link" id="ow-tab-recent-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-recent" data-ow-tab="recent" aria-controls="ow-tab-recent" aria-selected="false"><i class="fa fa-check-circle me-50"></i> Završeni radovi</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" id="ow-tab-holdups-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-holdups" data-ow-tab="holdups" aria-controls="ow-tab-holdups" aria-selected="false"><i class="fa fa-pause-circle me-50"></i> Historija zastoja</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" id="ow-tab-users-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-users" data-ow-tab="users" aria-controls="ow-tab-users" aria-selected="false"><i class="fa fa-users me-50"></i> Operateri <span class="badge rounded-pill bg-light-danger ms-25" data-ow="count-unlinked" title="Operateri bez Pantheon radnika" hidden>0</span></button></li>
+        <li class="nav-item"><button type="button" class="nav-link" id="ow-tab-machines-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-machines" data-ow-tab="machines" aria-controls="ow-tab-machines" aria-selected="false"><i class="fa fa-cogs me-50"></i> Mašine</button></li>
+      </ul>
+      <div class="tab-content">
+        <div class="tab-pane fade show active" id="ow-tab-open" role="tabpanel" aria-labelledby="ow-tab-open-btn">
+            <div class="table-responsive">
+              <table class="table ow-table mb-0">
+                <thead><tr><th>Radnik</th><th>RN</th><th>Operacija</th><th>Mašina</th><th>Početak</th><th>Status</th><th>Bruto / zastoj (min)</th><th></th></tr></thead>
+                <tbody data-ow="open"><tr><td colspan="8" class="text-center text-muted">Učitavanje…</td></tr></tbody>
+              </table>
+            </div>
         </div>
-      </div>
-    </div>
-    <div class="col-lg-5">
-      <div class="card">
-        <div class="card-header"><h4 class="card-title mb-0">Mašine</h4></div>
-        <div class="card-body">
-          <p class="ow-muted">Jedna mašina po redu. Mašina nije obavezna pri početku rada. Uklonjena mašina ostaje na starim evidencijama.</p>
-          <textarea class="form-control ow-machines mb-1" data-ow="machines"></textarea>
-          <button type="button" class="btn btn-primary" data-ow="save-machines">Sačuvaj spisak</button>
+
+        <div class="tab-pane fade" id="ow-tab-recent" role="tabpanel" aria-labelledby="ow-tab-recent-btn">
+            <div class="table-responsive">
+              <table class="table ow-table mb-0">
+                <thead><tr><th>Radnik</th><th>RN</th><th>Operacija</th><th>Mašina</th><th>Početak</th><th>Kraj</th><th>Bruto / zastoj (min)</th><th></th></tr></thead>
+                <tbody data-ow="recent"><tr><td colspan="8" class="text-center text-muted">Učitavanje…</td></tr></tbody>
+              </table>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="ow-tab-holdups" role="tabpanel" aria-labelledby="ow-tab-holdups-btn">
+            <div class="card-body pb-50">
+              <form class="row g-1 align-items-end" data-ow="holdup-filter">
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="ow-h-rn">RN</label><input class="form-control" id="ow-h-rn" name="work_order" placeholder="npr. 5128"></div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="ow-h-reason">Razlog</label><select class="form-select" id="ow-h-reason" name="reason"><option value="">Svi razlozi</option></select></div>
+                <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-from">Od</label><input class="form-control" type="date" id="ow-h-from" name="from"></div>
+                <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-to">Do</label><input class="form-control" type="date" id="ow-h-to" name="to"></div>
+                <div class="col-lg-2 d-flex gap-50"><button type="submit" class="btn btn-primary">Prikaži</button><button type="reset" class="btn btn-outline-secondary">Očisti</button></div>
+              </form>
+              <div class="d-flex flex-wrap gap-50 mt-1" data-ow="holdup-summary"></div>
+            </div>
+            <div class="table-responsive">
+              <table class="table ow-table mb-0">
+                <thead><tr><th>Razlog</th><th>Napomena</th><th>RN</th><th>Operacija</th><th>Radnik</th><th>Mašina</th><th>Od</th><th>Do</th><th class="text-end">Min</th></tr></thead>
+                <tbody data-ow="holdups"><tr><td colspan="9" class="text-center text-muted">Učitavanje…</td></tr></tbody>
+              </table>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="ow-tab-users" role="tabpanel" aria-labelledby="ow-tab-users-btn">
+            <div class="card-body pb-0"><p class="ow-muted mb-1">Operater može evidentirati rad tek kad je povezan s Pantheon radnikom.</p></div>
+            <div class="table-responsive">
+              <table class="table ow-table mb-0">
+                <thead><tr><th>Korisnik</th><th>Uloga</th><th>Pantheon radnik</th><th></th></tr></thead>
+                <tbody data-ow="users"><tr><td colspan="4" class="text-center text-muted">Učitavanje…</td></tr></tbody>
+              </table>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="ow-tab-machines" role="tabpanel" aria-labelledby="ow-tab-machines-btn">
+            <div class="card-body">
+              <p class="ow-muted">Jedna mašina po redu. Mašina nije obavezna pri početku rada. Uklonjena mašina ostaje na starim evidencijama.</p>
+              <textarea class="form-control ow-machines mb-1" data-ow="machines"></textarea>
+              <button type="button" class="btn btn-primary" data-ow="save-machines">Sačuvaj spisak</button>
+            </div>
         </div>
       </div>
     </div>
@@ -145,6 +152,12 @@
           + '<td><button type="button" class="btn btn-sm btn-outline-primary" data-link="' + u.id + '">Poveži</button>'
           + (u.worker ? ' <button type="button" class="btn btn-sm btn-flat-danger" data-unlink="' + u.id + '">Ukloni</button>' : '') + '</td></tr>';
       }).join('') : '<tr><td colspan="4" class="text-center text-muted">Nema korisnika s ulogom Proizvodnja.</td></tr>';
+      var countOpen = q('count-open');
+      countOpen.textContent = state.open.length;
+      countOpen.className = 'badge rounded-pill ms-25 ' + (state.open.length ? 'bg-light-success' : 'bg-light-secondary');
+      var unlinked = state.users.filter(function (u) { return !u.worker; }).length;
+      q('count-unlinked').textContent = unlinked;
+      q('count-unlinked').hidden = unlinked === 0;
       q('machines').value = state.machines.filter(function (m) { return m.active; }).map(function (m) { return m.name; }).join('\n');
     }
 
@@ -255,6 +268,19 @@
           .catch(function (e) { notify('error', e.message); });
       } else if (t.getAttribute('data-ow') === 'refresh') { load(); loadHoldups(); }
     });
+
+    // Odabrani tab se pamti u adresi (#zastoji), pa osvježavanje i link vode na isti tab.
+    var tabHashes = { open: 'otvoreni', recent: 'zavrseni', holdups: 'zastoji', users: 'operateri', machines: 'masine' };
+    page.querySelectorAll('[data-ow-tab]').forEach(function (button) {
+      button.addEventListener('shown.bs.tab', function () {
+        history.replaceState(null, '', '#' + tabHashes[button.getAttribute('data-ow-tab')]);
+      });
+    });
+    var initialTab = Object.keys(tabHashes).filter(function (name) { return '#' + tabHashes[name] === window.location.hash; })[0];
+    if (initialTab && initialTab !== 'open') {
+      var initialButton = page.querySelector('[data-ow-tab="' + initialTab + '"]');
+      if (window.bootstrap && bootstrap.Tab) bootstrap.Tab.getOrCreateInstance(initialButton).show();
+    }
 
     load();
     loadHoldups();

@@ -29,10 +29,13 @@ class WorkIntervalClosingSource
         $notices = [];
         $measured = false;
         foreach ($intervals as $interval) {
-            // Dorada (task 05) ima svoj obračun i ne ulazi u redovni 6600.
-            if (($interval['kind'] ?? 'regular') !== 'regular') {
+            // Dorada (task 05, odluka 8. 12.) ulazi u 6600 na istoj operaciji, ali
+            // se vodi odvojeno. RN postaje "mjeren" samo redovnim radom.
+            $kind = (string) ($interval['kind'] ?? 'regular');
+            if (!in_array($kind, ['regular', 'repair'], true)) {
                 continue;
             }
+            $isRepair = $kind === 'repair';
 
             $itemQid = (int) ($interval['item_qid'] ?? 0);
             $operation = $byItem[$itemQid] ?? null;
@@ -46,17 +49,26 @@ class WorkIntervalClosingSource
                 continue;
             }
 
-            $measured = true;
+            if (!$isRepair) {
+                $measured = true;
+            }
             $summary[$itemQid] ??= $this->emptyOperation($operation);
 
             if (($interval['ended_at'] ?? null) === null) {
-                $summary[$itemQid]['open'][] = (string) ($interval['worker'] ?? '');
+                $summary[$itemQid]['open'][] = (string) ($interval['worker'] ?? '') . ($isRepair ? ' (dorada)' : '');
                 continue;
             }
 
             $timing = $this->timing->measure($interval);
+            if ($isRepair) {
+                $summary[$itemQid]['repair_net_minutes'] += $timing['net_minutes'];
+            } else {
+                $summary[$itemQid]['regular_entries']++;
+            }
             $summary[$itemQid]['entries'][] = [
                 'interval_id' => (string) $interval['id'],
+                'kind' => $kind,
+                'repair_id' => $isRepair ? (string) ($interval['repair_id'] ?? '') : null,
                 'user_id' => (int) ($interval['user_id'] ?? 0),
                 'worker_qid' => (int) ($interval['worker_qid'] ?? 0),
                 'worker' => (string) ($interval['worker'] ?? ''),
@@ -91,7 +103,7 @@ class WorkIntervalClosingSource
                     $blocking[] = $label . ': rad je još otvoren (' . implode(', ', array_unique($open)) . ').';
                     continue;
                 }
-                if (($summary[$itemQid]['entries'] ?? []) === [] && !$operation['optional']) {
+                if (($summary[$itemQid]['regular_entries'] ?? 0) === 0 && !$operation['optional']) {
                     $blocking[] = $label . ': nema evidentiranog rada.';
                     $missing[] = [
                         'item_qid' => $itemQid,
@@ -107,6 +119,13 @@ class WorkIntervalClosingSource
             usort($operation['entries'], fn (array $a, array $b) => $a['started_at'] <=> $b['started_at']);
         }
         unset($operation);
+
+        if (!$measured) {
+            $repairMinutes = array_sum(array_column($summary, 'repair_net_minutes'));
+            if ($repairMinutes > 0) {
+                $notices[] = 'Dorada (' . round($repairMinutes, 2) . ' min) nije obračunata u 6600, jer RN nema mjereni redovni rad i zaključuje se ručnim unosom.';
+            }
+        }
 
         // Redoslijed pozicija na RN-u.
         $ordered = [];
@@ -135,10 +154,12 @@ class WorkIntervalClosingSource
             'name' => (string) $operation['name'],
             'entries' => [],
             'open' => [],
+            'regular_entries' => 0,
             'gross_minutes' => 0.0,
             'holdup_minutes' => 0.0,
             'break_minutes' => 0.0,
             'net_minutes' => 0.0,
+            'repair_net_minutes' => 0.0,
         ];
     }
 }

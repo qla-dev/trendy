@@ -12,6 +12,10 @@ use App\Services\WorkOrder\DeliveryPriorityOptions;
 use App\Services\WorkOrder\PantheonMaterialPreparationService;
 use App\Services\OperatorWork\OperatorWorkException;
 use App\Services\OperatorWork\OperatorWorkService;
+use App\Services\OperatorWork\WorkIntervalTiming;
+use App\Services\Procurement\ProcurementService;
+use App\Services\Quality\QualityException;
+use App\Services\Quality\QualityService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -321,6 +325,9 @@ class WorkOrderController extends Controller
                 'operatorWorkUrl' => is_object($request->user()) && method_exists($request->user(), 'canRecordOperatorWork') && $request->user()->canRecordOperatorWork()
                     ? route('app-invoice-operator-work', ['id' => $workOrderId])
                     : '',
+                'qualityUrl' => is_object($request->user()) && method_exists($request->user(), 'canViewQuality') && $request->user()->canViewQuality()
+                    ? route('app-invoice-quality', ['id' => $workOrderId])
+                    : '',
             ]);
         } catch (Throwable $exception) {
             Log::error('Work order preview query failed.', [
@@ -629,10 +636,12 @@ class WorkOrderController extends Controller
             $raw = (array) ($workOrder['raw'] ?? []);
             $workOrderKey = trim((string) $this->value($raw, ['acKey'], ''));
             $this->ensureScanCheckpointOperations($workOrderKey, (int) ($request->user()->id ?? 0), $role);
+            // FAZA 3 task 04: Kontrola zatvara kontrolnu tačku unosom nalaza, ne ručnom oznakom.
+            $qualityByFinding = $role === 'kontrola' && $this->recordsQuality($request->user());
             $operations = collect($this->fetchMappedOperationsFromItems($workOrderKey))
-                ->map(function (array $operation) use ($role): array {
+                ->map(function (array $operation) use ($role, $qualityByFinding): array {
                     $operation['is_role_operation'] = $this->operationMatchesScanRole($operation, $role);
-                    $operation['checkpoint_enabled'] = $operation['is_role_operation']
+                    $operation['checkpoint_enabled'] = $operation['is_role_operation'] && !$qualityByFinding
                         && !((bool) ($operation['is_finished'] ?? false));
                     return $operation;
                 })
@@ -647,6 +656,7 @@ class WorkOrderController extends Controller
                 'operations' => $operations,
                 'checkpointUrl' => route('app-invoice-scan-operation-checkpoint', ['id' => $id]),
                 'previewUrl' => route('app-invoice-preview', ['id' => $id]),
+                'qualityPreviewUrl' => $qualityByFinding ? route('app-invoice-preview', ['id' => $id]) . '#wo-quality-panel' : '',
             ]);
         } catch (Throwable $exception) {
             Log::error('Scanned work order operations view failed.', [
@@ -664,6 +674,9 @@ class WorkOrderController extends Controller
         $role = $this->scanCheckpointRole($request->user());
         if ($role === null) {
             return response()->json(['message' => 'Nemate dozvolu za ovu kontrolnu tačku.'], 403);
+        }
+        if ($role === 'kontrola' && $this->recordsQuality($request->user())) {
+            return response()->json(['message' => 'Kontrola se zatvara unosom nalaza (Zadovoljava / Dorada / Škart) na pregledu RN-a.'], 409);
         }
 
         $validator = Validator::make($request->all(), [
@@ -755,7 +768,7 @@ class WorkOrderController extends Controller
     }
 
     /** FAZA 3, task 01: stanje rada prijavljenog operatera i operacija RN-a. */
-    public function operatorWorkState(Request $request, string $id, OperatorWorkService $work): JsonResponse
+    public function operatorWorkState(Request $request, string $id, OperatorWorkService $work, QualityService $quality): JsonResponse
     {
         $user = $request->user();
         if (!is_object($user) || !method_exists($user, 'canRecordOperatorWork') || !$user->canRecordOperatorWork()) {
@@ -766,7 +779,7 @@ class WorkOrderController extends Controller
             $context = $this->operatorWorkContext($id);
             if ($context === null) return response()->json(['message' => 'Radni nalog nije pronađen.'], 404);
 
-            $state = $work->workOrderState($context['work_order_key'], (int) $user->id, $context['operations']);
+            $state = $work->workOrderState($context['work_order_key'], (int) $user->id, $context['operations'], $quality->openRepairs($context['work_order_key']));
             $state['work_order'] = ['id' => $id, 'key' => $context['work_order_key'], 'number' => $context['work_order_number']];
             $state['holdup_reasons'] = $this->operatorHoldupReasons();
 
@@ -778,7 +791,7 @@ class WorkOrderController extends Controller
     }
 
     /** FAZA 3, task 01: Početak, Zastoj, Nastavi, Kraj rada i Kraj rada + zatvori operaciju. */
-    public function operatorWorkCommand(Request $request, string $id, OperatorWorkService $work): JsonResponse
+    public function operatorWorkCommand(Request $request, string $id, OperatorWorkService $work, QualityService $quality): JsonResponse
     {
         $user = $request->user();
         if (!is_object($user) || !method_exists($user, 'canRecordOperatorWork') || !$user->canRecordOperatorWork()) {
@@ -789,6 +802,7 @@ class WorkOrderController extends Controller
             'action' => ['required', 'string', 'in:' . implode(',', OperatorWorkService::ACTIONS)],
             'request_id' => ['required', 'uuid'],
             'item_qid' => ['nullable', 'integer', 'min:1'],
+            'repair_id' => ['nullable', 'uuid'],
             'machine' => ['nullable', 'string', 'max:64'],
             'reason_qid' => ['nullable', 'integer', 'min:0'],
             'note' => ['nullable', 'string', 'max:500'],
@@ -804,6 +818,12 @@ class WorkOrderController extends Controller
             if ($context === null) return response()->json(['message' => 'Radni nalog nije pronađen.'], 404);
 
             $operation = ['work_order_key' => $context['work_order_key']];
+            $repair = null;
+            if (!empty($input['repair_id']) && in_array($input['action'], ['start', 'end_close'], true)) {
+                // Task 05: rad na doradi ide na operaciju koju je kontrola odredila.
+                $repair = $quality->repairForWork($context['work_order_key'], (string) $input['repair_id']);
+                $input['item_qid'] = (int) $repair['item_qid'];
+            }
             if (!empty($input['item_qid'])) {
                 $match = collect($context['operations'])->firstWhere('item_qid', (int) $input['item_qid']);
                 if ($match === null) return response()->json(['message' => 'Operacija ne pripada ovom radnom nalogu.'], 422);
@@ -812,6 +832,9 @@ class WorkOrderController extends Controller
                     'work_order_id' => $id,
                     'work_order_number' => $context['work_order_number'],
                 ];
+                if ($repair !== null) {
+                    $operation['repair'] = ['id' => $repair['id'], 'finding_id' => $repair['finding_id']];
+                }
             }
 
             if (($input['action'] ?? '') === 'hold' && (int) ($input['reason_qid'] ?? 0) > 0) {
@@ -822,11 +845,18 @@ class WorkOrderController extends Controller
             }
 
             $actor = ['user_id' => (int) $user->id, 'user_name' => trim((string) ($user->name ?? $user->username ?? ''))];
-            $result = $work->command($actor, $operation, (string) $input['action'], $input, function (array $interval) use ($user) {
+            $result = $work->command($actor, $operation, (string) $input['action'], $input, function (array $interval) use ($user, $quality, $actor) {
+                if (($interval['kind'] ?? 'regular') === 'repair') {
+                    // Kraj dorade vraća komade na kontrolu; Pantheon operacija se ne dira.
+                    $quality->completeRepairWork($interval['work_order_key'], (string) $interval['repair_id'], $actor);
+                    return;
+                }
                 $this->markScannedOperationFinished($interval['work_order_key'], (string) $interval['item_qid'], (int) $user->id, true);
             });
 
             return response()->json(['message' => $result['message'], 'data' => $result]);
+        } catch (QualityException $exception) {
+            return response()->json(['message' => $exception->getMessage(), 'reason' => $exception->reason()], $exception->status());
         } catch (OperatorWorkException $exception) {
             return response()->json([
                 'message' => $exception->getMessage(),
@@ -901,6 +931,162 @@ class WorkOrderController extends Controller
         }
     }
 
+    /** FAZA 3 task 04/05: nalazi kontrole, odobrena količina i dorade RN-a. */
+    public function qualityState(Request $request, string $id, QualityService $quality, OperatorWorkService $work, WorkIntervalTiming $timing, ProcurementService $procurement): JsonResponse
+    {
+        $user = $request->user();
+        if (!is_object($user) || !method_exists($user, 'canViewQuality') || !$user->canViewQuality()) {
+            return response()->json(['message' => 'Nemate dozvolu za pregled kontrole.'], 403);
+        }
+
+        try {
+            $context = $this->qualityContext($id);
+            if ($context === null) return response()->json(['message' => 'Radni nalog nije pronađen.'], 404);
+
+            $view = $quality->workOrderView($context['work_order_key'], $context['plan_quantity']);
+
+            // Task 05: redovne minute i minute dorade po operaciji, uz Pantheon cijenu minute.
+            $regular = [];
+            $byRepair = [];
+            foreach ($work->rawIntervalsForWorkOrder($context['work_order_key']) as $interval) {
+                $ended = ($interval['ended_at'] ?? null) !== null;
+                $net = $ended ? $timing->measure($interval)['net_minutes'] : 0.0;
+                if (($interval['kind'] ?? 'regular') === 'repair') {
+                    $row = &$byRepair[(string) $interval['repair_id']];
+                } else {
+                    $row = &$regular[(int) $interval['item_qid']];
+                }
+                $row ??= ['net_minutes' => 0.0, 'open' => 0, 'intervals' => 0];
+                $row['net_minutes'] += $net;
+                $row['intervals']++;
+                $row['open'] += $ended ? 0 : 1;
+                unset($row);
+            }
+            $codes = array_values(array_unique(array_filter(array_column($view['repairs'], 'operation_code'))));
+            $prices = $codes === [] ? [] : DB::table($this->tableSchema() . '.tHE_SetItem')
+                ->whereIn(DB::raw('LTRIM(RTRIM(acIdent))'), $codes)
+                ->get(['acIdent', 'anPrStPrice'])
+                ->mapWithKeys(fn ($row) => [trim((string) $row->acIdent) => (float) $row->anPrStPrice])
+                ->all();
+            $view['repairs'] = array_map(function (array $repair) use ($byRepair, $regular, $prices) {
+                $price = $prices[$repair['operation_code']] ?? null;
+                $repairWork = $byRepair[$repair['id']] ?? ['net_minutes' => 0.0, 'open' => 0, 'intervals' => 0];
+                $regularWork = $regular[(int) $repair['item_qid']] ?? ['net_minutes' => 0.0, 'open' => 0, 'intervals' => 0];
+
+                return $repair + [
+                    'repair_minutes' => round($repairWork['net_minutes'], 2),
+                    'repair_open' => $repairWork['open'],
+                    'repair_intervals' => $repairWork['intervals'],
+                    'regular_minutes' => round($regularWork['net_minutes'], 2),
+                    'price_per_minute' => $price,
+                    'repair_cost' => $price !== null ? round($repairWork['net_minutes'] * $price, 2) : null,
+                    'regular_cost' => $price !== null ? round($regularWork['net_minutes'] * $price, 2) : null,
+                ];
+            }, $view['repairs']);
+
+            return response()->json(['data' => $view + [
+                'work_order' => ['id' => $id, 'key' => $context['work_order_key'], 'number' => $context['work_order_number'], 'closed' => $context['closed']],
+                'checkpoint' => $context['checkpoint'],
+                'operations' => array_values(array_filter($context['operations'], fn (array $operation) => !$operation['checkpoint'])),
+                'materials' => $procurement->inspectionsForWorkOrder($context['work_order_key']),
+                'can_inspect' => $user->canRecordQuality() && !$context['closed'],
+            ]]);
+        } catch (Throwable $exception) {
+            Log::error('Quality state failed.', ['id' => $id, 'user_id' => (int) $user->id, 'message' => $exception->getMessage()]);
+
+            return response()->json(['message' => 'Kontrolu nije moguće učitati.'], 500);
+        }
+    }
+
+    /** FAZA 3 task 04: nalaz kontrole (Zadovoljava / Dorada / Škart) ili ponovna kontrola dorade. */
+    public function qualityInspect(Request $request, string $id, QualityService $quality): JsonResponse
+    {
+        $user = $request->user();
+        if (!is_object($user) || !method_exists($user, 'canRecordQuality') || !$user->canRecordQuality()) {
+            return response()->json(['message' => 'Nalaz kontrole može unijeti samo Kontrola.'], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'request_id' => ['required', 'uuid'],
+            'repair_id' => ['nullable', 'uuid'],
+            'inspected' => ['required', 'string', 'max:20'],
+            'accepted' => ['nullable', 'string', 'max:20'],
+            'repair' => ['nullable', 'string', 'max:20'],
+            'scrap' => ['nullable', 'string', 'max:20'],
+            'reason' => ['nullable', 'string', 'max:500'],
+            'repair_reason' => ['nullable', 'string', 'max:500'],
+            'scrap_reason' => ['nullable', 'string', 'max:500'],
+            'repair_item_qid' => ['nullable', 'integer', 'min:1'],
+        ], ['inspected.required' => 'Unesite pregledanu količinu.']);
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
+
+        try {
+            $context = $this->qualityContext($id, (int) $user->id);
+            if ($context === null) return response()->json(['message' => 'Radni nalog nije pronađen.'], 404);
+
+            $actor = ['user_id' => (int) $user->id, 'user_name' => trim((string) ($user->name ?? $user->username ?? ''))];
+            $result = $quality->inspect($actor, $context + ['work_order_id' => $id], $validator->validated(), function (array $checkpoint) use ($context, $user) {
+                $this->markScannedOperationFinished($context['work_order_key'], (string) $checkpoint['item_qid'], (int) $user->id, true);
+            });
+
+            return response()->json(['message' => $result['message'], 'data' => $result]);
+        } catch (QualityException $exception) {
+            return response()->json(['message' => $exception->getMessage(), 'reason' => $exception->reason(), 'data' => $exception->context()], $exception->status());
+        } catch (Throwable $exception) {
+            Log::error('Quality finding failed.', ['id' => $id, 'user_id' => (int) $user->id, 'message' => $exception->getMessage()]);
+
+            return response()->json(['message' => 'Nalaz nije sačuvan. Pokušajte ponovo.'], 500);
+        }
+    }
+
+    /**
+     * RN za kontrolu. Kad je zadan korisnik (unos nalaza), kontrolna operacija
+     * OP60 se dodaje na RN ako je nema, isto kao pri skeniranju.
+     */
+    private function qualityContext(string $id, ?int $ensureCheckpointFor = null): ?array
+    {
+        $workOrder = $this->findMappedWorkOrder($id, true);
+        if ($workOrder === null) return null;
+        $raw = (array) ($workOrder['raw'] ?? []);
+        $workOrderKey = trim((string) $this->value($raw, ['acKey'], ''));
+        if ($workOrderKey === '') return null;
+
+        if ($ensureCheckpointFor !== null) {
+            $this->ensureScanCheckpointOperations($workOrderKey, $ensureCheckpointFor, 'kontrola');
+        }
+
+        $operations = [];
+        $checkpoint = null;
+        foreach ($this->fetchMappedOperationsFromItems($workOrderKey) as $item) {
+            $itemQid = (int) ($item['id'] ?? 0);
+            if ($itemQid < 1) continue;
+            $isControl = $this->operationMatchesScanRole($item, 'kontrola');
+            $operation = [
+                'item_qid' => $itemQid,
+                'position' => (string) ($item['pozicija'] ?? ''),
+                'code' => (string) ($item['operacija'] ?? ''),
+                'name' => (string) ($item['naziv'] ?? ''),
+                'finished' => (bool) ($item['is_finished'] ?? false),
+                'checkpoint' => $isControl || $this->operationMatchesScanRole($item, 'bravarija'),
+            ];
+            $operations[] = $operation;
+            if ($isControl && $checkpoint === null) {
+                $checkpoint = $operation;
+            }
+        }
+
+        return [
+            'work_order_key' => $workOrderKey,
+            'work_order_number' => $this->formatWorkOrderNumberForCalendar((string) ($workOrder['broj_naloga'] ?? $workOrderKey)),
+            'plan_quantity' => (string) $this->value($raw, ['anPlanQty'], '0'),
+            'closed' => strtoupper(trim((string) $this->value($raw, ['acStatusMF'], ''))) === 'Z',
+            'checkpoint' => $checkpoint,
+            'operations' => $operations,
+        ];
+    }
+
     private function operatorWorkContext(string $id): ?array
     {
         $workOrder = $this->findMappedWorkOrder($id, true);
@@ -939,6 +1125,11 @@ class WorkOrderController extends Controller
             ])
             ->values()
             ->all();
+    }
+
+    private function recordsQuality(mixed $user): bool
+    {
+        return is_object($user) && method_exists($user, 'canRecordQuality') && $user->canRecordQuality();
     }
 
     private function scanCheckpointRole(mixed $user): ?string

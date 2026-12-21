@@ -1,5 +1,6 @@
 @extends('layouts/contentLayoutMaster')
-@section('title', 'Plan proizvodnje')
+@php($exportView = request()->query('view') === 'export' && auth()->user()?->can('vedo-preview'))
+@section('title', $exportView ? 'Plan izvoza' : 'Plan proizvodnje')
 @section('vendor-style')
   <link rel="stylesheet" href="{{ asset(mix('vendors/css/forms/select/select2.min.css')) }}">
   <link rel="stylesheet" href="{{ asset('vendors/css/tables/datatable/dataTables.bootstrap5.min.css') }}">
@@ -100,6 +101,10 @@
 @endsection
 @section('content')
 <section id="rn-plan">
+  @if($exportView)
+    @include('content.apps.production.export-plan')
+  @else
+  <div id="production-plan-work-orders">
   <div class="content-header row"><div class="col-12 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-1"><h2 class="mb-0">Plan proizvodnje — Radni nalozi</h2><div class="d-flex flex-wrap gap-1"><button type="button" class="btn btn-outline-secondary" id="btn-fullscreen-plana" aria-controls="production-plan-list" aria-expanded="false"><i data-feather="maximize" class="me-50"></i>Prikaz preko cijelog ekrana</button><button type="button" class="btn" id="btn-izvoz-plana"><i data-feather="download" class="me-50"></i>Izvoz u Excel</button></div></div></div>
   <div class="card mb-2"><div class="card-header d-flex justify-content-between align-items-center"><h4 class="mb-0">Filter plana proizvodnje</h4><div class="d-flex align-items-center flex-wrap gap-2"><button type="button" class="btn btn-outline-primary btn-sm" id="btn-kolone-plana" aria-controls="tijelo-kolona-plana" aria-expanded="false"><i data-feather="columns" class="me-50"></i>Filter kolona</button><button type="button" class="btn btn-outline-primary btn-sm" id="btn-prikazi-filtere" aria-controls="tijelo-filtera" aria-expanded="false"><i data-feather="filter" class="me-50"></i>Prikaži filtere</button><button class="btn btn-outline-danger btn-sm" id="btn-obrisi-filter"><i data-feather="trash-2" class="me-50"></i>Obriši filter</button></div></div>
     <div class="card-body d-none" id="tijelo-filtera"><div class="row g-2">
@@ -141,6 +146,8 @@
     </div>
     <div class="card-datatable table-responsive"><table class="table production-plan-table" id="plan-proizvodnje-tabela" aria-busy="true"><thead><tr><th aria-label="Detalji"></th><th>%</th><th>RN</th><th>Naručitelj</th><th>Prioritet</th><th>Status RN</th><th>Datum</th><th>Narudžba</th><th>Br. narudžbe <br>kupca</th><th>Br. <br>poz.</th><th>Poč. <br>termin</th><th>Kraj <br>termin</th><th>Datum <br>isporuke</th><th>Proizvod</th><th>Plan. <br>kol.</th><th>Izr. kol.</th><th>Naziv</th><th>Nositelj troška</th><th>Napomena</th><th>Šifra-crtež</th><th>Datum zavarivanja</th><th>Utrošeno vrijeme (min)</th><th title="Datum naručivanja materijala nije evidentiran u dostupnim podacima">Materijal naručen</th><th>Zavarivač</th><th>Cijena artikla/kom (EUR)</th><th>Ukupno (EUR)</th><th>Kreirao RN</th></tr></thead></table></div>
   </div>
+  </div>
+  @endif
 </section>
 
 <div class="modal fade" id="production-plan-export-modal" tabindex="-1" aria-labelledby="production-plan-export-modal-title" aria-hidden="true">
@@ -190,5 +197,7 @@
       }
     });
   </script>
-  <script src="{{ asset('js/scripts/pages/app-production-plan.js?v=155') }}"></script>
+  @unless($exportView)
+    <script src="{{ asset('js/scripts/pages/app-production-plan.js?v=155') }}"></script>
+  @endunless
 @endsection

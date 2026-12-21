@@ -323,4 +323,56 @@ class OperatorWorkServiceTest extends TestCase
         $this->expectException(OperatorWorkException::class);
         $this->service->linkWorker($this->admin, 13, ['id' => 501, 'worker' => 'Ana Anić']);
     }
+
+    private function repairOp(string $repairId = 'aaaaaaaa-0000-4000-8000-000000000001'): array
+    {
+        // Dorada se radi na već zatvorenoj operaciji OP30.
+        return $this->op(9001, true) + ['repair' => ['id' => $repairId, 'finding_id' => 'f-1']];
+    }
+
+    public function test_repair_runs_on_a_finished_operation_and_returns_pieces_to_control(): void
+    {
+        $this->expectReason('operation_closed', fn () => $this->cmd($this->ana, 'start', [], $this->op(9001, true)));
+
+        $started = $this->cmd($this->ana, 'start', [], $this->repairOp());
+        $this->assertSame('Dorada je započeta.', $started['message']);
+        $this->cmd($this->edo, 'start', [], $this->repairOp());
+
+        $returned = [];
+        $closer = function (array $interval) use (&$returned) { $returned[] = $interval['repair_id']; };
+
+        // Edo još radi na istoj doradi.
+        $this->expectReason('others_working', fn () => $this->cmd($this->ana, 'end_close', [], $this->repairOp(), $closer));
+        // Druga dorada iste operacije nije ova.
+        $this->expectReason('operation_mismatch', fn () => $this->cmd($this->edo, 'end_close', [], $this->repairOp('aaaaaaaa-0000-4000-8000-000000000002'), $closer));
+
+        $this->clock('2026-11-24 07:12:00');
+        $this->cmd($this->ana, 'end', [], $this->repairOp());
+        $state = $this->service->workOrderState('2660000999001', 12, [$this->op(9001, true)], [[
+            'id' => 'aaaaaaaa-0000-4000-8000-000000000001', 'finding_id' => 'f-1', 'item_qid' => 9001, 'position' => '3',
+            'operation_code' => 'OP30', 'operation_name' => 'Glodanje', 'quantity' => '3.000000', 'reason' => 'Ogrebotina',
+        ]]);
+        $this->assertSame('finished', $state['operations'][0]['status']);
+        $this->assertSame(0, $state['operations'][0]['interval_count']);
+        $this->assertSame('in_progress', $state['repairs'][0]['status']);
+        $this->assertSame('running', $state['repairs'][0]['my_status']);
+        $this->assertSame(2, $state['repairs'][0]['interval_count']);
+        $this->assertCount(1, $state['repairs'][0]['open']);
+
+        $done = $this->cmd($this->edo, 'end_close', [], $this->repairOp(), $closer);
+        $this->assertSame('Dorada je završena i komadi su vraćeni na kontrolu.', $done['message']);
+        $this->assertSame(['aaaaaaaa-0000-4000-8000-000000000001'], $returned);
+
+        // Zatvaranje dorade ne bilježi zatvaranje Pantheon operacije.
+        $operations = (new WorkIntervalStore($this->directory))->read()['operations'] ?? [];
+        $this->assertArrayNotHasKey('2660000999001|9001', $operations);
+    }
+
+    public function test_open_repair_does_not_block_closing_the_regular_operation(): void
+    {
+        $this->cmd($this->edo, 'start', [], $this->op(9002) + ['repair' => ['id' => 'aaaaaaaa-0000-4000-8000-000000000003', 'finding_id' => 'f-2']]);
+        $this->cmd($this->ana, 'start', [], $this->op(9002));
+        $closed = $this->cmd($this->ana, 'end_close', [], $this->op(9002), fn () => null);
+        $this->assertSame('Rad je završen i operacija je zatvorena.', $closed['message']);
+    }
 }

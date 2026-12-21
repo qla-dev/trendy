@@ -93,6 +93,23 @@ class MenuServiceProvider extends ServiceProvider
                     fn ($menu) => ($menu->slug ?? '') === 'app-production-plan'));
             }
 
+            foreach ($verticalMenuCopy->menu as $index => $item) {
+                if (!Auth::user()?->can('vedo-preview') || ($item->slug ?? '') !== 'app-production-plan') {
+                    continue;
+                }
+                $onPlan = request()->routeIs('app-production-plan');
+                $onExport = $onPlan && request()->query('view') === 'export';
+                $item->active = $onPlan && !$onExport;
+                array_splice($verticalMenuCopy->menu, $index + 1, 0, [(object) [
+                    'name' => 'Plan izvoza',
+                    'slug' => 'app-export-plan-view',
+                    'url' => 'app/production/plan?view=export',
+                    'icon' => 'truck',
+                    'active' => $onExport,
+                ]]);
+                break;
+            }
+
             if (Auth::check() && Auth::user()->canManageRoles()) {
                 $visibleSlugs = array_map(fn ($item) => $item->slug ?? '', $verticalMenuCopy->menu);
                 $administrationItems = array_values(array_filter($verticalMenuData->menu,

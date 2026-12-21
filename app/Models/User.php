@@ -192,6 +192,20 @@ class User extends Authenticatable
             && $this->canSeeFaza3Preview();
     }
 
+    /** FAZA 3 task 04: nalaz proizvodne i ulazne kontrole unosi samo Kontrola (i admin). */
+    public function canRecordQuality(): bool
+    {
+        return in_array($this->getRole(), [self::ROLE_KONTROLA, self::ROLE_ADMIN], true)
+            && $this->canSeeFaza3Preview();
+    }
+
+    /** FAZA 3 task 04/05: pregled kontrole i dorade na RN-u. */
+    public function canViewQuality(): bool
+    {
+        return in_array($this->getRole(), [self::ROLE_KONTROLA, self::ROLE_ADMIN, self::ROLE_PROIZVODNJA], true)
+            && $this->canSeeFaza3Preview();
+    }
+
     /**
      * Check if user can access AI order module.
      */

@@ -11,6 +11,7 @@ use App\Models\Cnc\CncMaterial;
 use App\Models\Cnc\CncOtherOperation;
 use App\Models\Cnc\CncPosition;
 use App\Models\Cnc\CncQuote;
+use App\Models\Cnc\CncQuotePosition;
 use App\Models\Cnc\CncQuoteContactHistory;
 use App\Models\Cnc\CncQuoteDraft;
 use App\Models\Cnc\CncSetting;
@@ -369,9 +370,65 @@ class CncApiController extends Controller
 
     public function findPositionByCode(Request $request): JsonResponse
     {
-        $sifra = $request->query('sifra');
-        $position = CncPosition::where('sifra', $sifra)->first();
-        return response()->json($position);
+        $input = $request->query('sifra');
+        $code = is_string($input) ? trim($input) : '';
+        if ($code === '') {
+            return JsonResponse::fromJsonString('null');
+        }
+
+        $key = mb_strtoupper($code);
+        $matchesCode = static fn ($value) => mb_strtoupper(trim((string) $value)) === $key;
+        $position = CncPosition::where('sifra', $code)->orderByDesc('id')->get()
+            ->first(fn (CncPosition $row) => $matchesCode($row->sifra));
+        if ($position) {
+            return response()->json($position);
+        }
+
+        if (!$request->boolean('include_history')) {
+            return JsonResponse::fromJsonString('null');
+        }
+
+        $history = CncQuotePosition::query()
+            ->select('cnc_quote_positions.*')
+            ->join('cnc_quotes', 'cnc_quotes.id', '=', 'cnc_quote_positions.quote_id')
+            ->whereRaw('UPPER(TRIM(cnc_quote_positions.code)) = ?', [$key])
+            ->orderByRaw('COALESCE(cnc_quotes.datum, cnc_quotes.created_at) DESC')
+            ->orderByDesc('cnc_quotes.id')
+            ->orderByDesc('cnc_quote_positions.id')
+            ->cursor()
+            ->first(fn (CncQuotePosition $row) => $matchesCode($row->code));
+
+        if (!$history) {
+            return JsonResponse::fromJsonString('null');
+        }
+
+        // A quote position supplies calculation inputs, never a master-position ID.
+        return response()->json([
+            'sifra' => $history->code,
+            'naziv' => $history->name,
+            'tip_komada' => $history->shape,
+            'duzina' => $history->length,
+            'sirina' => $history->width,
+            'visina' => $history->height,
+            'precnik' => $history->diameter,
+            'raw_weight_kg' => $history->weight_kg,
+            'output_weight_kg' => $history->output_weight_kg,
+            'materijal' => $history->material,
+            'masina' => $history->machine,
+            'programiranje' => $history->programming_minutes,
+            'priprema' => $history->setup_minutes,
+            'obrada' => $history->machining_minutes,
+            'povrsinska_zastita_id' => $history->surface_protection_id,
+            'povrsinska_zastita' => $history->surface_protection_name,
+            'termicka_obrada_id' => $history->heat_treatment_id,
+            'termicka_obrada' => $history->heat_treatment_name,
+            'other_operation_id' => $history->other_operation_id,
+            'other_operation_name' => $history->other_operation_name,
+            ...$history->only([
+                'other_cost1_description', 'other_cost1_amount',
+                'other_cost2_description', 'other_cost2_amount', 'ensat_count',
+            ]),
+        ]);
     }
 
     public function updatePosition(Request $request, $id): JsonResponse

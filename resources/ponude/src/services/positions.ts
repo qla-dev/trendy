@@ -102,9 +102,18 @@ export async function addPosition(position: Position) {
   return String(result.id)
 }
 
-export async function getPositionByCode(sifra: string): Promise<Position | null> {
-  const result = await api.get<any>(`/positions/by-code?sifra=${encodeURIComponent(sifra)}`)
-  return result ? normalize(result) : null
+export async function getPositionByCode(sifra: string, includeHistory = false): Promise<Position | null> {
+  const code = sifra.trim()
+  if (!code) return null
+
+  const params = new URLSearchParams({ sifra: code })
+  if (includeHistory) params.set("include_history", "1")
+  const result = await api.get<Position | null>(`/positions/by-code?${params}`)
+  if (typeof result?.sifra !== "string" || result.sifra.trim().toUpperCase() !== code.toUpperCase()) {
+    return null
+  }
+
+  return normalize(result)
 }
 
 export async function getPositionById(id: string | number): Promise<Position | null> {

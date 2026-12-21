@@ -143,9 +143,56 @@ class WorkIntervalClosingTest extends TestCase
         $this->assertSame([], $summary['blocking']);
         $this->assertCount(1, $summary['operations']);
         $this->assertSame('OP10', $summary['operations'][0]['code']);
-        $this->assertCount(1, $summary['operations'][0]['entries']);
-        $this->assertEqualsWithDelta(30, $summary['net_minutes'], 0.001);
+        // Task 05 (odluka 8. 12.): dorada ulazi u 6600 na istoj operaciji, ali odvojeno.
+        $this->assertCount(2, $summary['operations'][0]['entries']);
+        $this->assertSame(['regular', 'repair'], array_column($summary['operations'][0]['entries'], 'kind'));
+        $this->assertEqualsWithDelta(60, $summary['net_minutes'], 0.001);
+        $this->assertEqualsWithDelta(30, $summary['operations'][0]['repair_net_minutes'], 0.001);
         $this->assertCount(1, $summary['notices']);
+    }
+
+    public function test_repair_acceptance_example_40_regular_and_12_repair(): void
+    {
+        $repair = $this->interval('r', 10, 'B', '2026-11-24 09:00', '2026-11-24 09:12');
+        $repair['kind'] = 'repair';
+        $repair['repair_id'] = 'rep-1';
+        $summary = $this->source->summarize([
+            $this->interval('a', 10, 'A', '2026-11-24 08:00', '2026-11-24 08:40'),
+            $repair,
+        ], [$this->operation(10, 'OP10')]);
+
+        $operation = $summary['operations'][0];
+        $this->assertEqualsWithDelta(52, $operation['net_minutes'], 0.001);
+        $this->assertEqualsWithDelta(12, $operation['repair_net_minutes'], 0.001);
+        $this->assertSame('rep-1', $operation['entries'][1]['repair_id']);
+    }
+
+    public function test_repair_alone_does_not_make_the_work_order_measured_and_open_repair_blocks(): void
+    {
+        $repair = $this->interval('r', 10, 'B', '2026-11-24 09:00', '2026-11-24 09:12');
+        $repair['kind'] = 'repair';
+        $summary = $this->source->summarize([$repair], [$this->operation(10, 'OP10')]);
+        $this->assertFalse($summary['measured']);
+        $this->assertStringContainsString('Dorada', $summary['notices'][0]);
+
+        // Regularni rad postoji, a dorada je još otvorena: RN se ne zaključuje.
+        $open = $this->interval('o', 10, 'B', '2026-11-24 09:00', null);
+        $open['kind'] = 'repair';
+        $summary = $this->source->summarize([
+            $this->interval('a', 10, 'A', '2026-11-24 08:00', '2026-11-24 08:40'),
+            $open,
+        ], [$this->operation(10, 'OP10')]);
+        $this->assertTrue($summary['measured']);
+        $this->assertStringContainsString('(dorada)', $summary['blocking'][0]);
+
+        // Operacija samo s doradom, bez redovnog rada, i dalje nema evidentiran rad.
+        $done = $this->interval('d', 20, 'B', '2026-11-24 09:00', '2026-11-24 09:10');
+        $done['kind'] = 'repair';
+        $summary = $this->source->summarize([
+            $this->interval('a', 10, 'A', '2026-11-24 08:00', '2026-11-24 08:40'),
+            $done,
+        ], [$this->operation(10, 'OP10'), $this->operation(20, 'OP20')]);
+        $this->assertSame(['OP20 (poz. 20): nema evidentiranog rada.'], $summary['blocking']);
     }
 
     public function test_work_order_without_intervals_stays_on_the_manual_flow(): void

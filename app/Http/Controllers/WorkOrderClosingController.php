@@ -35,7 +35,10 @@ class WorkOrderClosingController extends Controller
             $user = $request->user();
             if (!$this->usesMeasuredWork($user)) {
                 // FAZA 3 probni rad: ostali korisnici zatvaraju RN starim ručnim unosom.
-                return response()->json(['data' => ['mode' => 'manual']]);
+                // Nalaz kontrole (task 04/05) ipak važi: daje prijeme i blokadu.
+                $quality = $closing->closingQualitySummary($id);
+
+                return response()->json(['data' => ['mode' => 'manual', 'blocking' => $quality['blocking'] ?? [], 'quality' => $quality]]);
             }
             $canAdd = is_object($user) && method_exists($user, 'isAdmin') && $user->isAdmin();
 
@@ -65,7 +68,8 @@ class WorkOrderClosingController extends Controller
                 $request->validated()['materials'] ?? [],
                 $request->validated()['receipts'] ?? null,
                 trim((string) ($user->name ?? '')),
-                $this->usesMeasuredWork($user)
+                $this->usesMeasuredWork($user),
+                $user?->can('vedo-preview') ?? false
             );
 
             return response()->json(['message' => $result['message'], 'data' => $result]);

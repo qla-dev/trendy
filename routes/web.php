@@ -58,6 +58,8 @@ Route::get('ponude/{any?}', function () {
 
 Route::middleware('auth:web')->group(function () {
     Route::get('moj-profil', [AuthenticationController::class, 'profile'])->name('profile.show');
+    Route::post('moj-profil/pantheon', [AuthenticationController::class, 'changePantheonDatabase'])
+        ->name('profile.pantheon');
     Route::post('moj-profil/lozinka', [AuthenticationController::class, 'changeProfilePassword'])
         ->middleware('throttle:6,1')->name('profile.password');
     Route::get('cnc-ulaz', fn () => redirect('/ponude/'))->name('cnc.entry');
@@ -98,6 +100,16 @@ Route::middleware('auth:web')->group(function () {
                 ->whereUuid('conversationId')->name('conversation');
             Route::post('chat', [SaraAiController::class, 'chat'])->middleware('throttle:12,1')->name('chat');
         });
+        Route::middleware('can:vedo-preview')->group(function () {
+            Route::get('invoice/preview/{id}/plan', [\App\Http\Controllers\WorkOrderPlanController::class, 'show'])->name('app-invoice-plan');
+            Route::post('invoice/preview/{id}/plan', [\App\Http\Controllers\WorkOrderPlanController::class, 'update'])->name('app-invoice-plan-update');
+            Route::post('invoice/preview/{id}/remainders', [\App\Http\Controllers\WorkOrderPlanController::class, 'remainder'])->name('app-invoice-remainders-update');
+            Route::get('invoice/preview/{id}/readiness', [\App\Http\Controllers\WorkOrderPlanController::class, 'readiness'])->name('app-invoice-readiness');
+            Route::get('invoice/preview/{id}/costs', [\App\Http\Controllers\WorkOrderCostController::class, 'show'])->name('app-invoice-costs');
+            Route::post('invoice/preview/{id}/costs', [\App\Http\Controllers\WorkOrderCostController::class, 'update'])->name('app-invoice-costs-update');
+            Route::get('invoice/preview/{id}/scrap', [\App\Http\Controllers\WorkOrderScrapController::class, 'show'])->name('app-invoice-scrap');
+            Route::post('invoice/preview/{id}/scrap', [\App\Http\Controllers\WorkOrderScrapController::class, 'update'])->name('app-invoice-scrap-update');
+        });
         Route::get('procurement/materials', [\App\Http\Controllers\ProcurementController::class, 'materials'])->name('app-procurement-materials');
         Route::match(['get','post'], 'procurement/ordering-options', [\App\Http\Controllers\ProcurementController::class, 'orderingOptions'])->name('app-procurement-ordering-options');
         Route::post('procurement/selection', [\App\Http\Controllers\ProcurementController::class,'selection'])->name('app-procurement-selection');
@@ -119,6 +131,8 @@ Route::middleware('auth:web')->group(function () {
         Route::post('procurement/{id}/documents', [\App\Http\Controllers\ProcurementController::class,'upload'])->name('app-procurement-upload');
         Route::get('procurement/{id}/documents/{documentId}', [\App\Http\Controllers\ProcurementController::class,'download'])->name('app-procurement-download');
         Route::post('procurement/{id}/complaints', [\App\Http\Controllers\ProcurementController::class,'complaint'])->name('app-procurement-complaint');
+        Route::post('procurement/{id}/inspections', [\App\Http\Controllers\ProcurementController::class,'incomingInspection'])->name('app-procurement-inspection');
+        Route::post('procurement/{id}/inspections/{inspectionId}', [\App\Http\Controllers\ProcurementController::class,'resolveIncomingInspection'])->name('app-procurement-inspection-resolve');
         Route::post('procurement/{id}/complaints/{complaintId}', [\App\Http\Controllers\ProcurementController::class,'resolveComplaint'])->name('app-procurement-complaint-status');
         Route::get('procurement/{id}/draft', [\App\Http\Controllers\ProcurementController::class,'draft'])->name('app-procurement-draft');
         Route::post('procurement/{id}/notices/read', [\App\Http\Controllers\ProcurementController::class,'acknowledge'])->name('app-procurement-notices-read');
@@ -142,6 +156,8 @@ Route::middleware('auth:web')->group(function () {
         Route::get('invoice/preview/{id}/operator-work', [WorkOrderController::class, 'operatorWorkState'])->name('app-invoice-operator-work');
         Route::post('invoice/preview/{id}/operator-work', [WorkOrderController::class, 'operatorWorkCommand'])->name('app-invoice-operator-work-command');
         Route::post('invoice/preview/{id}/operator-work/manual', [WorkOrderController::class, 'operatorWorkManual'])->name('app-invoice-operator-work-manual');
+        Route::get('invoice/preview/{id}/quality', [WorkOrderController::class, 'qualityState'])->name('app-invoice-quality');
+        Route::post('invoice/preview/{id}/quality', [WorkOrderController::class, 'qualityInspect'])->name('app-invoice-quality-inspect');
         Route::get('operator-work', [\App\Http\Controllers\OperatorWorkController::class, 'index'])->name('app-operator-work');
         Route::get('operator-work/data', [\App\Http\Controllers\OperatorWorkController::class, 'data'])->name('app-operator-work-data');
         Route::get('operator-work/holdups', [\App\Http\Controllers\OperatorWorkController::class, 'holdups'])->name('app-operator-work-holdups');
@@ -159,6 +175,12 @@ Route::middleware('auth:web')->group(function () {
         Route::post('invoice/preview/{id}/department', [WorkOrderController::class, 'updateWorkOrderDepartment'])->name('app-invoice-department-update');
         Route::post('invoice/protection-options', [WorkOrderController::class, 'storeWorkOrderProtectionOption'])->name('app-invoice-protection-options-store');
         Route::get('protections', [WorkOrderController::class, 'protectionsIndex'])->name('app-protections');
+        Route::middleware('can:vedo-preview')->group(function () {
+            Route::get('protections/execution/data', [\App\Http\Controllers\ProtectionExecutionController::class, 'data'])->name('app-protection-execution-data');
+            Route::get('protections/execution/providers', [\App\Http\Controllers\ProtectionExecutionController::class, 'providers'])->name('app-protection-execution-providers');
+            Route::post('protections/execution/dispatch', [\App\Http\Controllers\ProtectionExecutionController::class, 'storeDispatch'])->name('app-protection-execution-dispatch');
+            Route::post('protections/execution/return', [\App\Http\Controllers\ProtectionExecutionController::class, 'receive'])->name('app-protection-execution-return');
+        });
         Route::get('protections/data', [WorkOrderController::class, 'protectionsData'])->name('app-protections-data');
         Route::put('protections/{code}', [WorkOrderController::class, 'updateProtectionOption'])->name('app-protections-update');
         Route::delete('protections/{code}', [WorkOrderController::class, 'destroyProtectionOption'])->name('app-protections-destroy');
@@ -176,6 +198,10 @@ Route::middleware('auth:web')->group(function () {
         Route::post('invoice/preview/{id}/planned-consumption/remove', [WorkOrderController::class, 'removePlannedConsumptionItem'])->name('app-invoice-planned-consumption-remove');
         Route::get('orders', [OrderController::class, 'ordersLinkageIndex'])->name('app-orders');
         Route::get('production/plan', [ProductionPlanController::class, 'index'])->name('app-production-plan');
+        Route::middleware('can:vedo-preview')->group(function () {
+            Route::get('production/plan/export-plan/data', [\App\Http\Controllers\ExportPlanController::class, 'data'])->name('app-export-plan-data');
+            Route::post('production/plan/export-plan/packing', [\App\Http\Controllers\ExportPlanController::class, 'update'])->name('app-export-plan-packing');
+        });
         Route::get('production/plan/data', [ProductionPlanController::class, 'data'])->name('app-production-plan-data');
         Route::get('production/plan/{id}/operations', [ProductionPlanController::class, 'operations'])->name('app-production-plan-operations');
         Route::post('production/plan/{id}/field', [ProductionPlanController::class, 'updateField'])->name('app-production-plan-field');

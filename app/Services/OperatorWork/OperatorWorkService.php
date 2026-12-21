@@ -98,13 +98,20 @@ class OperatorWorkService
             throw new OperatorWorkException('Operacija nije odabrana.');
         }
         $machine = $this->resolveMachine($data, $input['machine'] ?? null);
+        // Task 05: dorada je isti rad na operaciji, ali vezan za zapis dorade.
+        $repair = is_array($operation['repair'] ?? null) ? $operation['repair'] : null;
+        $repairId = $repair !== null ? trim((string) ($repair['id'] ?? '')) : null;
+        if ($repair !== null && $repairId === '') {
+            throw new OperatorWorkException('Dorada nije odabrana.');
+        }
 
         $openIndex = $this->openIndexFor($data, $userId);
         if ($openIndex !== null) {
             $open = $data['intervals'][$openIndex];
             // Ponovljen klik na Početak za isti posao daje isti rezultat.
             if ((int) $open['item_qid'] === $itemQid && $open['work_order_key'] === $workOrderKey
-                && ($open['machine']['id'] ?? null) === ($machine['id'] ?? null)) {
+                && ($open['machine']['id'] ?? null) === ($machine['id'] ?? null)
+                && ($open['repair_id'] ?? null) === $repairId) {
                 return ['message' => 'Rad je već u toku.', 'interval' => $this->present($open, $now)];
             }
 
@@ -117,7 +124,8 @@ class OperatorWorkService
             );
         }
 
-        if ((bool) ($operation['finished'] ?? false)) {
+        // Dorada se radi i na operaciji koja je već zatvorena.
+        if ($repair === null && (bool) ($operation['finished'] ?? false)) {
             throw new OperatorWorkException('Operacija je zatvorena. Novi rad na njoj nije moguć.', 409, 'operation_closed');
         }
 
@@ -130,7 +138,9 @@ class OperatorWorkService
             'position' => (string) ($operation['position'] ?? ''),
             'operation_code' => (string) ($operation['code'] ?? ''),
             'operation_name' => (string) ($operation['name'] ?? ''),
-            'kind' => 'regular',
+            'kind' => $repair !== null ? 'repair' : 'regular',
+            'repair_id' => $repairId,
+            'finding_id' => $repair !== null ? (string) ($repair['finding_id'] ?? '') : null,
             'user_id' => $userId,
             'user_name' => (string) ($actor['user_name'] ?? ''),
             'worker_qid' => (int) $worker['qid'],
@@ -145,7 +155,7 @@ class OperatorWorkService
         ];
         $data['intervals'][] = $interval;
 
-        return ['message' => 'Rad je započet.', 'interval' => $this->present($interval, $now)];
+        return ['message' => $repair !== null ? 'Dorada je započeta.' : 'Rad je započet.', 'interval' => $this->present($interval, $now)];
     }
 
     private function hold(array &$data, int $userId, array $input, CarbonInterface $now): array
@@ -207,15 +217,23 @@ class OperatorWorkService
             );
         }
 
+        $isRepair = ($interval['kind'] ?? 'regular') === 'repair';
         if ($closeOperation) {
             if ((int) ($operation['item_qid'] ?? 0) !== (int) $interval['item_qid']
-                || trim((string) ($operation['work_order_key'] ?? '')) !== $interval['work_order_key']) {
-                throw new OperatorWorkException('Možete zatvoriti samo operaciju na kojoj radite.', 409, 'operation_mismatch');
+                || trim((string) ($operation['work_order_key'] ?? '')) !== $interval['work_order_key']
+                || ($isRepair && trim((string) ($operation['repair']['id'] ?? '')) !== ($interval['repair_id'] ?? null))) {
+                throw new OperatorWorkException(
+                    $isRepair ? 'Možete završiti samo doradu na kojoj radite.' : 'Možete zatvoriti samo operaciju na kojoj radite.',
+                    409,
+                    'operation_mismatch'
+                );
             }
-            $others = $this->openOthersOnOperation($data, $interval['work_order_key'], (int) $interval['item_qid'], $userId);
+            $others = $isRepair
+                ? $this->openOthersOnRepair($data, (string) $interval['repair_id'], $userId)
+                : $this->openOthersOnOperation($data, $interval['work_order_key'], (int) $interval['item_qid'], $userId);
             if ($others !== []) {
                 throw new OperatorWorkException(
-                    'Operaciju nije moguće zatvoriti jer na njoj još rade: '
+                    ($isRepair ? 'Doradu nije moguće vratiti na kontrolu jer na njoj još rade: ' : 'Operaciju nije moguće zatvoriti jer na njoj još rade: ')
                     . implode(', ', array_map(fn (array $row) => $row['worker'], $others))
                     . '. Svoj rad možete završiti dugmetom Kraj rada.',
                     409,
@@ -233,21 +251,26 @@ class OperatorWorkService
         if ($closeOperation) {
             // Pantheon upis je unutar locka: ako ne uspije, izuzetak poništava i
             // upis u evidenciju, pa rad ostaje otvoren i komanda se može ponoviti.
+            // Za doradu closer vraća komade na kontrolu, a Pantheon operacija se ne dira.
             if ($closer !== null) {
                 $closer($interval);
             }
-            $data['operations'][$interval['work_order_key'] . '|' . $interval['item_qid']] = [
-                'closed_at' => $now->toIso8601String(),
-                'closed_by' => $userId,
-                'closed_by_name' => (string) ($actor['user_name'] ?? ''),
-                'interval_id' => $interval['id'],
-            ];
+            if (!$isRepair) {
+                $data['operations'][$interval['work_order_key'] . '|' . $interval['item_qid']] = [
+                    'closed_at' => $now->toIso8601String(),
+                    'closed_by' => $userId,
+                    'closed_by_name' => (string) ($actor['user_name'] ?? ''),
+                    'interval_id' => $interval['id'],
+                ];
+            }
         }
 
-        return [
-            'message' => $closeOperation ? 'Rad je završen i operacija je zatvorena.' : 'Rad je završen.',
-            'interval' => $this->present($interval, $now),
-        ];
+        $message = $closeOperation ? 'Rad je završen i operacija je zatvorena.' : 'Rad je završen.';
+        if ($isRepair) {
+            $message = $closeOperation ? 'Dorada je završena i komadi su vraćeni na kontrolu.' : 'Rad na doradi je završen.';
+        }
+
+        return ['message' => $message, 'interval' => $this->present($interval, $now)];
     }
 
     /** Ispravka propuštenog završetka ili pogrešnog vremena, uz obavezan razlog. */
@@ -307,8 +330,13 @@ class OperatorWorkService
         });
     }
 
-    /** Stanje za ekran nakon skeniranja: moj otvoren rad i status svake operacije RN-a. */
-    public function workOrderState(string $workOrderKey, int $userId, array $operations): array
+    /**
+     * Stanje za ekran nakon skeniranja: moj otvoren rad, status svake operacije
+     * RN-a i otvorene dorade (task 05).
+     *
+     * @param array $repairs dorade RN-a koje još nisu vraćene na kontrolu (QualityService)
+     */
+    public function workOrderState(string $workOrderKey, int $userId, array $operations, array $repairs = []): array
     {
         $data = $this->store->read();
         $now = Carbon::now();
@@ -316,10 +344,44 @@ class OperatorWorkService
         $mine = $open !== null ? $this->present($data['intervals'][$open], $now) : null;
 
         $byItem = [];
+        $byRepair = [];
         foreach ($data['intervals'] as $interval) {
-            if ($interval['work_order_key'] === $workOrderKey) {
+            if ($interval['work_order_key'] !== $workOrderKey) {
+                continue;
+            }
+            if (($interval['kind'] ?? 'regular') === 'repair') {
+                $byRepair[(string) $interval['repair_id']][] = $interval;
+            } else {
                 $byItem[(int) $interval['item_qid']][] = $interval;
             }
+        }
+
+        $repairRows = [];
+        foreach ($repairs as $repair) {
+            $intervals = $byRepair[(string) $repair['id']] ?? [];
+            $myStatus = 'not_started';
+            foreach ($intervals as $row) {
+                if ((int) $row['user_id'] !== $userId) continue;
+                if ($row['status'] !== self::STATUS_ENDED) {
+                    $myStatus = $row['status'];
+                    break;
+                }
+                $myStatus = 'ended';
+            }
+            $repairRows[] = [
+                'id' => (string) $repair['id'],
+                'finding_id' => (string) ($repair['finding_id'] ?? ''),
+                'item_qid' => (int) $repair['item_qid'],
+                'position' => (string) ($repair['position'] ?? ''),
+                'code' => (string) ($repair['operation_code'] ?? ''),
+                'name' => (string) ($repair['operation_name'] ?? ''),
+                'quantity' => (string) $repair['quantity'],
+                'reason' => (string) ($repair['reason'] ?? ''),
+                'status' => $intervals !== [] ? 'in_progress' : 'not_started',
+                'my_status' => $myStatus,
+                'interval_count' => count($intervals),
+                'open' => array_map(fn (array $row) => $this->present($row, $now), array_values(array_filter($intervals, fn (array $row) => $row['status'] !== self::STATUS_ENDED))),
+            ];
         }
 
         $rows = [];
@@ -358,6 +420,7 @@ class OperatorWorkService
             'my_open' => $mine,
             'machines' => array_values(array_filter($data['machines'], fn (array $machine) => (bool) ($machine['active'] ?? true))),
             'operations' => $rows,
+            'repairs' => $repairRows,
         ];
     }
 
@@ -706,7 +769,15 @@ class OperatorWorkService
     private function openOthersOnOperation(array $data, string $workOrderKey, int $itemQid, int $userId): array
     {
         return array_values(array_filter($data['intervals'], fn (array $row) => $row['work_order_key'] === $workOrderKey
+            && ($row['kind'] ?? 'regular') === 'regular'
             && (int) $row['item_qid'] === $itemQid
+            && (int) $row['user_id'] !== $userId
+            && $row['status'] !== self::STATUS_ENDED));
+    }
+
+    private function openOthersOnRepair(array $data, string $repairId, int $userId): array
+    {
+        return array_values(array_filter($data['intervals'], fn (array $row) => ($row['repair_id'] ?? null) === $repairId
             && (int) $row['user_id'] !== $userId
             && $row['status'] !== self::STATUS_ENDED));
     }

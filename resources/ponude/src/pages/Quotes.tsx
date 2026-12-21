@@ -3,12 +3,14 @@ import { useLanguage, translateHtmlContent, translateText, type AppLanguage } fr
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from "react"
 
 import type { CSSProperties } from "react"
 import { useAuth } from "../auth/AuthContext"
+import { useNavigate } from "react-router-dom"
 import { hasPermission } from "../auth/permissions"
 import { getQuoteExportCostBreakdown } from "../utils/quoteExportCosts"
 import { parseLocalizedNumber } from "../utils/numericInput"
@@ -492,7 +494,7 @@ async function exportQuoteToPdf(quote: QuoteWithCustomer, deliveryDays: number, 
   ${hasStaffelPrices
     ? '<div class="footer"><strong>Napomena:</strong> Navedene količine su alternativni cjenovni nivoi za isti artikal. Ukupne vrijednosti različitih količina se ne sabiraju.</div>'
     : `<div class="totals"><div class="total-row"><span>Ukupna vrijednost</span><span>${escapeHtml(formatMoney(Number(quote.totalSellingPrice) || 0))}</span></div></div>`}
-  <div class="footer pdf-footer">${escapeHtml(template.footerText)}</div>
+  <div class="footer pdf-footer">${escapeHtml(template.footerText || "Cijene su izražene u EUR.")}</div>
 </body>
 </html>`
 
@@ -632,6 +634,7 @@ function buildTgQuotePdfHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Angebot ${escapeHtml(offerReference)}</title>
   <style>
+    ${templateCss}
     @page { size: A4 portrait; margin: 12mm 13mm 14mm; }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; }
@@ -678,7 +681,6 @@ function buildTgQuotePdfHtml(
     .closing { margin-top: 22mm; font-size: 8.5pt; line-height: 1.4; }
     .closing p { margin: 0 0 5mm; } .signature { margin-top: 0; }
     @media screen { body { padding: 14mm; } .document { max-width: 190mm; margin: 0 auto; } }
-    ${templateCss}
   </style>
 </head>
 <body>
@@ -1090,6 +1092,7 @@ type QuotesProps = {
 }
 
 function Quotes({ view = "offers" }: QuotesProps) {
+  const navigate = useNavigate()
   const { t, language } = useLanguage()
 
   const { profile } = useAuth()
@@ -1204,6 +1207,20 @@ function Quotes({ view = "offers" }: QuotesProps) {
   ] = useState<
     QuoteWithCustomer | null
   >(null)
+
+  const quoteDetailsHeading = useRef<HTMLHeadingElement>(null)
+  const selectedQuoteId = selectedQuote?.id
+
+  useEffect(() => {
+    if (selectedQuoteId) quoteDetailsHeading.current?.scrollIntoView({ block: "start" })
+  }, [selectedQuoteId])
+
+  function openQuoteDetails(quote: QuoteWithCustomer) {
+    setSelectedQuote(quote)
+    if (quote.id === selectedQuoteId) {
+      quoteDetailsHeading.current?.scrollIntoView({ block: "start" })
+    }
+  }
 
   // Export PDF TG za postojeću ponudu; dodatna marža nikada ne mijenja bazni zapis.
   const [showPdfDeliveryModal, setShowPdfDeliveryModal] = useState(false)
@@ -1616,10 +1633,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
       return
     }
 
-    // NewQuote.tsx koristi ?copy=<ID> da učita podatke kao novu, zasebnu ponudu.
-    const copyUrl = new URL("/new-quote", window.location.origin)
-    copyUrl.searchParams.set("copy", quote.id)
-    window.location.assign(`${copyUrl.pathname}${copyUrl.search}`)
+    navigate(`/new-quote?copy=${encodeURIComponent(quote.id)}`)
   }
 
   const handleDeleteQuote = async (quote: QuoteWithCustomer) => {
@@ -2954,7 +2968,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                               <button
                                 type="button"
                                 className="customer-history-open-button"
-                                onClick={() => setSelectedQuote(quote)}
+                                onClick={() => openQuoteDetails(quote)}
                               >
                                 {t("Otvori ponudu")}</button>
                             </td>
@@ -3039,7 +3053,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                       <td>
                         <button
                           type="button"
-                          onClick={() => setSelectedQuote(quote)}
+                          onClick={() => openQuoteDetails(quote)}
                           className="followup-open-button"
                         >
                           {t("Otvori praćenje")}</button>
@@ -3835,7 +3849,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                           <button
                             type="button"
                             className="quotes-row-action is-open"
-                            onClick={() => setSelectedQuote(quote)}
+                            onClick={() => openQuoteDetails(quote)}
                             style={buttonStyle}
                           >
                             {t("👁 Otvori")}</button>
@@ -4039,6 +4053,8 @@ function Quotes({ view = "offers" }: QuotesProps) {
             <div>
 
               <h2
+                className="quote-details-heading"
+                ref={quoteDetailsHeading}
                 style={{
                   margin: 0,
                 }}
@@ -4163,16 +4179,7 @@ function Quotes({ view = "offers" }: QuotesProps) {
                     return
                   }
 
-                  // NewQuote.tsx koristi parametar ?edit=<ID>
-                  // kako bi učitao postojeću ponudu umjesto nove.
-                  const editUrl = new URL(
-                    "/new-quote",
-                    window.location.origin,
-                  )
-                  editUrl.searchParams.set("edit", quoteId)
-                  window.location.assign(
-                    `${editUrl.pathname}${editUrl.search}`,
-                  )
+                  navigate(`/new-quote?edit=${encodeURIComponent(quoteId)}`)
                 }}
                 style={buttonStyle}
               >

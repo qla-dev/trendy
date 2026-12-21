@@ -19,6 +19,13 @@ class ProcurementController extends Controller
         $this->middleware(function ($request, $next) {
             $user = $request->user();
             $action = $request->route()?->getActionMethod();
+            // FAZA 3 task 04: Kontrola vidi nabavku i unosi ulaznu kontrolu bez ostalih prava nabavke.
+            $quality = $user && method_exists($user, 'canRecordQuality') && $user->canRecordQuality();
+            if (in_array($action, ['incomingInspection', 'resolveIncomingInspection'], true)) {
+                abort_unless($quality, 403);
+                return $next($request);
+            }
+            if ($action === 'show' && $quality) return $next($request);
             $permission = match ($action) {
                 'receive','receiveForm','scan','scanReceive' => 'receive',
                 'store','create','edit','update','confirmInquiry','selection','upload','complaint' => 'edit',
@@ -357,6 +364,23 @@ class ProcurementController extends Controller
             'description'=>'required|string|max:4000','responsible'=>'required|string|max:255','accepted'=>'required|string|max:30','rejected'=>'required|string|max:30']);
         $this->business(fn () => $this->service->complaint($id, $data, (int) $request->user()->id));
         return back()->with('success','Reklamacija je evidentirana. Fotografije i priloge dodajte kroz dokumente, uz odabranu stavku.');
+    }
+
+    public function incomingInspection(Request $request, string $id)
+    {
+        $data = $request->validate(['submission'=>'required|uuid','line_id'=>'required|uuid','quantity'=>'required|string|max:30',
+            'reason'=>'required|in:' . implode(',', array_keys(ProcurementService::INSPECTION_REASONS)),'note'=>'nullable|string|max:1000','complaint'=>'nullable|boolean']);
+        $user = $request->user();
+        $this->business(fn () => $this->service->inspectIncoming($id, $data, (int) $user->id, trim((string) ($user->name ?? $user->username ?? ''))));
+        return back()->with('success', 'Nalaz ulazne kontrole je evidentiran. Neispravna količina je izdvojena iz raspoloživog materijala.');
+    }
+
+    public function resolveIncomingInspection(Request $request, string $id, string $inspectionId)
+    {
+        $data = $request->validate(['resolution'=>'required|in:released,returned','notes'=>'required|string|max:1000']);
+        $user = $request->user();
+        $this->business(fn () => $this->service->resolveIncoming($id, $inspectionId, $data['resolution'], $data['notes'], (int) $user->id, trim((string) ($user->name ?? $user->username ?? ''))));
+        return back()->with('success', $data['resolution'] === 'released' ? 'Materijal je pušten u proizvodnju.' : 'Materijal je evidentiran kao vraćen dobavljaču.');
     }
 
     public function resolveComplaint(Request $request, string $id, string $complaintId)
