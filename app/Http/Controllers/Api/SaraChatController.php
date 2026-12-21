@@ -6,18 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\SaraAiReply;
 use App\Services\SaraAi\BusinessChat;
 use App\Support\ApiResponse;
+use App\Support\SaraReplyStream;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
- * Sara AI chat for the eNalog mobile app. Token-authed (auth:sanctum) and non-streaming, but it
- * runs the exact same engine as the web chat — BusinessChat::answer() — and persists turns to the
- * shared sara_ai_replies store, so a conversation reads the same from phone or browser.
- *
- * This is the "reuse the service, not the session" half of the mobile API: no new chat logic,
- * just a token-friendly door onto SaraAiController's BusinessChat.
+ * Mobile clients can request the web chat's progress events or a single JSON response.
  */
 class SaraChatController extends Controller
 {
@@ -54,17 +50,20 @@ class SaraChatController extends Controller
             ])->values()->all();
         $history[] = ['role' => 'user', 'content' => $question['content']];
 
-        $reply = $chat->answer($history);
+        $work = function (?callable $onMj2 = null) use ($chat, $history, $user, $id, $revision, $question) {
+            $reply = $chat->answer($history, $onMj2);
+            SaraAiReply::create([
+                'user_id' => $user->id,
+                'conversation_id' => $id,
+                'revision' => $revision,
+                'question' => $question['content'],
+                'reply' => $reply,
+            ]);
 
-        SaraAiReply::create([
-            'user_id' => $user->id,
-            'conversation_id' => $id,
-            'revision' => $revision,
-            'question' => $question['content'],
-            'reply' => $reply,
-        ]);
+            return $reply + ['conversationId' => $id, 'revision' => $revision];
+        };
 
-        return ApiResponse::ok($reply + ['conversationId' => $id, 'revision' => $revision]);
+        return $request->boolean('progress') ? SaraReplyStream::make($work) : ApiResponse::ok($work());
     }
 
     public function conversations(Request $request)
