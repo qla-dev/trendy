@@ -1,3 +1,5 @@
+const otaConfig = require('./ota.config');
+
 const normalizeGoogleClientId = value => value?.trim().replace(/\/+$/, '') || '';
 
 module.exports = ({ config }) => {
@@ -16,6 +18,7 @@ module.exports = ({ config }) => {
 
   return {
     ...config,
+    ...otaConfig(config.version, process.env.ENALOG_OTA_CHANNEL),
     scheme: [
       ...new Set(
         [...schemes.filter(Boolean), reversedGoogleClientId, reversedAndroidGoogleClientId].filter(Boolean),

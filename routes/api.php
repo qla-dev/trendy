@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\MobileController;
+use App\Http\Controllers\Api\OtaController;
 use App\Http\Controllers\Api\SaraChatController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\WorkOrderController;
@@ -18,6 +19,13 @@ use Illuminate\Support\Facades\Route;
 | is assigned the "api" middleware group. Enjoy building your API!
 |
 */
+
+// Public, signed Expo updates. A single download can exceed the API's 60 requests/minute.
+Route::prefix('ota')->withoutMiddleware('api')->group(function () {
+    Route::get('manifest', [OtaController::class, 'manifest'])->name('api.ota.manifest');
+    Route::get('assets/{filename}', [OtaController::class, 'asset'])
+        ->where('filename', '[A-Za-z0-9_-]{43}\.[a-z0-9]+')->name('api.ota.asset');
+});
 
 Route::middleware(['auth:sanctum', \App\Http\Middleware\RestrictSupplier::class])->get('/user', function (Request $request) {
     return $request->user();

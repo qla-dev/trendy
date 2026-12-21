@@ -1,4 +1,7 @@
 * text=auto
+/ota/assets/** -text
+/ota/releases/** text eol=lf
+/mobile/ota-certificate.pem text eol=lf
 
 *.blade.php diff=html
 *.css diff=css

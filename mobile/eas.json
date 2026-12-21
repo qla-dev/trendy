@@ -7,12 +7,13 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
-      "channel": "development",
+      "env": { "ENALOG_OTA_CHANNEL": "off" },
       "ios": {
         "image": "macos-tahoe-26.6-xcode-27.1"
       }
     },
     "simulator": {
+      "env": { "ENALOG_OTA_CHANNEL": "off" },
       "developmentClient": true,
       "distribution": "internal",
       "ios": {
@@ -22,18 +23,22 @@
     },
     "preview": {
       "distribution": "internal",
-      "channel": "preview",
       "ios": {
         "image": "macos-tahoe-26.6-xcode-27.1"
       },
       "env": {
-        "EXPO_PUBLIC_API_BACKEND": "production"
+        "ENALOG_OTA_CHANNEL": "staging",
+        "EXPO_PUBLIC_API_BACKEND": "production",
+        "EXPO_PUBLIC_PREVIEW": "0"
       }
+    },
+    "custom-staging": {
+      "extends": "preview",
+      "android": { "buildType": "apk" }
     },
     "production": {
       "distribution": "store",
       "autoIncrement": true,
-      "channel": "production",
       "ios": {
         "image": "macos-tahoe-26.6-xcode-27.1"
       },
@@ -41,7 +46,9 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_BACKEND": "production"
+        "ENALOG_OTA_CHANNEL": "production",
+        "EXPO_PUBLIC_API_BACKEND": "production",
+        "EXPO_PUBLIC_PREVIEW": "0"
       }
     }
   },

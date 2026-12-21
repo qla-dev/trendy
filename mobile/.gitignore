@@ -32,6 +32,7 @@ yarn-error.*
 # macOS
 .DS_Store
 *.pem
+!ota-certificate.pem
 
 # local env files
 .env*.local

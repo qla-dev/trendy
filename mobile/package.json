@@ -88,10 +88,14 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@expo/code-signing-certificates": "0.0.7",
     "@types/react": "~19.2.2",
     "typescript": "~5.9.3"
   },
   "scripts": {
+    "ota:keys": "node scripts/ota-keys.mjs",
+    "ota:staging": "node scripts/ota.mjs staging",
+    "ota:production": "node scripts/ota.mjs production",
     "test": "node --test tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
     "start": "expo start",
