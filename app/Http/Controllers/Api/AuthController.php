@@ -24,10 +24,14 @@ class AuthController extends Controller
 
     public function login(Request $r)
     {
-        $d = $r->validate(['email' => 'required|email', 'password' => 'required|string']);
-        $u = User::where('email', $d['email'])->first();
+        // Keep the original email field working for installed clients and the web login.
+        $r->merge(['login' => $r->input('login') ?? $r->input('email') ?? $r->input('username')]);
+        $d = $r->validate(['login' => 'required|string|max:255', 'password' => 'required|string']);
+        $identifier = trim($d['login']);
+        $field = filter_var($identifier, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
+        $u = User::where($field, $identifier)->first();
         if (! $u || ! $u->password || ! Hash::check($d['password'], $u->password) || ! $this->canSignIn($u)) {
-            throw ValidationException::withMessages(['email' => 'Pogrešan email ili lozinka.']);
+            throw ValidationException::withMessages(['login' => 'Provjeri e-mail ili korisničko ime i lozinku.']);
         }
 
         return ApiResponse::ok([

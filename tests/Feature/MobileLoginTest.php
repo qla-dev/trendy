@@ -22,7 +22,7 @@ class MobileLoginTest extends TestCase
             'services.google.client_ids' => ['enalog-test'],
         ]);
         DB::purge('mysql');
-        DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT,
+        DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT, username TEXT,
             password TEXT NOT NULL, role TEXT, email_verified_at TEXT, created_at TEXT, updated_at TEXT)');
         (require database_path('migrations/mysql/2026_12_21_000001_add_social_login_to_users_table.php'))->up();
         (require database_path('migrations/2019_12_14_000001_create_personal_access_tokens_table.php'))->up();
@@ -46,6 +46,21 @@ class MobileLoginTest extends TestCase
         $this->postJson('/api/auth/google', ['id_token' => 'fixture'])->assertForbidden();
         $this->assertDatabaseCount('users', 0);
         $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_one_field_accepts_email_or_username_and_accounts_without_email(): void
+    {
+        User::create(['name' => 'Test', 'username' => 'korisnik.1', 'email' => 'test@example.com', 'password' => Hash::make('example')]);
+        User::create(['name' => 'Drugi', 'username' => 'korisnik.2', 'password' => Hash::make('example')]);
+        foreach (['test@example.com', ' korisnik.1 '] as $identifier) {
+            $this->postJson('/api/auth/login', ['login' => $identifier, 'password' => 'example'])
+                ->assertOk()->assertJsonPath('data.user.id', 1);
+        }
+        $this->postJson('/api/auth/login', ['login' => 'korisnik.2', 'password' => 'example'])
+            ->assertOk()->assertJsonPath('data.user.email', null);
+        $this->postJson('/api/auth/login', ['username' => 'korisnik.2', 'password' => 'wrong'])
+            ->assertStatus(422)->assertJsonValidationErrors('login');
+        $this->assertDatabaseCount('personal_access_tokens', 3);
     }
 
     public function test_mobile_data_requires_an_internal_user(): void
