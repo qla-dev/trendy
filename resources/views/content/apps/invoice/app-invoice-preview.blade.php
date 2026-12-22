@@ -1160,6 +1160,34 @@
   .wo-flag-secondary .wo-flag-dot { background: #6e6b7b; }
   .wo-flag-info .wo-flag-dot { background: #00cfe8; }
 
+  /* Tabovi naloga su uvijek u jednom redu; kad ne stanu, pomjeraju se prstom. */
+  .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 0.2rem;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: var(--wo-table-scroll-thumb) var(--wo-table-scroll-track);
+  }
+  .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs::-webkit-scrollbar {
+    height: 6px;
+  }
+  .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs::-webkit-scrollbar-track {
+    background: var(--wo-table-scroll-track);
+    border-radius: 999px;
+  }
+  .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs::-webkit-scrollbar-thumb {
+    background: var(--wo-table-scroll-thumb);
+    border-radius: 999px;
+    border: 1px solid var(--wo-table-scroll-thumb-border);
+  }
+  .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs .nav-item {
+    flex: 0 0 auto;
+  }
+  .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs .nav-link {
+    white-space: nowrap;
+  }
   body:not(.dark-layout):not(.semi-dark-layout) .invoice-preview-wrapper .nav.nav-tabs .nav-link:not(.active):not([aria-selected='true']) {
     color: #9aa0b5;
   }
@@ -1968,30 +1996,6 @@
     .wo-product-qty-unit {
       font-size: 0.74rem;
     }
-    .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs {
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      overflow-y: hidden;
-      padding-bottom: 0.2rem;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: thin;
-      scrollbar-color: var(--wo-table-scroll-thumb) var(--wo-table-scroll-track);
-    }
-    .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs::-webkit-scrollbar {
-      height: 6px;
-    }
-    .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs::-webkit-scrollbar-track {
-      background: var(--wo-table-scroll-track);
-      border-radius: 999px;
-    }
-    .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs::-webkit-scrollbar-thumb {
-      background: var(--wo-table-scroll-thumb);
-      border-radius: 999px;
-      border: 1px solid var(--wo-table-scroll-thumb-border);
-    }
-    .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs .nav-item {
-      flex: 0 0 auto;
-    }
     .invoice-preview-wrapper .nav-align-top > .nav.nav-tabs .nav-link {
       white-space: nowrap;
       font-size: 1.04rem;
@@ -2677,12 +2681,6 @@
               @if(!empty($qualityUrl ?? ''))
                 @include('content.apps.invoice.partials.quality-panel', ['qualityWorkOrderId' => $workOrderRouteId])
               @endif
-              @if(!empty($operatorWorkUrl ?? ''))
-                @include('content.apps.invoice.partials.operator-work-panel', [
-                  'operatorWorkId' => $workOrderRouteId,
-                  'operatorFocusTab' => $currentUser && strtolower((string) ($currentUser->role ?? '')) === 'proizvodnja',
-                ])
-              @endif
               <div class="table-responsive wo-sastavnica-table-wrap">
                 <table class="table" id="operacija-table">
                   <thead>
@@ -2925,6 +2923,11 @@
           <button id="wo-priority-trigger-btn" class="btn w-100 mb-75 d-flex justify-content-center align-items-center wo-side-meta-btn wo-side-meta-btn-{{ $priorityToneClass }}" data-bs-toggle="modal" data-bs-target="#change-priority-modal" @if (!$hasLoadedWorkOrder) disabled aria-disabled="true" title="Skeniraj radni nalog prvo" @endif>
             <span id="wo-priority-label">{{ $priorityDisplayLabel === '-' ? 'Prioritet -' : $priorityDisplayLabel }}</span>
           </button>
+          @if(!empty($operatorWorkUrl ?? ''))
+          <button id="wo-my-work-btn" class="btn w-100 mb-75 d-flex justify-content-center align-items-center wo-side-meta-btn wo-side-meta-btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#wo-operator-modal">
+            <i class="fa fa-user me-50"></i> <span id="wo-my-work-status">Moj rad</span>
+          </button>
+          @endif
           <button
             id="wo-protection-trigger-btn"
             class="btn w-100 mb-75 d-flex justify-content-center align-items-center wo-side-meta-btn wo-side-meta-btn-secondary"
@@ -6235,6 +6238,11 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
     var protectionTab = document.getElementById('tab-zastita');
     function loadProtectionTab() { if (!protectionTab || !mutationConfig.protectionOptionsUrl) return; loadProtectionOptions().then(function(data){var select=protectionTab.querySelector('.wo-protection-tab-select'), code=protectionTab.querySelector('.wo-protection-code'), name=protectionTab.querySelector('.wo-protection-name'), weeks=protectionTab.querySelector('.wo-protection-weeks'), selected=String(data.selected||''), options=data.options||[];select.innerHTML='<option value="">Bez zaštite</option>'+options.map(function(o){var value=String(o.value||o.code), isSelected=String(o.code||'')===selected||value===selected;return '<option value="'+escapeProtectionHtml(value)+'" '+(isSelected?'selected':'')+'>'+escapeProtectionHtml(o.label||o.code)+'</option>';}).join('');var current=options.find(function(o){return String(o.code||'')===selected||String(o.value||o.code)===selected;});code.textContent=current?(current.label||current.code):'-';name.textContent=current?(current.description||'-'):'-';weeks.textContent=current?(current.weeks+' sedm.'):'-';select.onchange=function(){requestMutation(mutationConfig.protectionUpdateUrl,{protection_type:select.value},'Ažuriranje zaštite nije uspjelo.').then(function(r){return Swal.fire(swalWithTheme({icon:'success',title:'Zaštita je sačuvana',text:r.message||'',timer:1300,showConfirmButton:false}));}).then(function(){window.location.reload();}).catch(function(e){Swal.fire(swalWithTheme({icon:'error',title:'Spremanje nije uspjelo',text:e.message}));});};var remove=protectionTab.querySelector('.wo-protection-remove');remove.disabled=!current;remove.onclick=function(){requestMutation(mutationConfig.protectionUpdateUrl,{protection_type:''},'Uklanjanje zaštite nije uspjelo.').then(function(r){return Swal.fire(swalWithTheme({icon:'success',title:'Zaštita je uklonjena',text:r.message||'',timer:1300,showConfirmButton:false}));}).then(function(){window.location.reload();}).catch(function(e){Swal.fire(swalWithTheme({icon:'error',title:'Uklanjanje nije uspjelo',text:e.message}));});};}); }
     document.querySelector('[data-bs-target="#tab-zastita"]')?.addEventListener('shown.bs.tab', loadProtectionTab);
+    // Izabrani tab uvijek dovedi u vidljivi dio reda (i kad ga otvori link ili skript).
+    document.querySelector('.invoice-preview-wrapper .nav-align-top > .nav-tabs')?.addEventListener('shown.bs.tab', function (event) {
+      var list = event.currentTarget, tab = event.target.getBoundingClientRect(), box = list.getBoundingClientRect();
+      list.scrollBy({ left: tab.left + tab.width / 2 - box.left - box.width / 2, behavior: 'smooth' });
+    });
     if (protectionTriggerButton) protectionTriggerButton.addEventListener('click', openCompactProtectionModal);
 
     function openDepartmentModal() {
@@ -6401,5 +6409,20 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
   'defaultWorkOrderQuantity' => $workOrder['kolicina'] ?? null,
 ])
 @include('content.new-components.fine-adjust-bom')
+@if(!empty($operatorWorkUrl ?? ''))
+  {{-- Otvara ga dugme „Moj rad” u desnom meniju. data-bs-focus=false: WoTouch prozor je izvan modala i treba svoj fokus. --}}
+  <div class="modal fade" id="wo-operator-modal" tabindex="-1" aria-label="Moj rad" aria-hidden="true" data-bs-focus="false">
+    <div class="modal-dialog modal-fullscreen">
+      <div class="modal-content">
+        <div class="modal-body p-0">
+          @include('content.apps.invoice.partials.operator-work-panel', [
+            'operatorWorkId' => $workOrderRouteId,
+            'operatorAutoOpen' => auth()->user() && strtolower((string) (auth()->user()->role ?? '')) === 'proizvodnja',
+          ])
+        </div>
+      </div>
+    </div>
+  </div>
+@endif
 @include('content.new-components.confirm-weight')
 @endsection

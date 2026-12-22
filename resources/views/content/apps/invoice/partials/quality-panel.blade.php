@@ -1,67 +1,49 @@
 {{-- FAZA 3, task 04 i 05: proizvodna kontrola (Zadovoljava / Dorada / Škart), dorada i ponovna kontrola. --}}
-<div class="wo-quality-panel mb-2" id="wo-quality-panel"
+@include('content.apps.invoice.partials.touch-input')
+<div class="wo-quality-panel wo-touch-panel" id="wo-quality-panel"
      data-state-url="{{ $qualityUrl }}"
      data-inspect-url="{{ route('app-invoice-quality-inspect', ['id' => $qualityWorkOrderId]) }}">
   <div class="d-flex justify-content-between align-items-start gap-1 mb-1">
     <div>
       <div class="wo-quality-title">Kontrola kvaliteta</div>
-      <div class="text-muted small" data-role="checkpoint">Učitavanje…</div>
+      <div class="text-muted" data-role="checkpoint">Učitavanje…</div>
     </div>
   </div>
 
-  <div class="wo-quality-stats" data-role="stats"></div>
+  {{-- Prvo unos pregledane količine, pa stanje RN-a, pa ishod. --}}
+  <div data-role="entry" hidden>
+    <div class="wo-quality-reinspect" data-role="reinspect" hidden>
+      <div data-role="reinspect-text"></div>
+      <button type="button" class="btn btn-outline-secondary" data-reinspect-cancel>Odustani</button>
+    </div>
+    <span class="wo-touch-label">Pregledano</span>
+    <div data-role="inspected"></div>
+  </div>
 
-  <form class="wo-quality-form mt-1" data-role="form" hidden novalidate>
-    <div class="row g-1">
-      <div class="col-6 col-md-3">
-        <label class="form-label mb-25" for="wo-quality-inspected">Pregledano (kom)</label>
-        <input class="form-control" id="wo-quality-inspected" name="inspected" inputmode="decimal" autocomplete="off">
-      </div>
-      <div class="col-12 col-md-9">
-        <span class="form-label d-block mb-25">Ishod</span>
-        <div class="btn-group flex-wrap wo-quality-modes" role="group" aria-label="Ishod pregleda">
-          <button type="button" class="btn btn-outline-success" data-mode="accepted">Sve zadovoljava</button>
-          <button type="button" class="btn btn-outline-warning" data-mode="repair">Sve dorada</button>
-          <button type="button" class="btn btn-outline-danger" data-mode="scrap">Sve škart</button>
-          <button type="button" class="btn btn-outline-secondary" data-mode="split">Raspodjela</button>
-        </div>
-      </div>
+  <div class="wo-quality-stats mt-1" data-role="stats"></div>
+
+  {{-- Sve se unosi dodirom: količine preko WoTouch.keypad, razlozi preko WoTouch.choose. --}}
+  <div class="wo-quality-form" data-role="form" hidden>
+    <span class="wo-touch-label">Ishod</span>
+    <div class="wo-quality-modes" role="group" aria-label="Ishod pregleda">
+      <button type="button" class="btn btn-outline-success wo-big-btn" data-mode="accepted"><i class="fa fa-check" aria-hidden="true"></i>Sve zadovoljava</button>
+      <button type="button" class="btn btn-outline-warning wo-big-btn" data-mode="repair"><i class="fa fa-wrench" aria-hidden="true"></i>Sve dorada</button>
+      <button type="button" class="btn btn-outline-danger wo-big-btn" data-mode="scrap"><i class="fa fa-times" aria-hidden="true"></i>Sve škart</button>
+      <button type="button" class="btn btn-outline-secondary wo-big-btn" data-mode="split"><i class="fa fa-th-large" aria-hidden="true"></i>Raspodjela</button>
     </div>
-    <div class="row g-1 mt-25" data-role="split" hidden>
-      <div class="col-4">
-        <label class="form-label mb-25" for="wo-quality-accepted">Zadovoljava</label>
-        <input class="form-control" id="wo-quality-accepted" name="accepted" inputmode="decimal" autocomplete="off">
-      </div>
-      <div class="col-4">
-        <label class="form-label mb-25" for="wo-quality-repair">Dorada</label>
-        <input class="form-control" id="wo-quality-repair" name="repair" inputmode="decimal" autocomplete="off">
-      </div>
-      <div class="col-4">
-        <label class="form-label mb-25" for="wo-quality-scrap">Škart</label>
-        <input class="form-control" id="wo-quality-scrap" name="scrap" inputmode="decimal" autocomplete="off">
-      </div>
+    <div class="wo-quality-split" data-role="split" hidden></div>
+    <div data-role="repair-wrap" hidden>
+      <span class="wo-touch-label">Operacija koju treba ponoviti</span>
+      <div class="wo-pick-grid" data-role="repair-op"></div>
+      <span class="wo-touch-label">Razlog dorade</span>
+      <div data-role="repair-reason"></div>
     </div>
-    <div class="row g-1 mt-25" data-role="repair-wrap" hidden>
-      <div class="col-12 col-md-5">
-        <label class="form-label mb-25" for="wo-quality-repair-op">Operacija koju treba ponoviti</label>
-        <select class="form-select" id="wo-quality-repair-op" name="repair_item_qid"></select>
-      </div>
-      <div class="col-12 col-md-7">
-        <label class="form-label mb-25" for="wo-quality-repair-reason">Razlog dorade</label>
-        <input class="form-control" id="wo-quality-repair-reason" name="repair_reason" maxlength="500" autocomplete="off" placeholder="npr. ogrebotina na površini">
-      </div>
+    <div data-role="scrap-wrap" hidden>
+      <span class="wo-touch-label">Razlog škarta</span>
+      <div data-role="scrap-reason"></div>
     </div>
-    <div class="row g-1 mt-25" data-role="scrap-wrap" hidden>
-      <div class="col-12">
-        <label class="form-label mb-25" for="wo-quality-scrap-reason">Razlog škarta</label>
-        <input class="form-control" id="wo-quality-scrap-reason" name="scrap_reason" maxlength="500" autocomplete="off" placeholder="npr. pogrešna dimenzija, pukotina">
-      </div>
-    </div>
-    <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
-      <button type="submit" class="btn btn-primary">Sačuvaj nalaz</button>
-      <span class="small text-muted" data-role="sum"></span>
-    </div>
-  </form>
+    <button type="button" class="btn btn-primary wo-big-btn w-100 mt-2" data-save><i class="fa fa-save" aria-hidden="true"></i>Sačuvaj nalaz</button>
+  </div>
 
   <div class="mt-1" data-role="repairs"></div>
   <div class="mt-1" data-role="materials"></div>
@@ -69,15 +51,36 @@
 </div>
 
 <style>
-  .wo-quality-panel { border: 1px solid rgba(40, 199, 111, .3); border-radius: .5rem; padding: 1rem; background: rgba(40, 199, 111, .03); }
-  .wo-quality-title { font-weight: 600; font-size: 1.05rem; }
-  .wo-quality-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
-  .wo-quality-stat { border: 1px solid rgba(34, 41, 47, .08); border-radius: .375rem; padding: .4rem .6rem; background: #fff; }
-  .wo-quality-stat span { display: block; font-size: .75rem; color: #6e6b7b; }
-  .wo-quality-stat strong { font-size: 1.1rem; }
+  .wo-quality-panel { scroll-margin-top: 7rem; border: 1px solid rgba(40, 199, 111, .3); background: rgba(40, 199, 111, .03); }
+  .wo-quality-title { font-weight: 700; font-size: 1.35rem; }
+  /* Uvijek jedan red: širina kućice prati dužinu natpisa. */
+  .wo-quality-stats { display: flex; gap: .4rem; overflow-x: auto; }
+  .wo-quality-stat { flex: 1 1 auto; padding: .6rem .4rem; border: 1px solid rgba(34, 41, 47, .08); border-radius: .375rem; background: #fff; text-align: center; white-space: nowrap; }
+  .wo-quality-stat span { display: block; font-size: .9rem; color: #6e6b7b; }
+  .wo-quality-stat strong { font-size: 1.5rem; }
   .wo-quality-modes .btn.active { color: #fff; }
-  .wo-quality-panel table { font-size: .875rem; }
-  @media (min-width: 768px) { .wo-quality-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+  .wo-quality-panel table { font-size: 1rem; }
+  .wo-quality-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+  @media (min-width: 1200px) { .wo-quality-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .wo-quality-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin-top: 1rem; }
+  .wo-quality-num {
+    display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 6rem; padding: .75rem 1rem; text-align: left;
+    border: 2px solid rgba(110, 107, 123, .3); border-radius: .75rem; background: transparent; color: inherit; touch-action: manipulation;
+  }
+  .wo-quality-num span { font-size: 1rem; }
+  .wo-quality-num strong { font-size: 2.2rem; line-height: 1.1; }
+  .wo-quality-num small { font-size: .9rem; opacity: .75; }
+  .wo-quality-num.is-accepted { border-color: #28c76f; } .wo-quality-num.is-repair { border-color: #ff9f43; } .wo-quality-num.is-scrap { border-color: #ea5455; }
+  .wo-quality-reason { width: 100%; font-size: 1.15rem; }
+  .wo-quality-reason.is-empty { border-style: dashed; border-color: #ff9f43; }
+  .wo-quality-reinspect { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding: .9rem 1.1rem; border-radius: .5rem; background: rgba(255, 159, 67, .14); font-size: 1.1rem; }
+  .wo-quality-reinspect[hidden], .wo-quality-split[hidden] { display: none; }
+  .wo-quality-reinspect .btn { min-height: 3.5rem; font-size: 1.05rem; font-weight: 700; }
+  .wo-quality-reinspect-list { display: grid; gap: .75rem; margin: .5rem 0 1rem; }
+  @media (max-width: 1199.98px) { .wo-quality-stat span { font-size: .8rem; } }
+  @media (max-width: 829.98px) { .wo-quality-stats { gap: .25rem; } .wo-quality-stat { padding: .6rem .2rem; } .wo-quality-stat span { font-size: .7rem; } }
+  @media (max-width: 767.98px) { .wo-quality-stats { gap: .2rem; } .wo-quality-stat { padding: .5rem .15rem; } .wo-quality-stat span { font-size: .62rem; } .wo-quality-stat strong { font-size: 1.2rem; } }
+  @media (max-width: 991.98px) { .wo-quality-split .wo-quality-num { padding: .6rem .5rem; } .wo-quality-split .wo-quality-num span { font-size: .85rem; } .wo-quality-split .wo-quality-num small { font-size: .75rem; } }
   @media (prefers-color-scheme: dark) { .dark-layout .wo-quality-stat { background: transparent; } }
 </style>
 
@@ -91,8 +94,15 @@
     var el = function (role) { return panel.querySelector('[data-role="' + role + '"]'); };
     var form = el('form');
     var state = null;
-    var mode = 'accepted';
     var busy = false;
+    var REASONS = { repair: @json(config('faza3.repair_reasons')) || [], scrap: @json(config('faza3.scrap_reasons')) || [] };
+    var draft = null; // unos u toku; preživi periodično osvježavanje i zatvoren prozor tastature
+    function newDraft(repair) {
+      return {
+        repairId: repair ? repair.id : null, inspected: repair ? num(repair.quantity) : null, mode: 'accepted', repair: 0, scrap: 0,
+        op: repair ? String(repair.item_qid) : '', reasons: { repair: '', scrap: '' }
+      };
+    }
 
     var REPAIR_STATUS = {
       open: ['Čeka doradu', 'bg-light-secondary'],
@@ -124,17 +134,10 @@
       });
     }
     function notify(icon, text) {
-      if (window.Swal) return Swal.fire({ icon: icon, text: text });
+      if (window.Swal) return Swal.fire({ customClass: { container: 'wo-touch-swal' }, icon: icon, text: text });
       window.alert(text);
       return Promise.resolve({});
     }
-    function opOptions(selected) {
-      return (state.operations || []).map(function (op) {
-        return '<option value="' + op.item_qid + '"' + (String(op.item_qid) === String(selected) ? ' selected' : '') + '>'
-          + esc((op.position ? op.position + ' · ' : '') + op.code + ' ' + op.name) + '</option>';
-      }).join('');
-    }
-
     function load() {
       return fetch(stateUrl, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
         .then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.message || 'Kontrola nije učitana.'); return b.data; }); })
@@ -158,14 +161,7 @@
         return '<div class="wo-quality-stat"><span>' + esc(row[0]) + '</span><strong>' + esc(qty(row[1])) + '</strong></div>';
       }).join('');
 
-      var canFirstPass = state.can_inspect && num(s.remaining) > 0;
-      form.hidden = !canFirstPass;
-      if (canFirstPass) {
-        var inspected = form.elements.inspected;
-        if (!inspected.value || num(inspected.value) > num(s.remaining)) inspected.value = qty(s.remaining).replace(/\./g, '');
-        form.elements.repair_item_qid.innerHTML = opOptions(form.elements.repair_item_qid.value);
-        applyMode();
-      }
+      renderForm();
 
       el('repairs').innerHTML = renderRepairs();
       el('materials').innerHTML = renderMaterials();
@@ -175,8 +171,14 @@
     function renderRepairs() {
       var repairs = state.repairs || [];
       if (!repairs.length) return '';
-      return '<h6 class="mb-50">Dorada</h6><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr>'
-        + '<th>Operacija</th><th class="text-end">Kom</th><th>Razlog</th><th>Status</th><th>Rad i trošak</th><th></th></tr></thead><tbody>'
+      // Dugmad su iznad tabele, da na tabletu ne traže pomjeranje u stranu.
+      var waiting = state.can_inspect ? repairs.filter(function (repair) { return repair.status === 'awaiting_inspection'; }) : [];
+      return '<h6 class="mb-50">Dorada</h6>'
+        + (waiting.length ? '<div class="wo-quality-reinspect-list">' + waiting.map(function (repair) {
+          return '<button type="button" class="btn btn-warning wo-big-btn" data-reinspect="' + esc(repair.id) + '"><i class="fa fa-search" aria-hidden="true"></i>Ponovna kontrola · ' + esc(repair.operation_code) + ' · ' + esc(qty(repair.quantity)) + ' kom</button>';
+        }).join('') + '</div>' : '')
+        + '<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr>'
+        + '<th>Operacija</th><th class="text-end">Kom</th><th>Razlog</th><th>Status</th><th>Rad i trošak</th></tr></thead><tbody>'
         + repairs.map(function (repair) {
           var statusKey = repair.status === 'open' && repair.repair_intervals > 0 ? 'in_work' : repair.status;
           var status = REPAIR_STATUS[statusKey] || [statusKey, 'bg-light-secondary'];
@@ -184,15 +186,12 @@
             + '<strong>Dorada ' + minutes(repair.repair_minutes) + ' (' + money(repair.repair_cost) + ')</strong>'
             + (repair.repair_open ? ' <span class="badge bg-light-info">u toku</span>' : '')
             + (repair.price_per_minute != null ? '<br><small class="text-muted">Pantheon cijena minute ' + esc(num(repair.price_per_minute).toLocaleString('bs-BA', { maximumFractionDigits: 4 })) + ' KM</small>' : '');
-          var action = state.can_inspect && repair.status === 'awaiting_inspection'
-            ? '<button type="button" class="btn btn-sm btn-warning" data-reinspect="' + esc(repair.id) + '">Ponovna kontrola</button>'
-            : '';
           return '<tr><td><strong>' + esc(repair.operation_code) + '</strong> ' + esc(repair.operation_name)
             + (repair.position ? ' <span class="text-muted">poz. ' + esc(repair.position) + '</span>' : '') + '</td>'
             + '<td class="text-end">' + esc(qty(repair.quantity)) + '</td>'
             + '<td>' + esc(repair.reason) + '<br><small class="text-muted">' + esc(when(repair.opened_at)) + ', ' + esc(repair.opened_by) + '</small></td>'
             + '<td><span class="badge ' + status[1] + '">' + esc(status[0]) + '</span></td>'
-            + '<td>' + work + '</td><td class="text-end">' + action + '</td></tr>';
+            + '<td>' + work + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
 
@@ -234,37 +233,106 @@
       ].join('');
     }
 
-    function applyMode() {
+    function reinspected() {
+      return draft && draft.repairId
+        ? (state.repairs || []).filter(function (r) { return r.id === draft.repairId && r.status === 'awaiting_inspection'; })[0]
+        : null;
+    }
+    // Zadovoljava se računa sama: pregledano − dorada − škart, pa zbir uvijek odgovara.
+    function outcome() {
+      var inspected = draft.inspected;
+      if (draft.mode === 'repair') return { accepted: 0, repair: inspected, scrap: 0 };
+      if (draft.mode === 'scrap') return { accepted: 0, repair: 0, scrap: inspected };
+      if (draft.mode === 'split') return { accepted: round(inspected - draft.repair - draft.scrap), repair: draft.repair, scrap: draft.scrap };
+      return { accepted: inspected, repair: 0, scrap: 0 };
+    }
+    function round(value) { return Math.round(value * 1000) / 1000; }
+    // Za server i tastaturu: „2,5”, bez razdjelnika hiljada.
+    function plain(value) { return String(round(num(value))).replace('.', ','); }
+
+    function numberTile(field, label, value, editable) {
+      var css = 'wo-quality-num' + (field === 'inspected' ? '' : ' is-' + field);
+      var body = '<span>' + label + '</span><strong>' + esc(qty(value)) + '</strong><small>' + (editable ? 'Dodirni za unos' : field === 'accepted' ? 'Računa se samo' : 'Cijela dorada') + '</small>';
+      return editable ? '<button type="button" class="' + css + '" data-number="' + field + '">' + body + '</button>' : '<div class="' + css + '">' + body + '</div>';
+    }
+    function reasonButton(kind) {
+      var reason = draft.reasons[kind];
+      return '<button type="button" class="wo-pick wo-quality-reason' + (reason ? ' is-selected' : ' is-empty') + '" data-reason="' + kind + '"><strong>' + esc(reason || 'Izaberi razlog') + '</strong>'
+        + (reason ? '<small>Dodirni za izmjenu</small>' : '') + '</button>';
+    }
+
+    function renderForm() {
+      var remaining = num(state.summary.remaining);
+      if (draft && draft.repairId && !reinspected()) draft = null;
+      if (!draft) draft = newDraft();
+      var repair = reinspected();
+      form.hidden = !(state.can_inspect && (repair || remaining > 0));
+      el('entry').hidden = form.hidden;
+      if (form.hidden) return;
+      if (!repair && (draft.inspected == null || draft.inspected > remaining)) draft.inspected = remaining;
+      if (draft.repair + draft.scrap > draft.inspected + 1e-6) { draft.repair = 0; draft.scrap = 0; }
+
+      el('reinspect').hidden = !repair;
+      if (repair) el('reinspect-text').innerHTML = '<strong>Ponovna kontrola dorade</strong><br>' + esc(repair.operation_code + ' ' + repair.operation_name) + ' · ' + esc(qty(repair.quantity)) + ' kom';
+      el('inspected').innerHTML = numberTile('inspected', 'Komada', draft.inspected, !repair);
+
       panel.querySelectorAll('[data-mode]').forEach(function (b) {
-        var active = b.getAttribute('data-mode') === mode;
+        var key = b.getAttribute('data-mode');
+        var active = key === draft.mode;
+        var color = { accepted: 'success', repair: 'warning', scrap: 'danger', split: 'secondary' }[key];
         b.classList.toggle('active', active);
-        var color = { accepted: 'success', repair: 'warning', scrap: 'danger', split: 'secondary' }[b.getAttribute('data-mode')];
+        b.setAttribute('aria-pressed', String(active));
         b.classList.toggle('btn-' + color, active);
         b.classList.toggle('btn-outline-' + color, !active);
       });
-      el('split').hidden = mode !== 'split';
       var values = outcome();
-      el('repair-wrap').hidden = num(values.repair) <= 0;
-      el('scrap-wrap').hidden = num(values.scrap) <= 0;
-      var sum = num(values.accepted) + num(values.repair) + num(values.scrap);
-      el('sum').textContent = mode === 'split'
-        ? 'Zbir ' + qty(sum) + ' od ' + qty(form.elements.inspected.value) + (Math.abs(sum - num(form.elements.inspected.value)) > 1e-6 ? ' – zbir mora biti jednak pregledanoj količini.' : '')
-        : '';
+      el('split').hidden = draft.mode !== 'split';
+      el('split').innerHTML = numberTile('accepted', 'Zadovoljava', values.accepted, false) + numberTile('repair', 'Dorada', values.repair, true) + numberTile('scrap', 'Škart', values.scrap, true);
+
+      el('repair-wrap').hidden = values.repair <= 0;
+      el('scrap-wrap').hidden = values.scrap <= 0;
+      var operations = state.operations || [];
+      if (!operations.some(function (op) { return String(op.item_qid) === draft.op; })) draft.op = operations.length === 1 ? String(operations[0].item_qid) : '';
+      el('repair-op').innerHTML = operations.map(function (op) {
+        var selected = String(op.item_qid) === draft.op;
+        return '<button type="button" class="wo-pick' + (selected ? ' is-selected' : '') + '" data-op="' + esc(op.item_qid) + '" aria-pressed="' + selected + '"><strong>' + esc(op.code + ' ' + op.name) + '</strong>'
+          + (op.position ? '<small>Poz. ' + esc(op.position) + '</small>' : '') + '</button>';
+      }).join('');
+      el('repair-reason').innerHTML = reasonButton('repair');
+      el('scrap-reason').innerHTML = reasonButton('scrap');
+      panel.querySelector('[data-save]').disabled = busy;
     }
 
-    function outcome() {
-      var inspected = form.elements.inspected.value;
-      if (mode === 'split') {
-        return { accepted: form.elements.accepted.value || '0', repair: form.elements.repair.value || '0', scrap: form.elements.scrap.value || '0' };
-      }
-      var values = { accepted: '0', repair: '0', scrap: '0' };
-      values[mode] = inspected;
-      return values;
+    function askNumber(field) {
+      var max = field === 'inspected' ? num(state.summary.remaining) : round(draft.inspected - (field === 'repair' ? draft.scrap : draft.repair));
+      var current = draft;
+      return WoTouch.keypad({
+        title: { inspected: 'Pregledano komada', repair: 'Dorada', scrap: 'Škart' }[field],
+        help: (field === 'inspected' ? 'Preostalo za pregled: ' : 'Najviše: ') + qty(max) + ' kom',
+        value: plain(draft[field]), max: max, maxText: 'Najviše ' + qty(max) + ' kom.'
+      }).then(function (value) {
+        if (value === null || current !== draft) return;
+        draft[field] = num(value);
+        renderForm();
+      });
+    }
+    function askReason(kind) {
+      var current = draft;
+      return WoTouch.choose({
+        title: kind === 'repair' ? 'Razlog dorade' : 'Razlog škarta',
+        options: REASONS[kind].map(function (reason) { return { value: reason, label: reason }; }),
+        otherTitle: kind === 'repair' ? 'Upiši razlog dorade' : 'Upiši razlog škarta', otherMin: 3
+      }).then(function (choice) {
+        if (!choice || current !== draft) return;
+        draft.reasons[kind] = choice.label;
+        renderForm();
+      });
     }
 
     function submit(payload) {
       if (busy) return Promise.resolve(false);
       busy = true;
+      renderForm();
       payload.request_id = payload.request_id || uuid();
       var attempt = function (retry) {
         return fetch(inspectUrl, {
@@ -281,86 +349,52 @@
       };
       return attempt(1).then(function (res) {
         busy = false;
-        if (!res.ok) { notify('error', res.body.message || 'Nalaz nije sačuvan.'); return false; }
+        if (!res.ok) { notify('error', res.body.message || 'Nalaz nije sačuvan.'); renderForm(); return false; }
+        draft = null;
         notify('success', res.body.message);
         return load().then(function () { return true; });
       }).catch(function () {
         busy = false;
+        renderForm();
         notify('error', 'Veza sa serverom nije uspjela. Pokušajte ponovo.');
         return false;
       });
     }
 
-    panel.addEventListener('click', function (event) {
-      var modeButton = event.target.closest('[data-mode]');
-      if (modeButton) {
-        mode = modeButton.getAttribute('data-mode');
-        if (mode === 'split' && !form.elements.accepted.value) form.elements.accepted.value = form.elements.inspected.value;
-        applyMode();
-        return;
-      }
-      var reinspect = event.target.closest('[data-reinspect]');
-      if (reinspect) openReinspection(reinspect.getAttribute('data-reinspect'));
-    });
-    form.addEventListener('input', applyMode);
-    form.addEventListener('submit', function (event) {
-      event.preventDefault();
+    function save() {
       var values = outcome();
-      var payload = Object.assign({
-        inspected: form.elements.inspected.value,
-        repair_reason: num(values.repair) > 0 ? form.elements.repair_reason.value : '',
-        scrap_reason: num(values.scrap) > 0 ? form.elements.scrap_reason.value : '',
-        repair_item_qid: num(values.repair) > 0 ? parseInt(form.elements.repair_item_qid.value, 10) || null : null
-      }, values);
-      submit(payload).then(function (saved) {
-        if (!saved) return;
-        form.reset();
-        mode = 'accepted';
-        render();
-      });
-    });
-
-    function openReinspection(repairId) {
-      var repair = (state.repairs || []).filter(function (r) { return r.id === repairId; })[0];
-      if (!repair || !window.Swal) return;
-      Swal.fire({
-        title: 'Ponovna kontrola dorade',
-        html: '<p class="mb-50">' + esc(repair.operation_code + ' ' + repair.operation_name) + ': <strong>' + esc(qty(repair.quantity)) + ' kom</strong></p>'
-          + '<div class="row g-50 text-start"><div class="col-4"><label class="form-label">Zadovoljava</label><input id="wo-re-accepted" class="form-control" inputmode="decimal" value="' + esc(qty(repair.quantity)) + '"></div>'
-          + '<div class="col-4"><label class="form-label">Dorada</label><input id="wo-re-repair" class="form-control" inputmode="decimal" value="0"></div>'
-          + '<div class="col-4"><label class="form-label">Škart</label><input id="wo-re-scrap" class="form-control" inputmode="decimal" value="0"></div>'
-          + '<div class="col-12" id="wo-re-repair-wrap" hidden><label class="form-label">Operacija za ponovnu doradu</label><select id="wo-re-op" class="form-select mb-50">' + opOptions(repair.item_qid) + '</select>'
-          + '<label class="form-label">Razlog dorade</label><input id="wo-re-repair-reason" class="form-control" maxlength="500"></div>'
-          + '<div class="col-12" id="wo-re-scrap-wrap" hidden><label class="form-label">Razlog škarta</label><input id="wo-re-scrap-reason" class="form-control" maxlength="500"></div></div>',
-        showCancelButton: true, confirmButtonText: 'Sačuvaj nalaz', cancelButtonText: 'Odustani',
-        didOpen: function (popup) {
-          var toggle = function () {
-            document.getElementById('wo-re-repair-wrap').hidden = num(document.getElementById('wo-re-repair').value) <= 0;
-            document.getElementById('wo-re-scrap-wrap').hidden = num(document.getElementById('wo-re-scrap').value) <= 0;
-          };
-          popup.addEventListener('input', toggle);
-          toggle();
-        },
-        preConfirm: function () {
-          var values = {
-            accepted: document.getElementById('wo-re-accepted').value || '0',
-            repair: document.getElementById('wo-re-repair').value || '0',
-            scrap: document.getElementById('wo-re-scrap').value || '0'
-          };
-          if (Math.abs(num(values.accepted) + num(values.repair) + num(values.scrap) - num(repair.quantity)) > 1e-6) {
-            Swal.showValidationMessage('Zbir mora biti ' + qty(repair.quantity) + ' kom.');
-            return false;
-          }
-          return Object.assign(values, {
-            repair_id: repair.id,
-            inspected: String(num(repair.quantity)),
-            repair_reason: num(values.repair) > 0 ? document.getElementById('wo-re-repair-reason').value : '',
-            scrap_reason: num(values.scrap) > 0 ? document.getElementById('wo-re-scrap-reason').value : '',
-            repair_item_qid: num(values.repair) > 0 ? parseInt(document.getElementById('wo-re-op').value, 10) || null : null
-          });
-        }
-      }).then(function (r) { if (r.isConfirmed) submit(r.value); });
+      if (draft.inspected <= 0) { askNumber('inspected'); return; }
+      if (draft.mode === 'split' && values.repair <= 0 && values.scrap <= 0) draft.mode = 'accepted';
+      if (values.repair > 0 && !draft.op) { notify('warning', 'Izaberite operaciju koju treba ponoviti.'); return; }
+      if (values.repair > 0 && !draft.reasons.repair) { askReason('repair'); return; }
+      if (values.scrap > 0 && !draft.reasons.scrap) { askReason('scrap'); return; }
+      var payload = {
+        inspected: plain(draft.inspected), accepted: plain(values.accepted), repair: plain(values.repair), scrap: plain(values.scrap),
+        repair_reason: values.repair > 0 ? draft.reasons.repair : '',
+        scrap_reason: values.scrap > 0 ? draft.reasons.scrap : '',
+        repair_item_qid: values.repair > 0 ? parseInt(draft.op, 10) : null
+      };
+      if (draft.repairId) payload.repair_id = draft.repairId;
+      submit(payload);
     }
+
+    panel.addEventListener('click', function (event) {
+      var button = event.target.closest('button');
+      if (!button || busy || !state) return;
+      if (button.hasAttribute('data-mode')) { draft.mode = button.getAttribute('data-mode'); renderForm(); }
+      else if (button.hasAttribute('data-number')) askNumber(button.getAttribute('data-number'));
+      else if (button.hasAttribute('data-op')) { draft.op = button.getAttribute('data-op'); renderForm(); }
+      else if (button.hasAttribute('data-reason')) askReason(button.getAttribute('data-reason'));
+      else if (button.hasAttribute('data-save')) save();
+      else if (button.hasAttribute('data-reinspect-cancel')) { draft = null; renderForm(); }
+      else if (button.hasAttribute('data-reinspect')) {
+        var repair = (state.repairs || []).filter(function (r) { return r.id === button.getAttribute('data-reinspect'); })[0];
+        if (!repair) return;
+        draft = newDraft(repair);
+        renderForm();
+        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
 
     if (window.location.hash === '#wo-quality-panel') {
       document.addEventListener('DOMContentLoaded', function () {

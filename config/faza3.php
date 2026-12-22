@@ -10,4 +10,13 @@ return [
         static fn (string $username): string => strtolower(trim($username)),
         explode(',', (string) env('FAZA3_PREVIEW_USERS', ''))
     ))),
+
+    /*
+     * Ponuđeni razlozi na dodir (tablet, bez tastature). „Drugo (upiši)” je uvijek tu.
+     * Šifrirani zastoji dolaze iz Pantheona (tHF_SetHoldUps); `holdup_notes` se
+     * bilježe kao „Ostalo” s ovim opisom.
+     */
+    'repair_reasons' => ['Ogrebotina', 'Oštra ivica', 'Pogrešna dimenzija', 'Loš zavar', 'Deformacija', 'Loša površina', 'Nedostaje rupa ili navoj'],
+    'scrap_reasons' => ['Pogrešna dimenzija', 'Pukotina', 'Loš zavar', 'Deformacija', 'Greška materijala', 'Pogrešna obrada'],
+    'holdup_notes' => ['Nema materijala', 'Nema alata', 'Čekam kontrolu', 'Čekam nacrt ili program', 'Čekam viljuškar ili dizalicu', 'Nestanak struje'],
 ];
