@@ -1,54 +1,90 @@
 {{-- FAZA 3, task 01: evidencija rada operatera na operacijama RN-a. --}}
-<div class="wo-operator-panel mb-2" id="wo-operator-panel"
+@include('content.apps.invoice.partials.touch-input')
+<div class="wo-operator-panel wo-touch-panel" id="wo-operator-panel"
      data-state-url="{{ $operatorWorkUrl }}"
      data-command-url="{{ route('app-invoice-operator-work-command', ['id' => $operatorWorkId]) }}"
-     data-focus-tab="{{ $operatorFocusTab ? '1' : '0' }}">
+     data-auto-open="{{ $operatorAutoOpen ? '1' : '0' }}">
   <div class="wo-operator-head">
     <div>
       <div class="wo-operator-title">Moj rad</div>
       <div class="wo-operator-worker text-muted" data-role="worker">Učitavanje…</div>
     </div>
-    <span class="badge rounded-pill wo-operator-status" data-role="status">—</span>
+    <div class="d-flex align-items-center gap-1">
+      <span class="badge rounded-pill wo-operator-status" data-role="status">—</span>
+      <button type="button" class="wo-touch-close" data-bs-dismiss="modal" aria-label="Zatvori">✕</button>
+    </div>
   </div>
 
   <div class="wo-operator-current" data-role="current" hidden></div>
 
   <div class="wo-operator-form" data-role="form" hidden>
-    <label class="form-label mb-25" for="wo-operator-operation">Operacija</label>
-    <select class="form-select mb-1" id="wo-operator-operation" data-role="operation"></select>
-    <label class="form-label mb-25" for="wo-operator-machine">Mašina <span class="text-muted">(nije obavezno)</span></label>
-    <select class="form-select mb-1" id="wo-operator-machine" data-role="machine"></select>
-  </div>
-
-  <div class="wo-operator-actions" data-role="actions">
-    <button type="button" class="btn btn-success" data-action="start">Početak</button>
-    <button type="button" class="btn btn-warning" data-action="hold">Zastoj</button>
-    <button type="button" class="btn btn-info" data-action="resume">Nastavi</button>
-    <button type="button" class="btn btn-outline-secondary" data-action="end">Kraj rada</button>
-    <button type="button" class="btn btn-danger" data-action="end_close">Kraj rada + zatvori operaciju</button>
+    <span class="wo-touch-label mt-0">Izaberi operaciju</span>
+    <div class="wo-pick-grid" data-role="operation"></div>
+    <div data-role="machine-wrap">
+      <span class="wo-touch-label">Mašina <span class="text-muted fw-normal">(nije obavezno)</span></span>
+      <div class="wo-pick-grid" data-role="machine"></div>
+    </div>
   </div>
 
   <div class="wo-operator-ops mt-1" data-role="ops"></div>
+
+  {{-- Uvijek na dnu ekrana, blizu prsta na tabletu; sadržaj iznad se pomjera. --}}
+  <div class="wo-operator-actions" data-role="actions">
+    <button type="button" class="btn btn-success wo-big-btn" data-action="start"><i class="fa fa-play" aria-hidden="true"></i><span>Početak</span></button>
+    <button type="button" class="btn btn-warning wo-big-btn" data-action="hold"><i class="fa fa-pause" aria-hidden="true"></i><span>Zastoj</span></button>
+    <button type="button" class="btn btn-info wo-big-btn" data-action="resume"><i class="fa fa-play" aria-hidden="true"></i><span>Nastavi</span></button>
+    <button type="button" class="btn btn-outline-secondary wo-big-btn" data-action="end"><i class="fa fa-stop" aria-hidden="true"></i><span>Kraj rada</span></button>
+    <button type="button" class="btn btn-danger wo-big-btn" data-action="end_close"><i class="fa fa-check" aria-hidden="true"></i><span>Kraj rada + zatvori operaciju</span></button>
+  </div>
 </div>
 
 <style>
-  .wo-operator-panel { border: 1px solid rgba(115, 103, 240, .25); border-radius: .5rem; padding: 1rem; background: rgba(115, 103, 240, .03); }
+  #wo-operator-modal .modal-body { display: flex; flex-direction: column; }
+  .wo-operator-panel { display: flex; flex-direction: column; flex: 1 0 auto; width: 100%; margin: 0; padding-bottom: 0; }
+  @media (min-width: 768px) { .wo-operator-panel { max-width: 1100px; margin: 0 auto; padding: 2rem 2rem 0; } }
   .wo-operator-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; margin-bottom: .75rem; }
-  .wo-operator-title { font-weight: 600; font-size: 1.05rem; }
-  .wo-operator-status { font-size: .9rem; padding: .45em .8em; }
-  .wo-operator-current { border-left: 3px solid #7367f0; padding: .5rem .75rem; margin-bottom: .75rem; background: rgba(115, 103, 240, .06); border-radius: .25rem; }
-  .wo-operator-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
-  .wo-operator-actions .btn { min-height: 3rem; font-weight: 600; }
-  .wo-operator-actions [data-action="end_close"] { grid-column: 1 / -1; }
-  .wo-operator-actions .btn[hidden] { display: none; }
-  .wo-operator-op { display: flex; justify-content: space-between; gap: .5rem; padding: .4rem 0; border-top: 1px solid rgba(34, 41, 47, .08); font-size: .9rem; }
+  .wo-operator-title { font-weight: 700; font-size: 1.35rem; }
+  .wo-operator-worker { font-size: 1.05rem; }
+  .wo-operator-status { font-size: 1.1rem; padding: .45em .8em; }
+  .wo-operator-current { border-left: 3px solid #7367f0; padding: .9rem 1.1rem; margin-bottom: 1rem; background: rgba(115, 103, 240, .06); border-radius: .35rem; font-size: 1.1rem; }
+  .wo-operator-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; position: sticky; bottom: 0; z-index: 1; margin-top: auto; padding: 1rem 0 calc(1rem + env(safe-area-inset-bottom)); background: #0b1220; box-shadow: 0 -1px 0 rgba(177, 189, 216, .16); }
+  .wo-operator-actions .wo-big-btn { min-height: 7.5rem; font-size: 1.6rem; line-height: 1.2; }
+  .wo-operator-actions .wo-big-btn .fa { font-size: 2.1rem; }
+  /* Telefon i nizak ekran: manje, da ostane mjesta za izbor operacije. */
+  @media (max-width: 767.98px), (max-height: 720px) {
+    .wo-operator-actions .wo-big-btn { min-height: 6rem; font-size: 1.3rem; }
+    .wo-operator-actions .wo-big-btn .fa { font-size: 1.7rem; }
+  }
+  .wo-operator-actions [data-action="start"], .wo-operator-actions [data-action="end_close"] { grid-column: 1 / -1; }
+  .wo-operator-op { display: flex; justify-content: space-between; gap: .5rem; padding: .75rem 0; border-top: 1px solid rgba(34, 41, 47, .08); font-size: 1.05rem; }
   .wo-operator-op:first-child { border-top: 0; }
   .wo-operator-op small { display: block; }
   .wo-operator-op > .badge { align-self: center; flex-shrink: 0; }
-  @media (min-width: 768px) {
-    .wo-operator-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    .wo-operator-actions [data-action="end_close"] { grid-column: auto; }
-  }
+
+  /* Uvijek tamno, kao prozor vage, bez obzira na temu aplikacije. */
+  #wo-operator-modal .modal-content, #wo-operator-modal .modal-body { background: #0b1220; color: #d7e2fa; }
+  #wo-operator-modal .wo-operator-title { color: #9ef7df; }
+  #wo-operator-modal .text-muted { color: #9fb2d4 !important; }
+  #wo-operator-modal .text-warning { color: #ffc47d !important; }
+  #wo-operator-modal .text-danger { color: #ff8f8f !important; }
+  #wo-operator-modal strong { color: #f3f7ff; }
+  #wo-operator-modal .wo-touch-label { color: #d7e2fa; }
+  #wo-operator-modal .wo-operator-current { border-left-color: #5ce1c2; background: rgba(92, 225, 194, .08); }
+  #wo-operator-modal .wo-operator-op { border-top-color: rgba(177, 189, 216, .16); }
+  #wo-operator-modal .wo-operator-op:first-child { border-top: 0; }
+  #wo-operator-modal .wo-pick { border-color: rgba(177, 189, 216, .28); background: linear-gradient(180deg, #162136, #0d1524); color: #d7e2fa; }
+  #wo-operator-modal .wo-pick.is-repair { border-color: #ff9f43; }
+  #wo-operator-modal .wo-pick.is-selected { border-color: #5ce1c2; background: rgba(92, 225, 194, .2); }
+  #wo-operator-modal .badge.bg-light-secondary { background: rgba(177, 189, 216, .18) !important; color: #d7e2fa !important; }
+  #wo-operator-modal .badge.bg-light-success { background: rgba(47, 192, 146, .24) !important; color: #8cf2d7 !important; }
+  #wo-operator-modal .badge.bg-light-warning { background: rgba(255, 159, 67, .22) !important; color: #ffc47d !important; }
+  #wo-operator-modal .badge.bg-light-info { background: rgba(64, 175, 232, .24) !important; color: #9bdcff !important; }
+  #wo-operator-modal .wo-operator-actions .btn { border: 0 !important; color: #fff !important; }
+  #wo-operator-modal [data-action="start"] { background: linear-gradient(180deg, #2fc092, #0e7f68) !important; }
+  #wo-operator-modal [data-action="hold"] { background: linear-gradient(180deg, #e08a2e, #a85c10) !important; }
+  #wo-operator-modal [data-action="resume"] { background: linear-gradient(180deg, #2f9fd0, #176a94) !important; }
+  #wo-operator-modal [data-action="end"] { background: linear-gradient(180deg, #33435f, #1f2b42) !important; }
+  #wo-operator-modal [data-action="end_close"] { background: linear-gradient(180deg, #e45842, #b32c1d) !important; }
 </style>
 
 <script>
@@ -61,6 +97,9 @@
     var el = function (role) { return panel.querySelector('[data-role="' + role + '"]'); };
     var state = null;
     var busy = false;
+    var HOLDUP_NOTES = @json(config('faza3.holdup_notes')) || [];
+    // Izbor na dodir: `item_qid` ili `repair:<id>`, i id mašine ('' = bez mašine).
+    var chosen = { operation: '', machine: '' };
 
     var STATUS = {
       not_started: ['Nije započet', 'bg-light-secondary'],
@@ -103,6 +142,60 @@
         .catch(function (e) { el('worker').textContent = e.message; });
     }
 
+    function radi(open) {
+      return (open || []).map(function (row) {
+        return row.worker + (row.machine ? ' (' + row.machine.name + ')' : '') + (row.status === 'held' ? ' – zastoj' : '');
+      }).join(', ');
+    }
+    function pick(kind, value, title, hint, extra) {
+      var selected = chosen[kind] === String(value);
+      return '<button type="button" class="wo-pick' + (selected ? ' is-selected' : '') + (extra && extra.repair ? ' is-repair' : '') + '" data-pick="' + kind + '" data-value="' + esc(value) + '"'
+        + ' aria-pressed="' + selected + '"' + (extra && extra.disabled ? ' disabled' : '') + '><strong>' + esc(title) + '</strong>'
+        + (hint ? '<small>' + esc(hint) + '</small>' : '') + '</button>';
+    }
+    function renderPickers(repairs) {
+      // Task 05: dorada se bira kao posebna stavka, i kad je operacija već zatvorena.
+      var open = state.operations.filter(function (op) { return !op.finished; });
+      var valid = repairs.map(function (repair) { return 'repair:' + repair.id; }).concat(open.map(function (op) { return String(op.item_qid); }));
+      if (valid.indexOf(chosen.operation) < 0) chosen.operation = open.length ? String(open[0].item_qid) : (valid[0] || '');
+      el('operation').innerHTML = repairs.map(function (repair) {
+        return pick('operation', 'repair:' + repair.id, 'Dorada · ' + repair.code + ' · ' + qty(repair.quantity) + ' kom',
+          repair.reason + (radi(repair.open) ? ' · Radi: ' + radi(repair.open) : ''), { repair: true });
+      }).join('') + state.operations.map(function (op) {
+        return pick('operation', op.item_qid, op.code + ' ' + op.name,
+          (op.position ? 'Poz. ' + op.position + ' · ' : '') + (OP_STATUS[op.status] || op.status) + (radi(op.open) ? ' · Radi: ' + radi(op.open) : ''), { disabled: op.finished });
+      }).join('');
+
+      if (!state.machines.some(function (m) { return String(m.id) === chosen.machine; })) chosen.machine = '';
+      el('machine-wrap').hidden = state.machines.length === 0;
+      el('machine').innerHTML = pick('machine', '', 'Bez mašine', '') + state.machines.map(function (m) { return pick('machine', m.id, m.name, ''); }).join('');
+    }
+
+    // Dugme u desnom meniju: „Moj rad” kad niko ne radi na RN-u, inače status aktivnih operacija.
+    function renderMenuButton(mine, onThisOrder) {
+      var button = document.getElementById('wo-my-work-btn');
+      var label = document.getElementById('wo-my-work-status');
+      if (!button || !label) return;
+      var active = [];
+      state.operations.forEach(function (op) { (op.open || []).forEach(function (row) { active.push({ name: op.code, held: row.status === 'held' }); }); });
+      (state.repairs || []).forEach(function (repair) { (repair.open || []).forEach(function (row) { active.push({ name: 'Dorada ' + repair.code, held: row.status === 'held' }); }); });
+      var held = active.filter(function (row) { return row.held; }).length;
+      var tone = 'primary';
+      if (active.length) {
+        tone = held ? 'warning' : 'success';
+        label.textContent = active.length === 1
+          ? active[0].name + ': ' + (active[0].held ? 'Zastoj' : 'U toku')
+          : [active.length - held ? 'U toku: ' + (active.length - held) : '', held ? 'Zastoj: ' + held : ''].filter(Boolean).join(' · ');
+      } else if (mine && !onThisOrder) {
+        tone = 'warning';
+        label.textContent = 'Moj rad: na drugom RN-u';
+      } else {
+        label.textContent = 'Moj rad';
+      }
+      button.classList.remove('wo-side-meta-btn-primary', 'wo-side-meta-btn-success', 'wo-side-meta-btn-warning');
+      button.classList.add('wo-side-meta-btn-' + tone);
+    }
+
     function render() {
       var mine = state.my_open;
       var onThisOrder = mine && mine.work_order_key === state.work_order.key;
@@ -115,6 +208,8 @@
       var badge = el('status');
       badge.textContent = status[0];
       badge.className = 'badge rounded-pill wo-operator-status ' + status[1];
+
+      renderMenuButton(mine, onThisOrder);
 
       var current = el('current');
       if (mine) {
@@ -130,35 +225,8 @@
         current.hidden = true;
       }
 
-      var opSelect = el('operation');
-      var selected = opSelect.value;
       var repairs = state.repairs || [];
-      // Task 05: dorada se bira kao posebna stavka, i kad je operacija već zatvorena.
-      opSelect.innerHTML = (repairs.length
-          ? '<optgroup label="Dorada (nalaz kontrole)">' + repairs.map(function (repair) {
-              return '<option value="repair:' + esc(repair.id) + '">Dorada · ' + esc(repair.code + ' ' + repair.name)
-                + ' · ' + esc(qty(repair.quantity)) + ' kom</option>';
-            }).join('') + '</optgroup><optgroup label="Operacije">'
-          : '')
-        + state.operations.map(function (op) {
-          return '<option value="' + op.item_qid + '"' + (op.finished ? ' disabled' : '') + '>'
-            + esc((op.position ? op.position + ' · ' : '') + op.code + ' ' + op.name) + (op.finished ? ' (završena)' : '') + '</option>';
-        }).join('')
-        + (repairs.length ? '</optgroup>' : '');
-      if (selected) opSelect.value = selected;
-      if (!opSelect.value || (opSelect.selectedOptions[0] && opSelect.selectedOptions[0].disabled)) {
-        var firstOpen = state.operations.filter(function (op) { return !op.finished; })[0];
-        if (firstOpen) opSelect.value = String(firstOpen.item_qid);
-      }
-
-      var machineSelect = el('machine');
-      var machineSelected = machineSelect.value;
-      machineSelect.innerHTML = '<option value="">— bez mašine —</option>' + state.machines.map(function (m) {
-        return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>';
-      }).join('');
-      machineSelect.value = machineSelected;
-      machineSelect.closest('.wo-operator-form').querySelector('label[for="wo-operator-machine"]').hidden = state.machines.length === 0;
-      machineSelect.hidden = state.machines.length === 0;
+      renderPickers(repairs);
 
       el('form').hidden = !!mine || !state.worker;
       var show = {
@@ -173,8 +241,10 @@
         b.disabled = busy;
       });
       var closeButton = panel.querySelector('[data-action="end_close"]');
-      closeButton.textContent = mine && mine.kind === 'repair' ? 'Kraj dorade (vrati na kontrolu)' : 'Kraj rada + zatvori operaciju';
+      closeButton.querySelector('span').textContent = mine && mine.kind === 'repair' ? 'Kraj dorade (vrati na kontrolu)' : 'Kraj rada + zatvori operaciju';
 
+      // Dok se bira, stanje operacija je već na pločicama.
+      el('ops').hidden = !el('form').hidden;
       el('ops').innerHTML = repairs.map(function (repair) {
         var others = (repair.open || []).map(function (row) {
           return esc(row.worker) + (row.status === 'held' ? ' – zastoj' : '');
@@ -220,7 +290,7 @@
         if (res.body.reason === 'holdup_open') {
           var confirmed = window.Swal
             ? Swal.fire({
-                icon: 'warning', title: 'Otvoren zastoj', text: res.body.message, showCancelButton: true,
+                customClass: { container: 'wo-touch-swal' }, icon: 'warning', title: 'Otvoren zastoj', text: res.body.message, showCancelButton: true,
                 confirmButtonText: 'Da, završi', cancelButtonText: 'Odustani'
               }).then(function (r) { return r.isConfirmed; })
             : Promise.resolve(window.confirm(res.body.message));
@@ -236,48 +306,41 @@
     }
 
     function askHoldup() {
-      var reasons = (state.holdup_reasons || []);
-      if (!window.Swal) {
-        var note = window.prompt('Razlog zastoja');
-        return note ? send('hold', { note: note }) : null;
-      }
-      var options = reasons.map(function (r) { return '<option value="' + r.qid + '">' + esc(r.code + ' ' + r.name) + '</option>'; }).join('')
-        + '<option value="0">Ostalo</option>';
-      return Swal.fire({
-        title: 'Zastoj',
-        html: '<select id="wo-holdup-reason" class="form-select mb-1">' + options + '</select>'
-          + '<textarea id="wo-holdup-note" class="form-control" rows="2" maxlength="500" placeholder="Opis (obavezno za Ostalo)"></textarea>',
-        showCancelButton: true, confirmButtonText: 'Započni zastoj', cancelButtonText: 'Odustani',
-        preConfirm: function () {
-          var qid = parseInt(document.getElementById('wo-holdup-reason').value, 10) || 0;
-          var note = document.getElementById('wo-holdup-note').value.trim();
-          if (qid === 0 && note === '') { Swal.showValidationMessage('Za Ostalo upišite opis zastoja.'); return false; }
-          return { reason_qid: qid, note: note };
-        }
-      }).then(function (r) { if (r.isConfirmed) return send('hold', r.value); });
+      var options = (state.holdup_reasons || []).map(function (r) { return { value: { reason_qid: r.qid, note: '' }, label: r.name }; })
+        .concat(HOLDUP_NOTES.map(function (note) { return { value: { reason_qid: 0, note: note }, label: note }; }));
+      return WoTouch.choose({ title: 'Zastoj', help: 'Dodirni razlog. Zastoj počinje odmah.', options: options, otherTitle: 'Opis zastoja', otherMin: 3 })
+        .then(function (choice) {
+          if (choice) return send('hold', choice.value || { reason_qid: 0, note: choice.text });
+        });
     }
 
     panel.addEventListener('click', function (event) {
+      var tile = event.target.closest('[data-pick]');
+      if (tile && !busy && state) {
+        chosen[tile.getAttribute('data-pick')] = tile.getAttribute('data-value');
+        renderPickers(state.repairs || []);
+        return;
+      }
       var button = event.target.closest('[data-action]');
       if (!button || busy || !state) return;
       var action = button.getAttribute('data-action');
       if (action === 'start') {
-        var choice = el('operation').value || '';
+        var choice = chosen.operation;
         if (choice.indexOf('repair:') === 0) {
-          send('start', { repair_id: choice.slice(7), machine: el('machine').value || null });
+          send('start', { repair_id: choice.slice(7), machine: chosen.machine || null });
         } else {
-          send('start', { item_qid: parseInt(choice, 10) || null, machine: el('machine').value || null });
+          send('start', { item_qid: parseInt(choice, 10) || null, machine: chosen.machine || null });
         }
       } else if (action === 'hold') {
         askHoldup();
       } else if (action === 'end_close' && state.my_open && state.my_open.kind === 'repair') {
         var confirmRepair = window.Swal
-          ? Swal.fire({ icon: 'question', text: 'Završiti doradu na ' + state.my_open.operation_code + ' i vratiti komade na kontrolu?', showCancelButton: true, confirmButtonText: 'Vrati na kontrolu', cancelButtonText: 'Odustani' })
+          ? Swal.fire({ customClass: { container: 'wo-touch-swal' }, icon: 'question', text: 'Završiti doradu na ' + state.my_open.operation_code + ' i vratiti komade na kontrolu?', showCancelButton: true, confirmButtonText: 'Vrati na kontrolu', cancelButtonText: 'Odustani' })
           : Promise.resolve({ isConfirmed: window.confirm('Završiti doradu i vratiti komade na kontrolu?') });
         confirmRepair.then(function (r) { if (r.isConfirmed) send('end_close', { item_qid: state.my_open.item_qid, repair_id: state.my_open.repair_id }); });
       } else if (action === 'end_close') {
         var confirmClose = window.Swal
-          ? Swal.fire({ icon: 'question', text: 'Završiti svoj rad i zatvoriti operaciju ' + state.my_open.operation_code + '? Nakon zatvaranja niko više ne može početi rad na njoj.', showCancelButton: true, confirmButtonText: 'Zatvori operaciju', cancelButtonText: 'Odustani' })
+          ? Swal.fire({ customClass: { container: 'wo-touch-swal' }, icon: 'question', text: 'Završiti svoj rad i zatvoriti operaciju ' + state.my_open.operation_code + '? Nakon zatvaranja niko više ne može početi rad na njoj.', showCancelButton: true, confirmButtonText: 'Zatvori operaciju', cancelButtonText: 'Odustani' })
           : Promise.resolve({ isConfirmed: window.confirm('Zatvoriti operaciju?') });
         confirmClose.then(function (r) { if (r.isConfirmed) send('end_close', { item_qid: state.my_open.item_qid }); });
       } else {
@@ -285,11 +348,12 @@
       }
     });
 
-    if (panel.getAttribute('data-focus-tab') === '1') {
+    // Operateru se prozor otvara čim otvori RN (npr. nakon skeniranja).
+    if (panel.getAttribute('data-auto-open') === '1') {
       // Bootstrap se učitava na dnu stranice, poslije ovog skripta.
       document.addEventListener('DOMContentLoaded', function () {
-        var tabButton = document.querySelector('[data-bs-target="#tab-operacija"]');
-        if (tabButton && window.bootstrap && bootstrap.Tab) bootstrap.Tab.getOrCreateInstance(tabButton).show();
+        var modal = document.getElementById('wo-operator-modal');
+        if (modal && window.bootstrap && bootstrap.Modal) bootstrap.Modal.getOrCreateInstance(modal).show();
       });
     }
     load();
