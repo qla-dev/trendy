@@ -51,11 +51,11 @@
 </div>
 
 <style>
-  .wo-quality-panel { scroll-margin-top: 7rem; border: 1px solid rgba(40, 199, 111, .3); background: rgba(40, 199, 111, .03); }
+  .wo-quality-panel { scroll-margin-top: 7rem; border: 0; background: #f6f7f9; }
   .wo-quality-title { font-weight: 700; font-size: 1.35rem; }
   /* Uvijek jedan red: širina kućice prati dužinu natpisa. */
   .wo-quality-stats { display: flex; gap: .4rem; overflow-x: auto; }
-  .wo-quality-stat { flex: 1 1 auto; padding: .6rem .4rem; border: 1px solid rgba(34, 41, 47, .08); border-radius: .375rem; background: #fff; text-align: center; white-space: nowrap; }
+  .wo-quality-stat { flex: 1 1 auto; padding: .6rem .4rem; border-radius: .6rem; background: #fff; text-align: center; white-space: nowrap; }
   .wo-quality-stat span { display: block; font-size: .9rem; color: #6e6b7b; }
   .wo-quality-stat strong { font-size: 1.5rem; }
   .wo-quality-stat.is-accepted strong { color: #1f9d57; } .wo-quality-stat.is-repair strong { color: #d9730d; } .wo-quality-stat.is-scrap strong { color: #d93a3b; }
@@ -63,8 +63,12 @@
   /* Dorada, materijal i historija: naslov cjeline, pa kartica po stavci s natpisom uz svaki podatak. */
   .wo-quality-section { margin: 1.75rem 0 .6rem; font-size: 1.15rem; font-weight: 700; }
   .wo-quality-section small { margin-left: .35rem; font-weight: 400; color: #6e6b7b; }
-  .wo-quality-card { padding: 1rem 1.1rem; margin-bottom: .75rem; border: 1px solid rgba(34, 41, 47, .1); border-left: 4px solid #82868b; border-radius: .5rem; background: #fff; }
-  .wo-quality-card.is-accepted { border-left-color: #28c76f; } .wo-quality-card.is-repair { border-left-color: #ff9f43; } .wo-quality-card.is-scrap { border-left-color: #ea5455; } .wo-quality-card.is-work { border-left-color: #00cfe8; }
+  .wo-quality-card { padding: 1rem 1.1rem; margin-bottom: .75rem; border-radius: .75rem; background: #fff; box-shadow: 0 2px 10px rgba(34, 41, 47, .06); }
+  /* Status pokazuje ikonica u boji, bez obojenih rubova. */
+  .wo-quality-card-title { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+  .wo-quality-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 2.6rem; height: 2.6rem; border-radius: .7rem; font-size: 1.15rem; background: rgba(130, 134, 139, .14); color: #6e6b7b; }
+  .is-accepted .wo-quality-icon { background: rgba(40, 199, 111, .15); color: #1f9d57; } .is-repair .wo-quality-icon { background: rgba(255, 159, 67, .18); color: #d9730d; }
+  .is-scrap .wo-quality-icon { background: rgba(234, 84, 85, .14); color: #d93a3b; } .is-work .wo-quality-icon { background: rgba(0, 207, 232, .15); color: #0a91a3; }
   .wo-quality-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem 1rem; font-size: 1.1rem; }
   .wo-quality-card-head .badge { font-size: .95rem; }
   .wo-quality-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 45%), 1fr)); gap: .85rem 1.25rem; margin: .85rem 0 0; }
@@ -72,7 +76,7 @@
   .wo-quality-facts dd { margin: 0; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
   .wo-quality-facts dd small { display: block; font-size: .85rem; font-weight: 400; color: #6e6b7b; }
   .wo-quality-facts .is-accepted dd { color: #1f9d57; } .wo-quality-facts .is-repair dd { color: #d9730d; } .wo-quality-facts .is-scrap dd { color: #d93a3b; }
-  .wo-quality-reasons { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid rgba(34, 41, 47, .08); }
+  .wo-quality-reasons { margin-top: .85rem; padding: .6rem .8rem; border-radius: .5rem; background: #f6f7f9; }
   .wo-quality-card .wo-big-btn { width: 100%; margin-top: 1rem; }
   .wo-quality-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
   @media (min-width: 1200px) { .wo-quality-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -94,10 +98,11 @@
   @media (max-width: 829.98px) { .wo-quality-stats { gap: .25rem; } .wo-quality-stat { padding: .6rem .2rem; } .wo-quality-stat span { font-size: .7rem; } }
   @media (max-width: 767.98px) { .wo-quality-stats { gap: .2rem; } .wo-quality-stat { padding: .5rem .15rem; } .wo-quality-stat span { font-size: .62rem; } .wo-quality-stat strong { font-size: 1.2rem; } }
   @media (max-width: 991.98px) { .wo-quality-split .wo-quality-num { padding: .6rem .5rem; } .wo-quality-split .wo-quality-num span { font-size: .85rem; } .wo-quality-split .wo-quality-num small { font-size: .75rem; } }
-  .dark-layout .wo-quality-stat, .dark-layout .wo-quality-card { background: #283046; border-top-color: #3b4253; border-right-color: #3b4253; border-bottom-color: #3b4253; }
-  .dark-layout .wo-quality-stat { border-left-color: #3b4253; }
+  .dark-layout .wo-quality-panel { background: #1f273a; }
+  .dark-layout .wo-quality-panel, .dark-layout .wo-quality-card, .dark-layout .wo-quality-facts dd, .dark-layout .wo-quality-panel strong { color: #e4e6eb; }
+  .dark-layout .wo-quality-stat, .dark-layout .wo-quality-card { background: #283046; }
   .dark-layout .wo-quality-stat span, .dark-layout .wo-quality-section small, .dark-layout .wo-quality-facts dt, .dark-layout .wo-quality-facts dd small { color: #b4b7bd; }
-  .dark-layout .wo-quality-reasons { border-top-color: #3b4253; }
+  .dark-layout .wo-quality-reasons { background: #1f273a; }
   .dark-layout .wo-quality-panel .is-accepted > strong, .dark-layout .wo-quality-facts .is-accepted dd { color: #48da89; }
   .dark-layout .wo-quality-panel .is-repair > strong, .dark-layout .wo-quality-facts .is-repair dd { color: #ffb976; }
   .dark-layout .wo-quality-panel .is-scrap > strong, .dark-layout .wo-quality-facts .is-scrap dd { color: #f08182; }
@@ -201,7 +206,8 @@
       return '<div' + (tone ? ' class="is-' + tone + '"' : '') + '><dt>' + label + '</dt><dd>' + value + (hint ? '<small>' + hint + '</small>' : '') + '</dd></div>';
     }
     function card(tone, head, badge, body) {
-      return '<div class="wo-quality-card is-' + tone + '"><div class="wo-quality-card-head"><div>' + head + '</div>' + badge + '</div>' + body + '</div>';
+      var icon = { accepted: 'check', repair: 'wrench', work: 'cog', scrap: 'times', returned: 'truck' }[tone] || 'circle';
+      return '<div class="wo-quality-card is-' + tone + '"><div class="wo-quality-card-head"><div class="wo-quality-card-title"><span class="wo-quality-icon" aria-hidden="true"><i class="fa fa-' + icon + '"></i></span><div>' + head + '</div></div>' + badge + '</div>' + body + '</div>';
     }
 
     function renderRepairs() {

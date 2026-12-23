@@ -13,10 +13,14 @@
     body:not(.dark-layout):not(.semi-dark-layout) .ow-tabs-card .nav-tabs .nav-link:not(.active) { color: #9aa0b5; }
     body:not(.dark-layout):not(.semi-dark-layout) .ow-tabs-card .nav-tabs .nav-link:hover:not(.active) { color: #8b92aa; }
     /* Zbir zastoja: jednake kartice, poravnate s filterom iznad. */
-    .ow-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 45%), 1fr)); gap: .75rem; margin: 1.25rem 0 .75rem; }
+    .ow-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr)); gap: .75rem; margin: 1.25rem 0 .75rem; }
     .ow-summary:empty { display: none; }
-    .ow-stat { padding: .75rem 1rem; border: 1px solid rgba(110, 107, 123, .2); border-left: 3px solid #ff9f43; border-radius: .375rem; min-width: 0; }
-    .ow-stat.is-total { border-left-color: #495b73; }
+    .ow-stat { display: flex; align-items: center; gap: .75rem; padding: .8rem 1rem; border-radius: .75rem; background: #f6f7f9; min-width: 0; }
+    .ow-stat > div { min-width: 0; }
+    .ow-stat > i { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 2.4rem; height: 2.4rem; border-radius: .7rem; background: rgba(255, 159, 67, .18); color: #d9730d; }
+    .ow-stat.is-total > i { background: rgba(73, 91, 115, .15); color: #495b73; }
+    .dark-layout .ow-stat { background: #1f273a; }
+    .dark-layout .ow-stat.is-total > i { color: #b4b7bd; }
     .ow-stat span, .ow-stat small { display: block; color: #6e6b7b; font-size: .9rem; overflow-wrap: anywhere; }
     .ow-stat strong { display: block; font-size: 1.3rem; line-height: 1.4; }
     .dark-layout .ow-stat span, .dark-layout .ow-stat small { color: #b4b7bd; }
@@ -237,8 +241,8 @@
     }
     function stat(title, minutes, count, total) {
       var one = count % 10 === 1 && count % 100 !== 11;
-      return '<div class="ow-stat' + (total ? ' is-total' : '') + '"><span>' + esc(title) + '</span><strong>' + duration(minutes) + '</strong><small>'
-        + count + (one ? ' zastoj' : ' zastoja') + '</small></div>';
+      return '<div class="ow-stat' + (total ? ' is-total' : '') + '"><i class="fa fa-' + (total ? 'clock-o' : 'pause') + '" aria-hidden="true"></i><div><span>' + esc(title) + '</span><strong>' + duration(minutes) + '</strong><small>'
+        + count + (one ? ' zastoj' : ' zastoja') + '</small></div></div>';
     }
     function loadHoldups() {
       var params = new URLSearchParams();
