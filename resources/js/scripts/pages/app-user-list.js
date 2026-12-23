@@ -29,7 +29,7 @@ $(function () {
 
   if ($('body').attr('data-framework') === 'laravel') {
     assetPath = $('body').attr('data-asset-path');
-    userView = '/app/user/view/account';
+    userView = dtUserTable.attr('data-profile-url') || assetPath + 'app/user/view/account';
   }
 
   function initUserListTooltips(scope) {

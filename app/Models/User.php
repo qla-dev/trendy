@@ -72,6 +72,21 @@ class User extends Authenticatable
         return $this->hasOne(\App\Models\Cnc\CncUser::class, 'enalog_user_id');
     }
 
+    public function availableCncProfile(): ?\App\Models\Cnc\CncUser
+    {
+        if (!$this->relationLoaded('cncProfile')) {
+            $profile = $this->cncProfile()->getRelated();
+            $schema = $profile->getConnection()->getSchemaBuilder();
+            if (!$schema->hasTable($profile->getTable()) || !$schema->hasColumn($profile->getTable(), 'enalog_user_id')) {
+                $this->setRelation('cncProfile', null);
+            } else {
+                $this->load('cncProfile');
+            }
+        }
+
+        return $this->cncProfile;
+    }
+
     public function isAppleReviewer(): bool
     {
         return strtolower(trim((string) $this->username)) === self::APPLE_REVIEW_USERNAME;

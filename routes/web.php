@@ -61,7 +61,8 @@ Route::get('ponude/{any?}', function () {
 })->where('any', '.*');
 
 Route::middleware('auth:web')->group(function () {
-    Route::get('moj-profil', [AuthenticationController::class, 'profile'])->name('profile.show');
+    Route::get('moj-profil', [UserController::class, 'profile'])->name('profile.show');
+    Route::put('moj-profil', [UserController::class, 'updateProfile'])->name('profile.update');
     Route::post('moj-profil/pantheon', [AuthenticationController::class, 'changePantheonDatabase'])
         ->name('profile.pantheon');
     Route::post('moj-profil/lozinka', [AuthenticationController::class, 'changeProfilePassword'])
@@ -282,11 +283,13 @@ Route::middleware('auth:web')->group(function () {
         Route::get('user/{id}/edit', [UserController::class, 'edit'])->name('app-user-edit');
         Route::put('user/{id}', [UserController::class, 'update'])->name('app-user-update');
         Route::delete('user/{id}', [UserController::class, 'destroy'])->name('app-user-destroy');
+        Route::get('user/view/account', fn () => redirect()->route('profile.show'));
         Route::get('user/view/account/{id}', [UserController::class, 'viewAccount'])->name('app-user-view-account');
-        Route::get('user/view/security', [AppsController::class, 'user_view_security'])->name('app-user-view-security');
-        Route::get('user/view/billing', [AppsController::class, 'user_view_billing'])->name('app-user-view-billing');
-        Route::get('user/view/notifications', [AppsController::class, 'user_view_notifications'])->name('app-user-view-notifications');
-        Route::get('user/view/connections', [AppsController::class, 'user_view_connections'])->name('app-user-view-connections');
+        Route::get('user/view/billing', fn () => redirect()->route('profile.show'))->name('app-user-view-billing');
+        foreach (['security', 'notifications', 'connections'] as $tab) {
+            Route::get('user/view/' . $tab, fn () => redirect()->route('profile.show', ['tab' => $tab]))
+                ->name('app-user-view-' . $tab);
+        }
     });
     /* Route Apps */
 

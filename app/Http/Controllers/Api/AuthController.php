@@ -7,6 +7,7 @@ use App\Http\Middleware\AppleReviewDatabase;
 use App\Models\User;
 use App\Services\AppleAuthorization;
 use App\Support\ApiResponse;
+use App\Support\UserDeviceHistory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -43,9 +44,12 @@ class AuthController extends Controller
             ], '', ['test' => true]));
         }
 
+        $token = $u->createToken('mobile', ['*'], now()->addDays(30))->plainTextToken;
+        app(UserDeviceHistory::class)->recordMobile($r, $u);
+
         return ApiResponse::ok([
             'user' => $u->only('id', 'name', 'email'),
-            'token' => $u->createToken('mobile', ['*'], now()->addDays(30))->plainTextToken,
+            'token' => $token,
         ]);
     }
 
@@ -151,7 +155,7 @@ class AuthController extends Controller
             ? $this->verifyGoogleIdToken($r->id_token)
             : $this->verifyGoogleAccessToken($r->access_token);
 
-        return $this->authenticateSocial('google_id', $payload['sub'], $payload['email']);
+        return $this->authenticateSocial($r, 'google_id', $payload['sub'], $payload['email']);
     }
 
     private function verifyGoogleIdToken(string $idToken): array
@@ -215,7 +219,7 @@ class AuthController extends Controller
 
         $payload = $this->verifyAppleIdentityToken($r->identity_token);
 
-        return $this->authenticateSocial('apple_id', $payload['sub'], $payload['email'] ?? null,
+        return $this->authenticateSocial($r, 'apple_id', $payload['sub'], $payload['email'] ?? null,
             fn (User $user) => $this->storeAppleAuthorization($user, $r->input('authorization_code'), $payload));
     }
 
@@ -316,7 +320,7 @@ class AuthController extends Controller
         return $user->canAccessApplication('enalog') && $user->getRole() !== User::ROLE_SUPPLIER;
     }
 
-    private function authenticateSocial(string $providerKey, string $providerId, ?string $email, ?\Closure $onAuthenticated = null)
+    private function authenticateSocial(Request $request, string $providerKey, string $providerId, ?string $email, ?\Closure $onAuthenticated = null)
     {
         $user = User::where($providerKey, $providerId)->first();
 
@@ -340,9 +344,12 @@ class AuthController extends Controller
 
         $onAuthenticated?->__invoke($user);
 
+        $token = $user->createToken('mobile', ['*'], now()->addDays(30))->plainTextToken;
+        app(UserDeviceHistory::class)->recordMobile($request, $user);
+
         return ApiResponse::ok([
             'user' => $user->only('id', 'name', 'email'),
-            'token' => $user->createToken('mobile', ['*'], now()->addDays(30))->plainTextToken,
+            'token' => $token,
             'is_new_user' => false,
         ]);
     }

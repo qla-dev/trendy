@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Support\CustomRoles;
+use App\Support\UserDeviceHistory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -16,7 +17,12 @@ class UserController extends Controller
      */
     public function index()
     {
-        $users = User::with('company')->get()->filter(fn (User $user) => $user->canAccessApplication('enalog'))->values();
+        $users = User::all();
+        $assignedUsers = $users->filter(fn (User $user) => $user->getAttribute('company_id') !== null);
+        if ($assignedUsers->isNotEmpty()) {
+            $assignedUsers->load('company');
+        }
+        $users = $users->filter(fn (User $user) => $user->canAccessApplication('enalog'))->values();
         $roleOptions = $this->roleOptions();
         $canManageRoles = auth()->user()->canManageRoles();
         
@@ -27,7 +33,7 @@ class UserController extends Controller
                 $user->username,
                 trim((string) ($user->email ?? '')) !== '' ? $user->email : '-',
                 $user->role,
-                $user->created_at->format('d.m.Y'),
+                $user->created_at?->format('d.m.Y') ?? '-',
                 $user->id // for actions
             ];
         });
@@ -102,10 +108,7 @@ class UserController extends Controller
      */
     public function show(string $id)
     {
-        $user = $this->enalogUser($id);
-        $roleOptions = $this->roleOptions();
-        $canManageRoles = auth()->user()->canManageRoles();
-        return view('content.apps.user.app-user-view-account', compact('user', 'roleOptions', 'canManageRoles'));
+        return $this->viewAccount($id);
     }
 
     /**
@@ -124,6 +127,8 @@ class UserController extends Controller
      */
     public function update(Request $request, string $id)
     {
+        $viewer = $request->user();
+        abort_unless($viewer->isAdmin() || $viewer->canManageRoles() || $viewer->customRoleCanSeeAny(['app-user-list']), 403);
         $user = $this->enalogUser($id);
         $canManageRoles = $request->user()->canManageRoles();
         if ($user->canManageRoles() && (!$canManageRoles || $request->name !== $user->name || $request->username !== $user->username)) {
@@ -215,10 +220,49 @@ class UserController extends Controller
      */
     public function viewAccount(string $id)
     {
-        $user = $this->enalogUser($id);
-        $roleOptions = $this->roleOptions();
-        $canManageRoles = auth()->user()->canManageRoles();
-        return view('content.apps.user.app-user-view-account', compact('user', 'roleOptions', 'canManageRoles'));
+        $viewer = auth()->user();
+        if ((string) $viewer->getKey() === $id) {
+            return $this->renderProfile($viewer, true);
+        }
+        abort_unless($viewer->isAdmin() || $viewer->canManageRoles() || $viewer->customRoleCanSeeAny(['app-user-list']), 403);
+        return $this->renderProfile($this->enalogUser($id), false);
+    }
+
+    public function profile(Request $request)
+    {
+        $user = $request->user('web');
+        abort_unless($user->canAccessApplication('enalog'), 403);
+        return $this->renderProfile($user, true);
+    }
+
+    public function updateProfile(Request $request)
+    {
+        $user = $request->user('web');
+        abort_unless($user->canAccessApplication('enalog'), 403);
+        $data = $request->validate(['name' => 'required|string|max:100']);
+        abort_if($user->canManageRoles(), 403);
+        $user->update(['name' => $data['name']]);
+        return redirect()->route('profile.show')->with('success', __('profile.saved', [], 'bs'));
+    }
+
+    private function renderProfile(User $user, bool $ownProfile)
+    {
+        $roleOptions = $ownProfile
+            ? array_merge(CustomRoles::BUILTIN, array_map(fn (array $role) => $role['name'], app(CustomRoles::class)->all()))
+            : $this->roleOptions();
+        foreach (CustomRoles::BUILTIN as $key => $label) {
+            $roleOptions[$key] = __('profile.roles.' . $key, [], 'bs');
+        }
+        $canManageRoles = !$ownProfile && auth()->user()->canManageRoles();
+        $fullProfile = $ownProfile || auth()->user()->username === 'qla.dev';
+        $tab = request()->query('tab', 'account');
+        if ($tab === 'billing') {
+            return redirect()->route($ownProfile ? 'profile.show' : 'app-user-view-account', $ownProfile ? [] : ['id' => $user->id]);
+        }
+        abort_unless(in_array($tab, ['account', 'security', 'notifications', 'connections'], true), 404);
+        abort_if(!$fullProfile && $tab !== 'account', 403);
+        $recentDevices = $fullProfile ? app(UserDeviceHistory::class)->recent($user) : [];
+        return view('content.apps.user.app-user-view-account', compact('user', 'roleOptions', 'canManageRoles', 'ownProfile', 'fullProfile', 'tab', 'recentDevices'));
     }
 
     private function enalogUser(string $id): User

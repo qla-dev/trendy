@@ -9,24 +9,17 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
 use App\Models\Sanctum\PersonalAccessToken;
+use App\Support\UserDeviceHistory;
 
 class AuthenticationController extends Controller
 {
-    public function profile(Request $request)
-    {
-        $user = $request->user('web');
-        abort_unless($user->canAccessApplication('enalog'), 403);
-
-        return view('content.pages.my-profile', ['user' => $user]);
-    }
-
     public function changeProfilePassword(Request $request)
     {
         $user = $request->user('web');
         abort_unless($user->canAccessApplication('enalog'), 403);
         $this->updateOwnPassword($request, $user);
 
-        return redirect()->route('profile.show')->with('status', 'Lozinka je promijenjena.');
+        return redirect()->route('profile.show', ['tab' => 'security'])->with('status', 'Lozinka je promijenjena.');
     }
 
     public function changePantheonDatabase(Request $request)
@@ -134,6 +127,7 @@ class AuthenticationController extends Controller
             $request->session()->regenerate();
 
             $user = Auth::user();
+            app(UserDeviceHistory::class)->recordWeb($request, $user);
 
             if ($user && $user->hasRole(User::ROLE_SUPPLIER)) {
                 $request->session()->forget('url.intended');
