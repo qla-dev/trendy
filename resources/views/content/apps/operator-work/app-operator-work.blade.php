@@ -12,6 +12,14 @@
     .ow-tabs-card .nav-tabs { margin-bottom: 0 !important; padding: 0 1rem; }
     body:not(.dark-layout):not(.semi-dark-layout) .ow-tabs-card .nav-tabs .nav-link:not(.active) { color: #9aa0b5; }
     body:not(.dark-layout):not(.semi-dark-layout) .ow-tabs-card .nav-tabs .nav-link:hover:not(.active) { color: #8b92aa; }
+    /* Zbir zastoja: jednake kartice, poravnate s filterom iznad. */
+    .ow-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 45%), 1fr)); gap: .75rem; margin: 1.25rem 0 .75rem; }
+    .ow-summary:empty { display: none; }
+    .ow-stat { padding: .75rem 1rem; border: 1px solid rgba(110, 107, 123, .2); border-left: 3px solid #ff9f43; border-radius: .375rem; min-width: 0; }
+    .ow-stat.is-total { border-left-color: #495b73; }
+    .ow-stat span, .ow-stat small { display: block; color: #6e6b7b; font-size: .9rem; overflow-wrap: anywhere; }
+    .ow-stat strong { display: block; font-size: 1.3rem; line-height: 1.4; }
+    .dark-layout .ow-stat span, .dark-layout .ow-stat small { color: #b4b7bd; }
   </style>
 @endsection
 
@@ -59,17 +67,17 @@
         <div class="tab-pane fade" id="ow-tab-holdups" role="tabpanel" aria-labelledby="ow-tab-holdups-btn">
             <div class="card-body pb-50">
               <form class="row g-1 align-items-end" data-ow="holdup-filter">
-                <div class="col-sm-6 col-lg-3"><label class="form-label" for="ow-h-rn">RN</label><input class="form-control" id="ow-h-rn" name="work_order" placeholder="npr. 5128"></div>
-                <div class="col-sm-6 col-lg-3"><label class="form-label" for="ow-h-reason">Razlog</label><select class="form-select" id="ow-h-reason" name="reason"><option value="">Svi razlozi</option></select></div>
+                <div class="col-sm-6 col-lg"><label class="form-label" for="ow-h-rn">RN</label><input class="form-control" id="ow-h-rn" name="work_order" placeholder="npr. 5128"></div>
+                <div class="col-sm-6 col-lg"><label class="form-label" for="ow-h-reason">Razlog</label><select class="form-select" id="ow-h-reason" name="reason"><option value="">Svi razlozi</option></select></div>
                 <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-from">Od</label><input class="form-control" type="date" id="ow-h-from" name="from"></div>
                 <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-to">Do</label><input class="form-control" type="date" id="ow-h-to" name="to"></div>
-                <div class="col-lg-2 d-flex gap-50"><button type="submit" class="btn btn-primary">Prikaži</button><button type="reset" class="btn btn-outline-secondary">Očisti</button></div>
+                <div class="col-12 col-lg-auto d-flex gap-50 text-nowrap"><button type="submit" class="btn btn-primary">Prikaži</button><button type="reset" class="btn btn-outline-secondary">Očisti</button></div>
               </form>
-              <div class="d-flex flex-wrap gap-50 mt-1" data-ow="holdup-summary"></div>
+              <div class="ow-summary" data-ow="holdup-summary"></div>
             </div>
             <div class="table-responsive">
               <table class="table ow-table mb-0">
-                <thead><tr><th>Razlog</th><th>Napomena</th><th>RN</th><th>Operacija</th><th>Radnik</th><th>Mašina</th><th>Od</th><th>Do</th><th class="text-end">Min</th></tr></thead>
+                <thead><tr><th>Razlog</th><th>Napomena</th><th>RN</th><th>Operacija</th><th>Radnik</th><th>Mašina</th><th>Od</th><th>Do</th><th class="text-end">Trajanje</th></tr></thead>
                 <tbody data-ow="holdups"><tr><td colspan="9" class="text-center text-muted">Učitavanje…</td></tr></tbody>
               </table>
             </div>
@@ -220,7 +228,18 @@
 
     // Historija zastoja (task 03).
     var holdupForm = q('holdup-filter');
-    function minutesText(value) { return (Math.round(Number(value || 0) * 10) / 10).toLocaleString('bs-BA'); }
+    // „46 h 11 min”, a kratko trajanje „1,2 min”. Bez toLocaleString: neki preglednici nemaju bs-BA.
+    function duration(value) {
+      var minutes = Math.max(0, Number(value) || 0);
+      if (minutes < 10) return String(Math.round(minutes * 10) / 10).replace('.', ',') + ' min';
+      var whole = Math.round(minutes), hours = Math.floor(whole / 60);
+      return (hours ? hours + ' h ' : '') + (whole % 60 || !hours ? (whole % 60) + ' min' : '');
+    }
+    function stat(title, minutes, count, total) {
+      var one = count % 10 === 1 && count % 100 !== 11;
+      return '<div class="ow-stat' + (total ? ' is-total' : '') + '"><span>' + esc(title) + '</span><strong>' + duration(minutes) + '</strong><small>'
+        + count + (one ? ' zastoj' : ' zastoja') + '</small></div>';
+    }
     function loadHoldups() {
       var params = new URLSearchParams();
       new FormData(holdupForm).forEach(function (value, key) { if (String(value).trim() !== '') params.append(key, String(value).trim()); });
@@ -233,8 +252,8 @@
             return '<option' + (name === selected ? ' selected' : '') + '>' + esc(name) + '</option>';
           }).join('');
           q('holdup-summary').innerHTML = data.total
-            ? '<span class="badge bg-light-dark">Ukupno: ' + data.total + ' zastoja, ' + minutesText(data.total_minutes) + ' min</span>'
-              + data.summary.map(function (s) { return '<span class="badge bg-light-warning">' + esc(s.reason_name) + ': ' + s.count + '×, ' + minutesText(s.minutes) + ' min</span>'; }).join('')
+            ? stat('Ukupno', data.total_minutes, data.total, true)
+              + data.summary.map(function (row) { return stat(row.reason_name, row.minutes, row.count, false); }).join('')
             : '';
           q('holdups').innerHTML = data.rows.length ? data.rows.map(function (h) {
             return '<tr><td>' + esc(h.reason_name) + '</td>'
@@ -245,7 +264,7 @@
               + '<td>' + esc(h.machine || '—') + '</td>'
               + '<td>' + esc(time(h.started_at)) + '</td>'
               + '<td>' + (h.open ? '<span class="badge bg-light-warning">u toku</span>' : esc(time(h.ended_at))) + '</td>'
-              + '<td class="text-end">' + minutesText(h.minutes) + '</td></tr>';
+              + '<td class="text-end">' + duration(h.minutes) + '</td></tr>';
           }).join('') + (data.total > data.rows.length ? '<tr><td colspan="9" class="text-center ow-muted">Prikazano ' + data.rows.length + ' od ' + data.total + '. Suzite filter.</td></tr>' : '')
             : '<tr><td colspan="9" class="text-center text-muted">Nema zastoja za odabrani filter.</td></tr>';
         })
