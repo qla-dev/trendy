@@ -105,7 +105,6 @@
     overflow-x: hidden;
   }
 
-  .order-linkage-wrapper .card-datatable .dataTables_wrapper > .row:first-child,
   .order-linkage-wrapper .card-datatable .dataTables_wrapper > .row:last-child {
     margin-left: 0;
     margin-right: 0;
@@ -640,10 +639,10 @@
     </div>
   </div>
 
-  <div class="card mb-2">
-    <div class="card-header d-flex justify-content-between align-items-center">
+  <div class="card app-list-filter">
+    <div class="card-header app-list-filter-header">
       <h4 class="mb-0">Filter narud&#382;bi</h4>
-      <div class="d-flex align-items-center flex-wrap gap-2 order-linkage-filter-actions">
+      <div class="app-list-filter-actions order-linkage-filter-actions">
         <div id="active-filters-container" class="order-linkage-active-filters d-none"></div>
         <div id="active-filters-divider" class="order-linkage-active-filters-divider d-none"></div>
         <button type="button" class="btn btn-outline-primary btn-sm" id="btn-toggle-filters" aria-expanded="true">
@@ -751,7 +750,7 @@
   <div class="card">
     <div class="alert alert-danger mb-0 d-none" id="order-linkage-page-error"></div>
     <div class="card-datatable table-responsive order-linkage-initial-loading">
-      <table class="table order-linkage-table" id="order-linkage-table">
+      <table class="table order-linkage-table app-list-table" id="order-linkage-table">
         <thead>
           <tr>
             <th>Narud&#382;ba</th>

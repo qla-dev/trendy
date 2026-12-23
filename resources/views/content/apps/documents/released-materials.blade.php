@@ -143,7 +143,6 @@
     letter-spacing: 0.01em;
   }
 
-  .released-doc-wrapper .dataTables_wrapper > .row:first-child,
   .released-doc-wrapper .dataTables_wrapper > .row:last-child {
     margin-left: 0;
     margin-right: 0;
@@ -394,13 +393,13 @@
     </div>
   </div>
 
-  <div class="card mb-2">
-    <div class="card-header d-flex justify-content-between align-items-center">
+  <div class="card app-list-filter">
+    <div class="card-header app-list-filter-header">
       <div>
         <h4 class="mb-0">Filter dokumenata</h4>
         <small class="text-muted">Dokumenti tipa {{ $releasedMaterialsConfig['documentType'] }} - {{ $documentSubtitle ?? 'RN Rasknjiženje materijala' }}</small>
       </div>
-      <div class="d-flex align-items-center flex-wrap gap-2 released-doc-filter-actions">
+      <div class="app-list-filter-actions released-doc-filter-actions">
         <div id="released-doc-active-filters" class="released-doc-active-filters d-none"></div>
         <button type="button" class="btn btn-outline-primary btn-sm" id="btn-toggle-filters" aria-expanded="false">
           <i data-feather="filter" class="me-50"></i> Prikaži filtere
@@ -484,7 +483,7 @@
   <div class="card released-doc-wrapper">
     <div class="alert alert-danger mb-0 d-none" id="released-doc-page-error"></div>
     <div class="card-datatable table-responsive released-doc-initial-loading">
-      <table class="table released-doc-table" id="released-doc-table">
+      <table class="table released-doc-table app-list-table" id="released-doc-table">
         <thead>
           <tr>
             <th>Dokument</th>

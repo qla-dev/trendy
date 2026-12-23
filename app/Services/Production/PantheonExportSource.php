@@ -39,6 +39,17 @@ class PantheonExportSource
                 else $q->where($column, 'like', $like);
             }
         }
+        $search = trim((string) ($filters['search'] ?? ''));
+        if ($search !== '') {
+            $like = '%' . str_replace(['[', '%', '_'], ['[[]', '[%]', '[_]'], $search) . '%';
+            $q->where(fn ($columns) => $columns->where('i.acIdent', 'like', $like)
+                ->orWhere('i.acName', 'like', $like)
+                ->orWhere('o.acConsignee', 'like', $like)
+                ->orWhere('o.acReceiver', 'like', $like)
+                ->orWhere('o.acKeyView', 'like', $like)
+                ->orWhere('o.acKey', 'like', $like)
+                ->orWhere('o.acDoc1', 'like', $like));
+        }
         // Customer decision: a shipping date never overrides a customer deadline.
         $deadline = 'CAST(COALESCE(i.adDeliveryDeadline,o.adDeliveryDeadline) AS date)';
         $from = max(self::FIRST_DELIVERY_DEADLINE, $filters['date_from'] ?? '');

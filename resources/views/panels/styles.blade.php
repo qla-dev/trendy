@@ -206,9 +206,58 @@
     flex-wrap: nowrap;
   }
 
+  /* Shared layout for operational lists, including DataTables and server-rendered lists. */
+  .app-list-filter { margin-bottom: 1.5rem; }
+  .app-list-filter-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
+  .app-list-filter-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1.5rem; }
+  .app-list-controls,
+  .card-header.app-list-controls,
+  .dataTables_wrapper:has(.app-list-table) > .row:first-child {
+    align-items: center;
+    margin: 0 !important;
+    padding: 1rem 1.5rem;
+  }
+  .dataTables_wrapper:has(.app-list-table) > .row:first-child > div { padding-inline: 0 !important; }
+  .dataTables_wrapper:has(.app-list-table) > .row:first-child :is(.dataTables_length, .dataTables_filter) label { margin-block: 0; }
+  table.app-list-table.dataTable { margin-top: 0 !important; }
+  .app-list-table.table > :not(caption) > * > * { padding: .72rem 1.5rem; vertical-align: middle; }
+  .app-list-table tbody tr:not(.ep-group) { height: calc(38px + 1.44rem + 1px); }
+  .app-list-table.table tbody tr:hover > * { background-color: #f8f8fc; }
+  .app-list-table.table :is(.wo-invoice-list-action-col, .order-linkage-actions-cell, .material-actions-cell, .released-doc-action-cell, .app-list-actions) {
+    position: sticky; right: 0; z-index: 2; text-align: center !important;
+    width: 1%; white-space: nowrap; border-left: 1px solid #ebe9f1;
+    background-color: #fff; box-shadow: none;
+  }
+  .app-list-table.table thead :is(.wo-invoice-list-action-col, .order-linkage-actions-cell, .material-actions-cell, .released-doc-action-cell, .app-list-actions) {
+    z-index: 3; background-color: #f8f8fa;
+  }
+  :is(.dark-layout, .semi-dark-layout) .app-list-table.table :is(.wo-invoice-list-action-col, .order-linkage-actions-cell, .material-actions-cell, .released-doc-action-cell, .app-list-actions) {
+    background-color: #283046; border-color: rgba(184, 190, 220, .22);
+  }
+  :is(.dark-layout, .semi-dark-layout) .app-list-table.table thead :is(.wo-invoice-list-action-col, .order-linkage-actions-cell, .material-actions-cell, .released-doc-action-cell, .app-list-actions) {
+    background-color: #2f3854;
+  }
+  :is(.dark-layout, .semi-dark-layout) .app-list-table.table tbody tr:hover > * { background-color: #36405a; }
+  .app-list-pagination,
+  .dataTables_wrapper:has(.app-list-table) > .row:last-child {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: .75rem; padding: .75rem 1.5rem 1rem; margin: 0;
+  }
+  .dataTables_wrapper:has(.app-list-table) > .row:last-child > div { flex: 0 1 auto; width: auto; padding: 0; }
+  .dataTables_wrapper:has(.app-list-table) > .row:last-child > div:last-child { margin-left: auto; }
+  .app-list-pagination .pagination,
+  .dataTables_wrapper:has(.app-list-table) > .row:last-child .pagination { margin: 0 !important; }
+  .dataTables_wrapper:has(.app-list-table) > .row:last-child .dataTables_info { padding: 0; }
+  .app-list-pagination nav { margin-left: auto; }
+  .app-list-pagination .pagination { flex-wrap: wrap; }
+
   .app-table-action-tooltip {
     display: inline-flex;
     align-items: center;
+  }
+
+  .app-table-action-tooltip > .disabled-tooltip-button:disabled {
+    pointer-events: none;
   }
 
   .app-table-action-btn,

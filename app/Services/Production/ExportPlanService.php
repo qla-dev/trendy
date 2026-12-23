@@ -17,7 +17,7 @@ class ExportPlanService
 
     public function overview(array $filters): array
     {
-        $limit = 50;
+        $limit = (int) ($filters['per_page'] ?? 50);
         $needsProjection = !empty($filters['status']) || !empty($filters['late_only'])
             || !empty($filters['rn']) || !empty($filters['provider']);
         $state = $this->store->read();

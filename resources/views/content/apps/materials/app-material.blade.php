@@ -154,7 +154,6 @@
     overflow-x: visible;
   }
 
-  .material-barcode-generator-wrapper .card-datatable .dataTables_wrapper > .row:first-child,
   .material-barcode-generator-wrapper .card-datatable .dataTables_wrapper > .row:last-child {
     margin-left: 0;
     margin-right: 0;
@@ -174,7 +173,7 @@
   @media (min-width: 768px) {
     .material-barcode-generator-wrapper .card-datatable .dataTables_wrapper > .row:first-child {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       justify-content: space-between;
       column-gap: 1rem;
       row-gap: 0.75rem;
@@ -679,7 +678,6 @@
       width: 100%;
     }
 
-    .material-barcode-generator-wrapper .card-datatable .dataTables_wrapper > .row:first-child,
     .material-barcode-generator-wrapper .card-datatable .dataTables_wrapper > .row:last-child {
       padding: 0.85rem 0.85rem 0.8rem;
     }
@@ -768,7 +766,7 @@
     @endif
 
     <div class="card-datatable table-responsive material-barcode-initial-loading">
-      <table class="table material-barcode-table" id="material-barcode-table">
+      <table class="table material-barcode-table app-list-table" id="material-barcode-table">
         <thead>
           <tr>
             <th>Šifra</th>

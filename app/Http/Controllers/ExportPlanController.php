@@ -20,7 +20,8 @@ class ExportPlanController extends Controller
         $filters = $request->validate(['customer' => 'nullable|string|max:100', 'order' => 'nullable|string|max:100', 'product' => 'nullable|string|max:100',
             'document' => 'nullable|string|max:100', 'rn' => 'nullable|string|max:30', 'date_from' => 'nullable|date_format:Y-m-d', 'date_to' => 'nullable|date_format:Y-m-d',
             'status' => 'nullable|in:waiting,ready,packing,ready_to_close,closed,shipped,review', 'provider' => 'nullable|integer|min:1', 'late_only' => 'nullable|boolean',
-            'group' => 'nullable|in:none,customer,deadline,order', 'page' => 'nullable|integer|min:1', 'include_shipped' => 'nullable|boolean']);
+            'group' => 'nullable|in:none,customer,deadline,order', 'page' => 'nullable|integer|min:1', 'include_shipped' => 'nullable|boolean',
+            'search' => 'nullable|string|max:100', 'per_page' => 'nullable|integer|in:10,25,50']);
         return $this->respond(fn () => $plan->overview($filters) + ['can_pack' => $plan->canPack($request->user()), 'actor_id' => (int) $request->user()->id]);
     }
 

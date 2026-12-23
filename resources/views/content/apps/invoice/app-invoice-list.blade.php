@@ -156,10 +156,10 @@
   </div>
 
   <!-- Filtering Section -->
-  <div class="card mb-2">
-    <div class="card-header d-flex justify-content-between align-items-center">
+  <div class="card app-list-filter">
+    <div class="card-header app-list-filter-header">
       <h4 class="mb-0">Filter radnih naloga</h4>
-      <div class="d-flex align-items-center flex-wrap gap-2 filter-header-actions">
+      <div class="app-list-filter-actions filter-header-actions">
         <div id="active-filters-container" class="active-filters-container d-none"></div>
         <div id="active-filters-divider" class="active-filters-divider d-none"></div>
         <button type="button" class="btn btn-outline-primary btn-sm" id="btn-toggle-filters" aria-expanded="true">
@@ -272,7 +272,7 @@
       </div>
     @endif
     <div class="card-datatable table-responsive invoice-table-initial-loading">
-      <table class="invoice-list-table table">
+      <table class="invoice-list-table table app-list-table">
         <thead>
           <tr>
             <th>#</th>
