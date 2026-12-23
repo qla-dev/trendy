@@ -2707,9 +2707,6 @@
             </div>
             <!-- Operacija Tab -->
             <div class="tab-pane fade" id="tab-operacija" role="tabpanel">
-              @if(!empty($qualityUrl ?? ''))
-                @include('content.apps.invoice.partials.quality-panel', ['qualityWorkOrderId' => $workOrderRouteId])
-              @endif
               <div class="table-responsive wo-sastavnica-table-wrap">
                 <table class="table" id="operacija-table">
                   <thead>
@@ -3001,12 +2998,13 @@
           <button @can('vedo-preview') id="wo-add-operation-trigger" @endcan class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center" type="button" onclick="alert('Uskoro')">
             <i class="fa fa-cog me-50" style="margin-top: 2px;"></i> Dodaj operaciju
           </button>
-          @if(auth()->user()?->can('vedo-preview'))
-          <button id="wo-scrap-trigger" class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center"
-                  type="button" data-bs-toggle="modal" data-bs-target="#wo-scrap-modal"
-                  @if(!$hasLoadedWorkOrder) disabled @endif>
-            <i class="fa fa-exclamation-triangle me-50"></i> Evidentiraj škart
+          {{-- Škart se unosi kroz Kontrolu kvaliteta; #wo-scrap-modal ostaje jer osvježava zatvaranje RN-a. --}}
+          @if(!empty($qualityUrl ?? ''))
+          <button id="wo-quality-btn" class="btn w-100 mb-75 d-flex justify-content-center align-items-center wo-side-meta-btn wo-side-meta-btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#wo-quality-modal">
+            <i class="fa fa-check-square-o me-50"></i> <span id="wo-quality-status">Kontrola kvaliteta</span>
           </button>
+          @endif
+          @if(auth()->user()?->can('vedo-preview'))
           <button id="wo-cost-trigger" class="btn btn-outline-secondary w-100 mb-75 d-flex justify-content-center align-items-center"
                   type="button" data-bs-toggle="modal" data-bs-target="#wo-cost-modal"
                   @if(!$hasLoadedWorkOrder) disabled @endif>
@@ -6494,7 +6492,7 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
 @include('content.new-components.fine-adjust-bom')
 @if(!empty($operatorWorkUrl ?? ''))
   {{-- Otvara ga dugme „Moj rad” u desnom meniju. data-bs-focus=false: WoTouch prozor je izvan modala i treba svoj fokus. --}}
-  <div class="modal fade" id="wo-operator-modal" tabindex="-1" aria-label="Moj rad" aria-hidden="true" data-bs-focus="false">
+  <div class="modal fade wo-dark-modal" id="wo-operator-modal" tabindex="-1" aria-label="Moj rad" aria-hidden="true" data-bs-focus="false">
     <div class="modal-dialog modal-fullscreen">
       <div class="modal-content">
         <div class="modal-body p-0">
@@ -6502,6 +6500,17 @@ Cijenili bismo plaćanje ove fakture do 05/11/2019</textarea
             'operatorWorkId' => $workOrderRouteId,
             'operatorAutoOpen' => auth()->user() && strtolower((string) (auth()->user()->role ?? '')) === 'proizvodnja',
           ])
+        </div>
+      </div>
+    </div>
+  </div>
+@endif
+@if(!empty($qualityUrl ?? ''))
+  <div class="modal fade wo-dark-modal" id="wo-quality-modal" tabindex="-1" aria-label="Kontrola kvaliteta" aria-hidden="true" data-bs-focus="false">
+    <div class="modal-dialog modal-fullscreen">
+      <div class="modal-content">
+        <div class="modal-body p-0">
+          @include('content.apps.invoice.partials.quality-panel', ['qualityWorkOrderId' => $workOrderRouteId])
         </div>
       </div>
     </div>

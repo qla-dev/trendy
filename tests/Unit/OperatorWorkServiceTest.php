@@ -309,6 +309,19 @@ class OperatorWorkServiceTest extends TestCase
         $this->assertSame(1, $this->service->holdupHistory(['from' => '2026-11-25'])['total']);
     }
 
+    public function test_offered_reason_without_pantheon_code_keeps_its_name(): void
+    {
+        $this->cmd($this->ana, 'start');
+        $held = $this->cmd($this->ana, 'hold', ['note' => 'Nema materijala']);
+        $this->assertSame('Nema materijala', $held['interval']['holdups'][0]['reason_name']);
+        $this->assertNull($held['interval']['holdups'][0]['note']);
+        $this->assertNull($held['interval']['holdups'][0]['reason_qid']);
+
+        $history = $this->service->holdupHistory(['reason' => 'Nema materijala']);
+        $this->assertSame(1, $history['total']);
+        $this->assertSame(['Nema materijala'], $history['reasons']);
+    }
+
     public function test_guards(): void
     {
         $stranger = ['user_id' => 99, 'user_name' => 'Bez veze'];

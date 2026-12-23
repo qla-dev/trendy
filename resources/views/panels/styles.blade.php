@@ -405,4 +405,11 @@
   .semi-dark-layout #btn-toggle-filters svg {
     stroke: currentColor !important;
   }
+
+  /* Tabovi: isti donji rub i jedan red (pomjera se prstom) svugdje u aplikaciji. */
+  .nav.nav-tabs { border-bottom: 1px solid #d8d6de; }
+  .dark-layout .nav.nav-tabs { border-bottom-color: #3b4253; }
+  .nav-align-top > .nav.nav-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+  .nav-align-top > .nav.nav-tabs .nav-item { flex: 0 0 auto; }
+  .nav-align-top > .nav.nav-tabs .nav-link { white-space: nowrap; }
 </style>

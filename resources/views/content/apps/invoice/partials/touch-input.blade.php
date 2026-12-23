@@ -87,6 +87,56 @@
     .wo-pick-grid { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .5rem; }
     .wo-pick { font-size: 1rem; }
   }
+
+  /* Prozori „Moj rad” i „Kontrola kvaliteta”: preko cijelog ekrana i uvijek tamni, kao vaga. */
+  .wo-dark-modal .modal-content, .wo-dark-modal .modal-body { background: #0b1220; color: #d7e2fa; }
+  .wo-dark-modal .modal-body { display: flex; flex-direction: column; }
+  .wo-dark-modal .wo-touch-panel { display: flex; flex-direction: column; flex: 1 0 auto; width: 100%; margin: 0; padding-bottom: 0; background: transparent; }
+  .wo-dark-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.25rem; }
+  .wo-dark-title { font-weight: 800; font-size: 2rem; line-height: 1.2; color: #9ef7df; }
+  .wo-dark-sub { font-size: 1.3rem; color: #9fb2d4; }
+  .wo-dark-modal .wo-touch-close { width: 5rem; height: 5rem; font-size: 2.1rem; }
+  .wo-dark-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; position: sticky; bottom: 0; z-index: 1; margin-top: auto; padding: 1.1rem 0 calc(1.1rem + env(safe-area-inset-bottom)); background: #0b1220; box-shadow: 0 -1px 0 rgba(177, 189, 216, .16); }
+  .wo-dark-actions .wo-big-btn { min-height: 9rem; font-size: 2rem; line-height: 1.2; border: 0 !important; border-radius: .95rem; color: #fff !important; }
+  .wo-dark-actions .wo-big-btn .fa { font-size: 2.5rem; }
+  .wo-dark-actions .is-wide { grid-column: 1 / -1; }
+  .wo-dark-modal .text-muted { color: #9fb2d4 !important; }
+  .wo-dark-modal .text-warning { color: #ffc47d !important; }
+  .wo-dark-modal .text-danger { color: #ff8f8f !important; }
+  .wo-dark-modal strong { color: #f3f7ff; }
+  .wo-dark-modal .wo-touch-label { margin: 1.5rem 0 .75rem; font-size: 1.45rem; color: #d7e2fa; }
+  .wo-dark-modal .wo-pick-grid { grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .9rem; }
+  .wo-dark-modal .wo-pick { min-height: 7rem; padding: 1rem 1.25rem; border-color: rgba(177, 189, 216, .28); background: linear-gradient(180deg, #162136, #0d1524); color: #d7e2fa; font-size: 1.45rem; line-height: 1.25; }
+  .wo-dark-modal .wo-pick small { font-size: 1.15rem; }
+  .wo-dark-modal .wo-pick.is-repair { border-color: #ff9f43; }
+  .wo-dark-modal .wo-pick.is-selected { border-color: #5ce1c2; background: rgba(92, 225, 194, .2); }
+  .wo-dark-modal .badge { font-size: 1.2rem; }
+  .wo-dark-modal .badge.bg-light-secondary { background: rgba(177, 189, 216, .18) !important; color: #d7e2fa !important; }
+  .wo-dark-modal .badge.bg-light-success { background: rgba(47, 192, 146, .24) !important; color: #8cf2d7 !important; }
+  .wo-dark-modal .badge.bg-light-warning { background: rgba(255, 159, 67, .22) !important; color: #ffc47d !important; }
+  .wo-dark-modal .badge.bg-light-info { background: rgba(64, 175, 232, .24) !important; color: #9bdcff !important; }
+  .wo-dark-modal .badge.bg-light-danger { background: rgba(234, 84, 85, .24) !important; color: #ff9c9d !important; }
+  /* Dok server radi: ostala dugmad su blijeda, a kliknuto ostaje jasno i ima spiner. */
+  .wo-dark-actions .wo-big-btn:disabled { opacity: .4; }
+  .wo-dark-actions .wo-big-btn.is-busy:disabled { opacity: 1; }
+  /* Do prvog odgovora servera vidi se samo zaglavlje, bez bljeska svih dugmadi. */
+  .wo-touch-loading { display: none; flex: 1 0 auto; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; min-height: 16rem; font-size: 1.45rem; color: #9fb2d4; text-align: center; }
+  .wo-touch-loading .fa { font-size: 3rem; }
+  .wo-touch-panel.is-loading > .wo-touch-loading { display: flex; }
+  .wo-touch-panel.is-loading > :not(.wo-dark-head):not(.wo-touch-loading), .wo-touch-panel.is-loading .wo-dark-head .badge { display: none !important; }
+  @media (min-width: 768px) { .wo-dark-modal .wo-touch-panel { max-width: 1300px; margin: 0 auto; padding: 1.75rem 2rem 0; } }
+  @media (max-width: 767.98px), (max-height: 720px) {
+    .wo-dark-title { font-size: 1.5rem; }
+    .wo-dark-sub { font-size: 1.1rem; }
+    .wo-dark-modal .wo-touch-close { width: 4rem; height: 4rem; font-size: 1.7rem; }
+    .wo-dark-actions .wo-big-btn { min-height: 6.5rem; font-size: 1.4rem; }
+    .wo-dark-actions .wo-big-btn .fa { font-size: 1.8rem; }
+    .wo-dark-modal .wo-touch-label { margin: 1rem 0 .5rem; font-size: 1.2rem; }
+    .wo-dark-modal .wo-pick-grid { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .6rem; }
+    .wo-dark-modal .wo-pick { min-height: 5.5rem; padding: .75rem .9rem; font-size: 1.15rem; }
+    .wo-dark-modal .wo-pick small { font-size: 1rem; }
+    .wo-dark-modal .badge { font-size: 1rem; }
+  }
 </style>
 <script>
   window.WoTouch = (function () {

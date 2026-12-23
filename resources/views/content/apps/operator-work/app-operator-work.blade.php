@@ -4,6 +4,7 @@
 
 @section('page-style')
   <link rel="stylesheet" href="{{ asset('vendors/css/extensions/sweetalert2.min.css') }}">
+  <link rel="stylesheet" href="{{ asset('vendors/css/pickers/flatpickr/flatpickr.min.css') }}">
   <style>
     .ow-table td, .ow-table th { vertical-align: middle; white-space: nowrap; }
     .ow-table td.ow-wrap { white-space: normal; min-width: 12rem; }
@@ -12,8 +13,17 @@
     .ow-tabs-card .nav-tabs { margin-bottom: 0 !important; padding: 0 1rem; }
     body:not(.dark-layout):not(.semi-dark-layout) .ow-tabs-card .nav-tabs .nav-link:not(.active) { color: #9aa0b5; }
     body:not(.dark-layout):not(.semi-dark-layout) .ow-tabs-card .nav-tabs .nav-link:hover:not(.active) { color: #8b92aa; }
+    /* Sadržaj taba, filter i prva/zadnja kolona tabele počinju na istoj liniji. */
+    .ow-tabs-card .card-body { padding-left: 1.5rem; padding-right: 1.5rem; }
+    .ow-table > :not(caption) > * > * { padding-left: .75rem; padding-right: .75rem; }
+    .ow-table td.ow-wrap { min-width: 10rem; }
+    .ow-table th:first-child, .ow-table td:first-child { padding-left: 1.5rem !important; }
+    .ow-table th:last-child, .ow-table td:last-child { padding-right: 1.5rem !important; }
+    .ow-table .ow-muted { white-space: nowrap; }
+    .ow-filter .form-control[readonly] { background-color: transparent; cursor: pointer; }
+    .ow-filter .btn { min-height: 2.714rem; }
     /* Zbir zastoja: jednake kartice, poravnate s filterom iznad. */
-    .ow-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr)); gap: .75rem; margin: 1.25rem 0 .75rem; }
+    .ow-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: .75rem; margin: 1.25rem 0; }
     .ow-summary:empty { display: none; }
     .ow-stat { display: flex; align-items: center; gap: .75rem; padding: .8rem 1rem; border-radius: .75rem; background: #f6f7f9; min-width: 0; }
     .ow-stat > div { min-width: 0; }
@@ -46,8 +56,9 @@
         <li class="nav-item"><button type="button" class="nav-link active" id="ow-tab-open-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-open" data-ow-tab="open" aria-controls="ow-tab-open" aria-selected="true"><i class="fa fa-play-circle me-50"></i> Otvoreni radovi <span class="badge rounded-pill bg-light-secondary ms-25" data-ow="count-open">0</span></button></li>
         <li class="nav-item"><button type="button" class="nav-link" id="ow-tab-recent-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-recent" data-ow-tab="recent" aria-controls="ow-tab-recent" aria-selected="false"><i class="fa fa-check-circle me-50"></i> Završeni radovi</button></li>
         <li class="nav-item"><button type="button" class="nav-link" id="ow-tab-holdups-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-holdups" data-ow-tab="holdups" aria-controls="ow-tab-holdups" aria-selected="false"><i class="fa fa-pause-circle me-50"></i> Historija zastoja</button></li>
-        <li class="nav-item"><button type="button" class="nav-link" id="ow-tab-users-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-users" data-ow-tab="users" aria-controls="ow-tab-users" aria-selected="false"><i class="fa fa-users me-50"></i> Operateri <span class="badge rounded-pill bg-light-danger ms-25" data-ow="count-unlinked" title="Operateri bez Pantheon radnika" hidden>0</span></button></li>
-        <li class="nav-item"><button type="button" class="nav-link" id="ow-tab-machines-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-machines" data-ow-tab="machines" aria-controls="ow-tab-machines" aria-selected="false"><i class="fa fa-cogs me-50"></i> Mašine</button></li>
+        {{-- Za sada sakriveno (tab i sadržaj ostaju spremni): ukloni `hidden` da se vrate. --}}
+        <li class="nav-item" hidden><button type="button" class="nav-link" id="ow-tab-users-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-users" data-ow-tab="users" aria-controls="ow-tab-users" aria-selected="false"><i class="fa fa-users me-50"></i> Operateri <span class="badge rounded-pill bg-light-danger ms-25" data-ow="count-unlinked" title="Operateri bez Pantheon radnika" hidden>0</span></button></li>
+        <li class="nav-item" hidden><button type="button" class="nav-link" id="ow-tab-machines-btn" role="tab" data-bs-toggle="tab" data-bs-target="#ow-tab-machines" data-ow-tab="machines" aria-controls="ow-tab-machines" aria-selected="false"><i class="fa fa-cogs me-50"></i> Mašine</button></li>
       </ul>
       <div class="tab-content">
         <div class="tab-pane fade show active" id="ow-tab-open" role="tabpanel" aria-labelledby="ow-tab-open-btn">
@@ -69,12 +80,12 @@
         </div>
 
         <div class="tab-pane fade" id="ow-tab-holdups" role="tabpanel" aria-labelledby="ow-tab-holdups-btn">
-            <div class="card-body pb-50">
-              <form class="row g-1 align-items-end" data-ow="holdup-filter">
+            <div class="card-body py-1">
+              <form class="row g-1 align-items-end ow-filter" data-ow="holdup-filter">
                 <div class="col-sm-6 col-lg"><label class="form-label" for="ow-h-rn">RN</label><input class="form-control" id="ow-h-rn" name="work_order" placeholder="npr. 5128"></div>
                 <div class="col-sm-6 col-lg"><label class="form-label" for="ow-h-reason">Razlog</label><select class="form-select" id="ow-h-reason" name="reason"><option value="">Svi razlozi</option></select></div>
-                <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-from">Od</label><input class="form-control" type="date" id="ow-h-from" name="from"></div>
-                <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-to">Do</label><input class="form-control" type="date" id="ow-h-to" name="to"></div>
+                <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-from">Od</label><input class="form-control" type="text" id="ow-h-from" name="from" placeholder="dd.mm.gggg" autocomplete="off"></div>
+                <div class="col-6 col-lg-2"><label class="form-label" for="ow-h-to">Do</label><input class="form-control" type="text" id="ow-h-to" name="to" placeholder="dd.mm.gggg" autocomplete="off"></div>
                 <div class="col-12 col-lg-auto d-flex gap-50 text-nowrap"><button type="submit" class="btn btn-primary">Prikaži</button><button type="reset" class="btn btn-outline-secondary">Očisti</button></div>
               </form>
               <div class="ow-summary" data-ow="holdup-summary"></div>
@@ -112,6 +123,7 @@
 
 @section('page-script')
 <script src="{{ asset('vendors/js/extensions/sweetalert2.all.min.js') }}"></script>
+<script src="{{ asset('vendors/js/pickers/flatpickr/flatpickr.min.js') }}"></script>
 <script>
   (function () {
     var page = document.querySelector('.ow-page');
@@ -120,7 +132,12 @@
     var state = null;
 
     function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[c]; }); }
-    function time(iso) { return iso ? new Date(iso).toLocaleString('bs-BA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; }
+    // Bez toLocaleString: neki preglednici nemaju bs-BA pa ispišu 2026-12-23.
+    function time(iso) {
+      if (!iso) return '';
+      var d = new Date(iso), pad = function (n) { return String(n).padStart(2, '0'); };
+      return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear() + '. ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
     function localInput(date) {
       var pad = function (n) { return String(n).padStart(2, '0'); };
       return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
@@ -232,6 +249,16 @@
 
     // Historija zastoja (task 03).
     var holdupForm = q('holdup-filter');
+    var datePickers = window.flatpickr ? ['from', 'to'].map(function (name) {
+      return flatpickr(holdupForm.elements[name], {
+        dateFormat: 'Y-m-d', altInput: true, altFormat: 'd.m.Y.', disableMobile: true,
+        locale: {
+          firstDayOfWeek: 1,
+          weekdays: { shorthand: ['Ned', 'Pon', 'Uto', 'Sri', 'Čet', 'Pet', 'Sub'], longhand: ['Nedjelja', 'Ponedjeljak', 'Utorak', 'Srijeda', 'Četvrtak', 'Petak', 'Subota'] },
+          months: { shorthand: ['Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Avg', 'Sep', 'Okt', 'Nov', 'Dec'], longhand: ['Januar', 'Februar', 'Mart', 'April', 'Maj', 'Juni', 'Juli', 'August', 'Septembar', 'Oktobar', 'Novembar', 'Decembar'] }
+        }
+      });
+    }) : [];
     // „46 h 11 min”, a kratko trajanje „1,2 min”. Bez toLocaleString: neki preglednici nemaju bs-BA.
     function duration(value) {
       var minutes = Math.max(0, Number(value) || 0);
@@ -261,7 +288,7 @@
             : '';
           q('holdups').innerHTML = data.rows.length ? data.rows.map(function (h) {
             return '<tr><td>' + esc(h.reason_name) + '</td>'
-              + '<td class="ow-wrap">' + esc(h.note || '') + '</td>'
+              + '<td class="ow-wrap">' + esc(h.note || '—') + '</td>'
               + '<td><a href="{{ url('app/invoice/preview') }}/' + encodeURIComponent(h.work_order_id) + '">' + esc(h.work_order_number) + '</a></td>'
               + '<td class="ow-wrap">' + esc(h.operation_code) + ' ' + esc(h.operation_name) + (h.position ? ' <span class="ow-muted">poz. ' + esc(h.position) + '</span>' : '') + '</td>'
               + '<td>' + esc(h.worker) + '</td>'
@@ -275,7 +302,7 @@
         .catch(function (e) { q('holdups').innerHTML = '<tr><td colspan="9" class="text-center text-danger">' + esc(e.message) + '</td></tr>'; });
     }
     holdupForm.addEventListener('submit', function (event) { event.preventDefault(); loadHoldups(); });
-    holdupForm.addEventListener('reset', function () { setTimeout(loadHoldups, 0); });
+    holdupForm.addEventListener('reset', function () { datePickers.forEach(function (picker) { picker.clear(); }); setTimeout(loadHoldups, 0); });
 
     page.addEventListener('click', function (event) {
       var t = event.target.closest('button');
@@ -302,7 +329,7 @@
     var initialTab = Object.keys(tabHashes).filter(function (name) { return '#' + tabHashes[name] === window.location.hash; })[0];
     if (initialTab && initialTab !== 'open') {
       var initialButton = page.querySelector('[data-ow-tab="' + initialTab + '"]');
-      if (window.bootstrap && bootstrap.Tab) bootstrap.Tab.getOrCreateInstance(initialButton).show();
+      if (!initialButton.closest('li').hidden && window.bootstrap && bootstrap.Tab) bootstrap.Tab.getOrCreateInstance(initialButton).show();
     }
 
     load();

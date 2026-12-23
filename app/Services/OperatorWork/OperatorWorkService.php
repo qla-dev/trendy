@@ -175,7 +175,7 @@ class OperatorWorkService
             throw new OperatorWorkException('Opis zastoja može imati najviše 500 znakova.');
         }
 
-        $interval['holdups'][] = [
+        $interval['holdups'][] = self::namedHoldup([
             'id' => (string) Str::uuid(),
             'reason_qid' => $reasonQid > 0 ? $reasonQid : null,
             'reason_code' => $reasonQid > 0 ? trim((string) ($input['reason_code'] ?? '')) : null,
@@ -183,7 +183,7 @@ class OperatorWorkService
             'note' => $note !== '' ? $note : null,
             'started_at' => $now->toIso8601String(),
             'ended_at' => null,
-        ];
+        ]);
         $interval['status'] = self::STATUS_HELD;
 
         return ['message' => 'Zastoj je započet.', 'interval' => $this->present($interval, $now)];
@@ -469,6 +469,7 @@ class OperatorWorkService
         $reasons = [];
         foreach ($this->store->read()['intervals'] as $interval) {
             foreach ($interval['holdups'] as $holdup) {
+                $holdup = self::namedHoldup($holdup);
                 $name = (string) ($holdup['reason_name'] ?? 'Ostalo');
                 $reasons[$name] = true;
                 $start = Carbon::parse($holdup['started_at']);
@@ -792,6 +793,21 @@ class OperatorWorkService
         unset($holdup);
     }
 
+    /**
+     * Ponuđeni razlog bez Pantheon šifre (faza3.holdup_notes) je sam svoj naziv, a ne
+     * „Ostalo” s napomenom. Važi i za ranije upisane zastoje. „Ostalo” ostaje samo za slobodan opis.
+     */
+    private static function namedHoldup(array $holdup): array
+    {
+        $note = (string) ($holdup['note'] ?? '');
+        if (($holdup['reason_qid'] ?? null) === null && in_array($note, (array) config('faza3.holdup_notes', []), true)) {
+            $holdup['reason_name'] = $note;
+            $holdup['note'] = null;
+        }
+
+        return $holdup;
+    }
+
     /** Interval za prikaz, s izračunatim bruto minutama i minutama zastoja. */
     public function present(array $interval, CarbonInterface $now): array
     {
@@ -803,7 +819,7 @@ class OperatorWorkService
             $holdupEnd = $holdup['ended_at'] !== null ? Carbon::parse($holdup['ended_at']) : $now;
             $seconds = max(0, Carbon::parse($holdup['started_at'])->diffInSeconds($holdupEnd, false));
             $holdupSeconds += $seconds;
-            $holdups[] = $holdup + ['minutes' => round($seconds / 60, 2)];
+            $holdups[] = self::namedHoldup($holdup) + ['minutes' => round($seconds / 60, 2)];
         }
         $grossSeconds = max(0, $start->diffInSeconds($end, false));
 

@@ -1,14 +1,17 @@
 {{-- FAZA 3, task 04 i 05: proizvodna kontrola (Zadovoljava / Dorada / Škart), dorada i ponovna kontrola. --}}
 @include('content.apps.invoice.partials.touch-input')
-<div class="wo-quality-panel wo-touch-panel" id="wo-quality-panel"
+<div class="wo-quality-panel wo-touch-panel is-loading" id="wo-quality-panel"
      data-state-url="{{ $qualityUrl }}"
      data-inspect-url="{{ route('app-invoice-quality-inspect', ['id' => $qualityWorkOrderId]) }}">
-  <div class="d-flex justify-content-between align-items-start gap-1 mb-1">
+  <div class="wo-dark-head">
     <div>
-      <div class="wo-quality-title">Kontrola kvaliteta</div>
-      <div class="text-muted" data-role="checkpoint">Učitavanje…</div>
+      <div class="wo-dark-title">Kontrola kvaliteta</div>
+      <div class="wo-dark-sub" data-role="checkpoint"></div>
     </div>
+    <button type="button" class="wo-touch-close" data-bs-dismiss="modal" aria-label="Zatvori">✕</button>
   </div>
+
+  <div class="wo-touch-loading" data-role="loading" role="status"><i class="fa fa-circle-o-notch fa-spin" aria-hidden="true"></i><span>Učitavanje…</span></div>
 
   {{-- Prvo unos pregledane količine, pa stanje RN-a, pa ishod. --}}
   <div data-role="entry" hidden>
@@ -42,70 +45,77 @@
       <span class="wo-touch-label">Razlog škarta</span>
       <div data-role="scrap-reason"></div>
     </div>
-    <button type="button" class="btn btn-primary wo-big-btn w-100 mt-2" data-save><i class="fa fa-save" aria-hidden="true"></i>Sačuvaj nalaz</button>
   </div>
 
   <div data-role="repairs"></div>
   <div data-role="materials"></div>
-  <div data-role="findings"></div>
+  <div class="wo-quality-end" data-role="findings"></div>
+
+  {{-- Uvijek na dnu ekrana, blizu prsta, kao u „Moj rad”. --}}
+  <div class="wo-dark-actions" data-role="actions" hidden>
+    <button type="button" class="btn btn-primary wo-big-btn is-wide" data-save><i class="fa fa-save" aria-hidden="true"></i>Sačuvaj nalaz</button>
+  </div>
 </div>
 
 <style>
-  .wo-quality-panel { scroll-margin-top: 7rem; border: 0; background: #f6f7f9; }
-  .wo-quality-title { font-weight: 700; font-size: 1.35rem; }
+  .wo-quality-end { margin-bottom: 1.5rem; }
+  .wo-quality-panel [data-save] { background: linear-gradient(180deg, #2fc092, #0e7f68) !important; }
+  .wo-dark-actions[hidden], .wo-quality-reinspect[hidden], .wo-quality-split[hidden] { display: none; }
   /* Uvijek jedan red: širina kućice prati dužinu natpisa. */
-  .wo-quality-stats { display: flex; gap: .4rem; overflow-x: auto; }
-  .wo-quality-stat { flex: 1 1 auto; padding: .6rem .4rem; border-radius: .6rem; background: #fff; text-align: center; white-space: nowrap; }
-  .wo-quality-stat span { display: block; font-size: .9rem; color: #6e6b7b; }
-  .wo-quality-stat strong { font-size: 1.5rem; }
-  .wo-quality-stat.is-accepted strong { color: #1f9d57; } .wo-quality-stat.is-repair strong { color: #d9730d; } .wo-quality-stat.is-scrap strong { color: #d93a3b; }
-  .wo-quality-modes .btn.active { color: #fff; }
-  /* Dorada, materijal i historija: naslov cjeline, pa kartica po stavci s natpisom uz svaki podatak. */
-  .wo-quality-section { margin: 1.75rem 0 .6rem; font-size: 1.15rem; font-weight: 700; }
-  .wo-quality-section small { margin-left: .35rem; font-weight: 400; color: #6e6b7b; }
-  .wo-quality-card { padding: 1rem 1.1rem; margin-bottom: .75rem; border-radius: .75rem; background: #fff; box-shadow: 0 2px 10px rgba(34, 41, 47, .06); }
-  /* Status pokazuje ikonica u boji, bez obojenih rubova. */
-  .wo-quality-card-title { display: flex; align-items: center; gap: .75rem; min-width: 0; }
-  .wo-quality-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 2.6rem; height: 2.6rem; border-radius: .7rem; font-size: 1.15rem; background: rgba(130, 134, 139, .14); color: #6e6b7b; }
-  .is-accepted .wo-quality-icon { background: rgba(40, 199, 111, .15); color: #1f9d57; } .is-repair .wo-quality-icon { background: rgba(255, 159, 67, .18); color: #d9730d; }
-  .is-scrap .wo-quality-icon { background: rgba(234, 84, 85, .14); color: #d93a3b; } .is-work .wo-quality-icon { background: rgba(0, 207, 232, .15); color: #0a91a3; }
-  .wo-quality-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem 1rem; font-size: 1.1rem; }
-  .wo-quality-card-head .badge { font-size: .95rem; }
-  .wo-quality-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 45%), 1fr)); gap: .85rem 1.25rem; margin: .85rem 0 0; }
-  .wo-quality-facts dt { font-size: .85rem; font-weight: 400; color: #6e6b7b; }
-  .wo-quality-facts dd { margin: 0; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
-  .wo-quality-facts dd small { display: block; font-size: .85rem; font-weight: 400; color: #6e6b7b; }
-  .wo-quality-facts .is-accepted dd { color: #1f9d57; } .wo-quality-facts .is-repair dd { color: #d9730d; } .wo-quality-facts .is-scrap dd { color: #d93a3b; }
-  .wo-quality-reasons { margin-top: .85rem; padding: .6rem .8rem; border-radius: .5rem; background: #f6f7f9; }
-  .wo-quality-card .wo-big-btn { width: 100%; margin-top: 1rem; }
-  .wo-quality-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+  .wo-quality-stats { display: flex; gap: .6rem; overflow-x: auto; flex-shrink: 0; margin-top: 1rem; }
+  .wo-quality-stat { flex: 1 1 auto; padding: .9rem .6rem; border-radius: .75rem; background: #141e31; text-align: center; white-space: nowrap; }
+  .wo-quality-stat span { display: block; font-size: 1.15rem; color: #9fb2d4; }
+  .wo-quality-stat strong { font-size: 2.1rem; line-height: 1.2; }
+  .wo-dark-modal .is-accepted > strong, .wo-quality-facts .is-accepted dd { color: #6be8a5; }
+  .wo-dark-modal .is-repair > strong, .wo-quality-facts .is-repair dd { color: #ffb976; }
+  .wo-dark-modal .is-scrap > strong, .wo-quality-facts .is-scrap dd { color: #ff8f8f; }
+  .wo-quality-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
   @media (min-width: 1200px) { .wo-quality-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  .wo-quality-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin-top: 1rem; }
+  .wo-quality-modes .wo-big-btn { min-height: 7rem; font-size: 1.5rem; border-width: 2px !important; border-radius: .95rem; }
+  .wo-quality-modes .wo-big-btn .fa { font-size: 1.9rem; }
+  .wo-quality-modes .btn.active { color: #fff; }
+  .wo-quality-modes .btn-outline-secondary { color: #d7e2fa !important; border-color: #6d7d9c !important; }
+  .wo-quality-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; margin-top: 1rem; }
   .wo-quality-num {
-    display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 6rem; padding: .75rem 1rem; text-align: left;
-    border: 2px solid rgba(110, 107, 123, .3); border-radius: .75rem; background: transparent; color: inherit; touch-action: manipulation;
+    display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 8rem; padding: 1rem 1.25rem; text-align: left;
+    border: 2px solid rgba(92, 225, 194, .42); border-radius: .95rem; background: #07101d; color: #d7e2fa; touch-action: manipulation;
   }
-  .wo-quality-num span { font-size: 1rem; }
-  .wo-quality-num strong { font-size: 2.2rem; line-height: 1.1; }
-  .wo-quality-num small { font-size: .9rem; opacity: .75; }
+  .wo-quality-num span { font-size: 1.25rem; }
+  .wo-quality-num strong { font-size: 3.2rem; line-height: 1.1; }
+  .wo-quality-num small { font-size: 1.1rem; color: #9fb2d4; }
   .wo-quality-num.is-accepted { border-color: #28c76f; } .wo-quality-num.is-repair { border-color: #ff9f43; } .wo-quality-num.is-scrap { border-color: #ea5455; }
-  .wo-quality-reason { width: 100%; font-size: 1.15rem; }
-  .wo-quality-reason.is-empty { border-style: dashed; border-color: #ff9f43; }
-  .wo-quality-reinspect { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding: .9rem 1.1rem; border-radius: .5rem; background: rgba(255, 159, 67, .14); font-size: 1.1rem; }
-  .wo-quality-reinspect[hidden], .wo-quality-split[hidden] { display: none; }
-  .wo-quality-reinspect .btn { min-height: 3.5rem; font-size: 1.05rem; font-weight: 700; }
-  @media (max-width: 1199.98px) { .wo-quality-stat span { font-size: .8rem; } }
-  @media (max-width: 829.98px) { .wo-quality-stats { gap: .25rem; } .wo-quality-stat { padding: .6rem .2rem; } .wo-quality-stat span { font-size: .7rem; } }
-  @media (max-width: 767.98px) { .wo-quality-stats { gap: .2rem; } .wo-quality-stat { padding: .5rem .15rem; } .wo-quality-stat span { font-size: .62rem; } .wo-quality-stat strong { font-size: 1.2rem; } }
-  @media (max-width: 991.98px) { .wo-quality-split .wo-quality-num { padding: .6rem .5rem; } .wo-quality-split .wo-quality-num span { font-size: .85rem; } .wo-quality-split .wo-quality-num small { font-size: .75rem; } }
-  .dark-layout .wo-quality-panel { background: #1f273a; }
-  .dark-layout .wo-quality-panel, .dark-layout .wo-quality-card, .dark-layout .wo-quality-facts dd, .dark-layout .wo-quality-panel strong { color: #e4e6eb; }
-  .dark-layout .wo-quality-stat, .dark-layout .wo-quality-card { background: #283046; }
-  .dark-layout .wo-quality-stat span, .dark-layout .wo-quality-section small, .dark-layout .wo-quality-facts dt, .dark-layout .wo-quality-facts dd small { color: #b4b7bd; }
-  .dark-layout .wo-quality-reasons { background: #1f273a; }
-  .dark-layout .wo-quality-panel .is-accepted > strong, .dark-layout .wo-quality-facts .is-accepted dd { color: #48da89; }
-  .dark-layout .wo-quality-panel .is-repair > strong, .dark-layout .wo-quality-facts .is-repair dd { color: #ffb976; }
-  .dark-layout .wo-quality-panel .is-scrap > strong, .dark-layout .wo-quality-facts .is-scrap dd { color: #f08182; }
+  .wo-quality-reason { width: 100%; }
+  .wo-dark-modal .wo-quality-reason.is-more { border-style: dashed; }
+  .wo-dark-modal .wo-quality-reason.is-empty { border-style: dashed; border-color: #ff9f43; }
+  .wo-quality-reinspect { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem 1.25rem; border-radius: .75rem; background: rgba(255, 159, 67, .16); font-size: 1.4rem; }
+  .wo-quality-reinspect .btn { min-height: 5rem; padding: 0 1.5rem; font-size: 1.3rem; font-weight: 700; color: #d7e2fa !important; border-color: #6d7d9c !important; }
+  /* Dorada, materijal i historija: naslov cjeline, pa kartica po stavci s natpisom uz svaki podatak. */
+  .wo-quality-section { margin: 2rem 0 .8rem; font-size: 1.5rem; font-weight: 700; color: #f3f7ff; }
+  .wo-quality-section small { margin-left: .4rem; font-weight: 400; color: #9fb2d4; }
+  .wo-quality-card { padding: 1.25rem 1.4rem; margin-bottom: .9rem; border-radius: .95rem; background: #141e31; }
+  /* Status pokazuje ikonica u boji, bez obojenih rubova. */
+  .wo-quality-card-title { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+  .wo-quality-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 3.4rem; height: 3.4rem; border-radius: .9rem; font-size: 1.6rem; background: rgba(177, 189, 216, .16); color: #d7e2fa; }
+  .is-accepted .wo-quality-icon { background: rgba(40, 199, 111, .2); color: #6be8a5; } .is-repair .wo-quality-icon { background: rgba(255, 159, 67, .2); color: #ffb976; }
+  .is-scrap .wo-quality-icon { background: rgba(234, 84, 85, .2); color: #ff8f8f; } .is-work .wo-quality-icon { background: rgba(0, 207, 232, .18); color: #7fe6f3; }
+  .wo-quality-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; font-size: 1.4rem; }
+  .wo-quality-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 45%), 1fr)); gap: 1.1rem 1.5rem; margin: 1.1rem 0 0; }
+  .wo-quality-facts dt { font-size: 1.1rem; font-weight: 400; color: #9fb2d4; }
+  .wo-quality-facts dd { margin: 0; font-size: 1.4rem; font-weight: 600; color: #f3f7ff; overflow-wrap: anywhere; }
+  .wo-quality-facts dd small { display: block; font-size: 1.1rem; font-weight: 400; color: #9fb2d4; }
+  .wo-quality-facts dd a { color: #9bdcff; }
+  .wo-quality-reasons { margin-top: 1rem; padding: .8rem 1rem; border-radius: .6rem; background: #0b1220; font-size: 1.25rem; }
+  .wo-quality-card .wo-big-btn { width: 100%; min-height: 6.5rem; margin-top: 1.1rem; font-size: 1.6rem; border-radius: .95rem; }
+  @media (max-width: 991.98px) { .wo-quality-stat span { font-size: 1rem; } }
+  @media (max-width: 767.98px) {
+    .wo-quality-stats { gap: .2rem; } .wo-quality-stat { padding: .55rem .15rem; } .wo-quality-stat span { font-size: .62rem; } .wo-quality-stat strong { font-size: 1.3rem; }
+    .wo-quality-modes .wo-big-btn { min-height: 5.5rem; font-size: 1.15rem; }
+    .wo-quality-num { min-height: 6rem; padding: .75rem .9rem; } .wo-quality-num strong { font-size: 2.2rem; }
+    .wo-quality-split .wo-quality-num { padding: .6rem .5rem; } .wo-quality-split .wo-quality-num span { font-size: .85rem; } .wo-quality-split .wo-quality-num small { font-size: .75rem; }
+    .wo-quality-reinspect, .wo-quality-card-head, .wo-quality-facts dd { font-size: 1.15rem; }
+    .wo-quality-facts dt, .wo-quality-facts dd small { font-size: .95rem; }
+    .wo-quality-section { font-size: 1.25rem; } .wo-quality-card { padding: 1rem; } .wo-quality-card .wo-big-btn { font-size: 1.25rem; } .wo-quality-reasons { font-size: 1.05rem; }
+  }
 </style>
 
 <script>
@@ -124,7 +134,7 @@
     function newDraft(repair) {
       return {
         repairId: repair ? repair.id : null, inspected: repair ? num(repair.quantity) : null, mode: 'accepted', repair: 0, scrap: 0,
-        op: repair ? String(repair.item_qid) : '', reasons: { repair: '', scrap: '' }
+        op: repair ? String(repair.item_qid) : '', reasons: { repair: [], scrap: [] }
       };
     }
 
@@ -171,11 +181,16 @@
       window.alert(text);
       return Promise.resolve({});
     }
+    var loadNumber = 0; // zakašnjeli stariji odgovor ne smije pregaziti novije stanje
     function load() {
+      var number = ++loadNumber;
       return fetch(stateUrl, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
         .then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.message || 'Kontrola nije učitana.'); return b.data; }); })
-        .then(function (data) { state = data; render(); })
-        .catch(function (e) { el('checkpoint').textContent = e.message; });
+        .then(function (data) { if (number !== loadNumber) return; state = data; render(); panel.classList.remove('is-loading'); })
+        .catch(function (e) {
+          if (state) el('checkpoint').textContent = e.message;
+          else el('loading').textContent = e.message;
+        });
     }
 
     function render() {
@@ -194,11 +209,29 @@
         return '<div class="wo-quality-stat' + (row[2] && num(row[1]) > 0 ? ' is-' + row[2] : '') + '"><span>' + esc(row[0]) + '</span><strong>' + esc(qty(row[1])) + '</strong></div>';
       }).join('');
 
+      renderMenuButton();
       renderForm();
 
       el('repairs').innerHTML = renderRepairs();
       el('materials').innerHTML = renderMaterials();
       el('findings').innerHTML = renderFindings();
+    }
+
+    // Dugme u desnom meniju pokazuje stanje kontrole, kao i „Moj rad”.
+    function renderMenuButton() {
+      var button = document.getElementById('wo-quality-btn');
+      var label = document.getElementById('wo-quality-status');
+      if (!button || !label) return;
+      var s = state.summary;
+      var waiting = (state.repairs || []).filter(function (repair) { return repair.status === 'awaiting_inspection'; }).length;
+      var tone = 'primary';
+      label.textContent = 'Kontrola kvaliteta';
+      if (waiting) { tone = 'warning'; label.textContent = 'Ponovna kontrola'; }
+      else if (num(s.in_repair) > 0) { tone = 'warning'; label.textContent = 'Kontrola: ' + qty(s.in_repair) + ' kom na doradi'; }
+      else if (num(s.inspected) > 0 && num(s.remaining) <= 0) { tone = 'success'; label.textContent = 'Kontrola: pregledano'; }
+      else if (num(s.inspected) > 0) { label.textContent = 'Kontrola: ' + qty(s.inspected) + ' od ' + qty(s.plan); }
+      button.classList.remove('wo-side-meta-btn-primary', 'wo-side-meta-btn-success', 'wo-side-meta-btn-warning');
+      button.classList.add('wo-side-meta-btn-' + tone);
     }
 
     function section(title, count) { return '<div class="wo-quality-section">' + title + '<small>(' + count + ')</small></div>'; }
@@ -297,9 +330,12 @@
       return editable ? '<button type="button" class="' + css + '" data-number="' + field + '">' + body + '</button>' : '<div class="' + css + '">' + body + '</div>';
     }
     function reasonButton(kind) {
-      var reason = draft.reasons[kind];
-      return '<button type="button" class="wo-pick wo-quality-reason' + (reason ? ' is-selected' : ' is-empty') + '" data-reason="' + kind + '"><strong>' + esc(reason || 'Izaberi razlog') + '</strong>'
-        + (reason ? '<small>Dodirni za izmjenu</small>' : '') + '</button>';
+      var reasons = draft.reasons[kind];
+      return '<div class="wo-pick-grid">' + reasons.map(function (reason, index) {
+        return '<button type="button" class="wo-pick wo-quality-reason is-selected" data-reason-remove="' + kind + '" data-index="' + index + '" aria-label="Ukloni razlog: ' + esc(reason) + '"><strong>' + esc(reason) + '</strong>'
+          + '<small><i class="fa fa-times" aria-hidden="true"></i> Dodirni da ukloniš</small></button>';
+      }).join('') + '<button type="button" class="wo-pick wo-quality-reason' + (reasons.length ? ' is-more' : ' is-empty') + '" data-reason="' + kind + '"><strong><i class="fa fa-plus" aria-hidden="true"></i> '
+        + (reasons.length ? 'Dodaj razlog' : 'Izaberi razlog') + '</strong></button></div>';
     }
 
     function renderForm() {
@@ -309,6 +345,7 @@
       var repair = reinspected();
       form.hidden = !(state.can_inspect && (repair || remaining > 0));
       el('entry').hidden = form.hidden;
+      el('actions').hidden = form.hidden;
       if (form.hidden) return;
       if (!repair && (draft.inspected == null || draft.inspected > remaining)) draft.inspected = remaining;
       if (draft.repair + draft.scrap > draft.inspected + 1e-6) { draft.repair = 0; draft.scrap = 0; }
@@ -341,7 +378,10 @@
       }).join('');
       el('repair-reason').innerHTML = reasonButton('repair');
       el('scrap-reason').innerHTML = reasonButton('scrap');
-      panel.querySelector('[data-save]').disabled = busy;
+      var saveButton = panel.querySelector('[data-save]');
+      saveButton.disabled = busy;
+      saveButton.classList.toggle('is-busy', busy);
+      saveButton.querySelector('.fa').className = busy ? 'fa fa-circle-o-notch fa-spin' : 'fa fa-save';
     }
 
     function askNumber(field) {
@@ -359,13 +399,17 @@
     }
     function askReason(kind) {
       var current = draft;
+      var taken = draft.reasons[kind].map(function (reason) { return reason.toLowerCase(); });
       return WoTouch.choose({
         title: kind === 'repair' ? 'Razlog dorade' : 'Razlog škarta',
-        options: REASONS[kind].map(function (reason) { return { value: reason, label: reason }; }),
+        options: REASONS[kind].filter(function (reason) { return taken.indexOf(reason.toLowerCase()) < 0; }).map(function (reason) { return { value: reason, label: reason }; }),
         otherTitle: kind === 'repair' ? 'Upiši razlog dorade' : 'Upiši razlog škarta', otherMin: 3
       }).then(function (choice) {
         if (!choice || current !== draft) return;
-        draft.reasons[kind] = choice.label;
+        if (taken.indexOf(choice.label.toLowerCase()) >= 0) return;
+        // Server čuva razloge kao jedan tekst do 500 znakova.
+        if (draft.reasons[kind].concat(choice.label).join(', ').length > 500) { notify('warning', 'Razlozi zajedno mogu imati najviše 500 znakova.'); return; }
+        draft.reasons[kind].push(choice.label);
         renderForm();
       });
     }
@@ -389,11 +433,10 @@
         });
       };
       return attempt(1).then(function (res) {
-        busy = false;
-        if (!res.ok) { notify('error', res.body.message || 'Nalaz nije sačuvan.'); renderForm(); return false; }
+        if (!res.ok) { busy = false; notify('error', res.body.message || 'Nalaz nije sačuvan.'); renderForm(); return false; }
         draft = null;
-        notify('success', res.body.message);
-        return load().then(function () { return true; });
+        document.dispatchEvent(new CustomEvent('wo:work-changed', { detail: 'quality' }));
+        return load().then(function () { busy = false; renderForm(); notify('success', res.body.message); return true; });
       }).catch(function () {
         busy = false;
         renderForm();
@@ -407,12 +450,12 @@
       if (draft.inspected <= 0) { askNumber('inspected'); return; }
       if (draft.mode === 'split' && values.repair <= 0 && values.scrap <= 0) draft.mode = 'accepted';
       if (values.repair > 0 && !draft.op) { notify('warning', 'Izaberite operaciju koju treba ponoviti.'); return; }
-      if (values.repair > 0 && !draft.reasons.repair) { askReason('repair'); return; }
-      if (values.scrap > 0 && !draft.reasons.scrap) { askReason('scrap'); return; }
+      if (values.repair > 0 && !draft.reasons.repair.length) { askReason('repair'); return; }
+      if (values.scrap > 0 && !draft.reasons.scrap.length) { askReason('scrap'); return; }
       var payload = {
         inspected: plain(draft.inspected), accepted: plain(values.accepted), repair: plain(values.repair), scrap: plain(values.scrap),
-        repair_reason: values.repair > 0 ? draft.reasons.repair : '',
-        scrap_reason: values.scrap > 0 ? draft.reasons.scrap : '',
+        repair_reason: values.repair > 0 ? draft.reasons.repair.join(', ') : '',
+        scrap_reason: values.scrap > 0 ? draft.reasons.scrap.join(', ') : '',
         repair_item_qid: values.repair > 0 ? parseInt(draft.op, 10) : null
       };
       if (draft.repairId) payload.repair_id = draft.repairId;
@@ -425,6 +468,10 @@
       if (button.hasAttribute('data-mode')) { draft.mode = button.getAttribute('data-mode'); renderForm(); }
       else if (button.hasAttribute('data-number')) askNumber(button.getAttribute('data-number'));
       else if (button.hasAttribute('data-op')) { draft.op = button.getAttribute('data-op'); renderForm(); }
+      else if (button.hasAttribute('data-reason-remove')) {
+        draft.reasons[button.getAttribute('data-reason-remove')].splice(parseInt(button.getAttribute('data-index'), 10), 1);
+        renderForm();
+      }
       else if (button.hasAttribute('data-reason')) askReason(button.getAttribute('data-reason'));
       else if (button.hasAttribute('data-save')) save();
       else if (button.hasAttribute('data-reinspect-cancel')) { draft = null; renderForm(); }
@@ -433,15 +480,18 @@
         if (!repair) return;
         draft = newDraft(repair);
         renderForm();
-        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        panel.closest('.modal-body').scrollTo({ top: 0, behavior: 'smooth' });
       }
     });
 
+    // Kraj dorade u „Moj rad” vraća komade na kontrolu: osvježi i ovaj prozor.
+    document.addEventListener('wo:work-changed', function (event) { if (event.detail !== 'quality' && !busy) load(); });
+
+    // Link iz ulazne kontrole vodi pravo u ovaj prozor.
     if (window.location.hash === '#wo-quality-panel') {
       document.addEventListener('DOMContentLoaded', function () {
-        var tabButton = document.querySelector('[data-bs-target="#tab-operacija"]');
-        if (tabButton && window.bootstrap && bootstrap.Tab) bootstrap.Tab.getOrCreateInstance(tabButton).show();
-        setTimeout(function () { panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 300);
+        var modal = document.getElementById('wo-quality-modal');
+        if (modal && window.bootstrap && bootstrap.Modal) bootstrap.Modal.getOrCreateInstance(modal).show();
       });
     }
     load();

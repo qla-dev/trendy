@@ -13,8 +13,8 @@ return [
 
     /*
      * Ponuđeni razlozi na dodir (tablet, bez tastature). „Drugo (upiši)” je uvijek tu.
-     * Šifrirani zastoji dolaze iz Pantheona (tHF_SetHoldUps); `holdup_notes` se
-     * bilježe kao „Ostalo” s ovim opisom.
+     * Šifrirani zastoji dolaze iz Pantheona (tHF_SetHoldUps); `holdup_notes`
+     * nemaju šifru, pa se vode pod svojim nazivom; „Ostalo” je samo za slobodan opis.
      */
     'repair_reasons' => ['Ogrebotina', 'Oštra ivica', 'Pogrešna dimenzija', 'Loš zavar', 'Deformacija', 'Loša površina', 'Nedostaje rupa ili navoj'],
     'scrap_reasons' => ['Pogrešna dimenzija', 'Pukotina', 'Loš zavar', 'Deformacija', 'Greška materijala', 'Pogrešna obrada'],
