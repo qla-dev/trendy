@@ -45,9 +45,9 @@
     <button type="button" class="btn btn-primary wo-big-btn w-100 mt-2" data-save><i class="fa fa-save" aria-hidden="true"></i>Sačuvaj nalaz</button>
   </div>
 
-  <div class="mt-1" data-role="repairs"></div>
-  <div class="mt-1" data-role="materials"></div>
-  <div class="mt-1" data-role="findings"></div>
+  <div data-role="repairs"></div>
+  <div data-role="materials"></div>
+  <div data-role="findings"></div>
 </div>
 
 <style>
@@ -58,8 +58,22 @@
   .wo-quality-stat { flex: 1 1 auto; padding: .6rem .4rem; border: 1px solid rgba(34, 41, 47, .08); border-radius: .375rem; background: #fff; text-align: center; white-space: nowrap; }
   .wo-quality-stat span { display: block; font-size: .9rem; color: #6e6b7b; }
   .wo-quality-stat strong { font-size: 1.5rem; }
+  .wo-quality-stat.is-accepted strong { color: #1f9d57; } .wo-quality-stat.is-repair strong { color: #d9730d; } .wo-quality-stat.is-scrap strong { color: #d93a3b; }
   .wo-quality-modes .btn.active { color: #fff; }
-  .wo-quality-panel table { font-size: 1rem; }
+  /* Dorada, materijal i historija: naslov cjeline, pa kartica po stavci s natpisom uz svaki podatak. */
+  .wo-quality-section { margin: 1.75rem 0 .6rem; font-size: 1.15rem; font-weight: 700; }
+  .wo-quality-section small { margin-left: .35rem; font-weight: 400; color: #6e6b7b; }
+  .wo-quality-card { padding: 1rem 1.1rem; margin-bottom: .75rem; border: 1px solid rgba(34, 41, 47, .1); border-left: 4px solid #82868b; border-radius: .5rem; background: #fff; }
+  .wo-quality-card.is-accepted { border-left-color: #28c76f; } .wo-quality-card.is-repair { border-left-color: #ff9f43; } .wo-quality-card.is-scrap { border-left-color: #ea5455; } .wo-quality-card.is-work { border-left-color: #00cfe8; }
+  .wo-quality-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem 1rem; font-size: 1.1rem; }
+  .wo-quality-card-head .badge { font-size: .95rem; }
+  .wo-quality-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 45%), 1fr)); gap: .85rem 1.25rem; margin: .85rem 0 0; }
+  .wo-quality-facts dt { font-size: .85rem; font-weight: 400; color: #6e6b7b; }
+  .wo-quality-facts dd { margin: 0; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
+  .wo-quality-facts dd small { display: block; font-size: .85rem; font-weight: 400; color: #6e6b7b; }
+  .wo-quality-facts .is-accepted dd { color: #1f9d57; } .wo-quality-facts .is-repair dd { color: #d9730d; } .wo-quality-facts .is-scrap dd { color: #d93a3b; }
+  .wo-quality-reasons { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid rgba(34, 41, 47, .08); }
+  .wo-quality-card .wo-big-btn { width: 100%; margin-top: 1rem; }
   .wo-quality-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
   @media (min-width: 1200px) { .wo-quality-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .wo-quality-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin-top: 1rem; }
@@ -76,12 +90,17 @@
   .wo-quality-reinspect { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding: .9rem 1.1rem; border-radius: .5rem; background: rgba(255, 159, 67, .14); font-size: 1.1rem; }
   .wo-quality-reinspect[hidden], .wo-quality-split[hidden] { display: none; }
   .wo-quality-reinspect .btn { min-height: 3.5rem; font-size: 1.05rem; font-weight: 700; }
-  .wo-quality-reinspect-list { display: grid; gap: .75rem; margin: .5rem 0 1rem; }
   @media (max-width: 1199.98px) { .wo-quality-stat span { font-size: .8rem; } }
   @media (max-width: 829.98px) { .wo-quality-stats { gap: .25rem; } .wo-quality-stat { padding: .6rem .2rem; } .wo-quality-stat span { font-size: .7rem; } }
   @media (max-width: 767.98px) { .wo-quality-stats { gap: .2rem; } .wo-quality-stat { padding: .5rem .15rem; } .wo-quality-stat span { font-size: .62rem; } .wo-quality-stat strong { font-size: 1.2rem; } }
   @media (max-width: 991.98px) { .wo-quality-split .wo-quality-num { padding: .6rem .5rem; } .wo-quality-split .wo-quality-num span { font-size: .85rem; } .wo-quality-split .wo-quality-num small { font-size: .75rem; } }
-  @media (prefers-color-scheme: dark) { .dark-layout .wo-quality-stat { background: transparent; } }
+  .dark-layout .wo-quality-stat, .dark-layout .wo-quality-card { background: #283046; border-top-color: #3b4253; border-right-color: #3b4253; border-bottom-color: #3b4253; }
+  .dark-layout .wo-quality-stat { border-left-color: #3b4253; }
+  .dark-layout .wo-quality-stat span, .dark-layout .wo-quality-section small, .dark-layout .wo-quality-facts dt, .dark-layout .wo-quality-facts dd small { color: #b4b7bd; }
+  .dark-layout .wo-quality-reasons { border-top-color: #3b4253; }
+  .dark-layout .wo-quality-panel .is-accepted > strong, .dark-layout .wo-quality-facts .is-accepted dd { color: #48da89; }
+  .dark-layout .wo-quality-panel .is-repair > strong, .dark-layout .wo-quality-facts .is-repair dd { color: #ffb976; }
+  .dark-layout .wo-quality-panel .is-scrap > strong, .dark-layout .wo-quality-facts .is-scrap dd { color: #f08182; }
 </style>
 
 <script>
@@ -120,12 +139,21 @@
       var n = parseFloat(String(value == null ? '' : value).replace(',', '.'));
       return isNaN(n) ? 0 : n;
     }
-    function qty(value) { return num(value).toLocaleString('bs-BA', { maximumFractionDigits: 3 }); }
-    function money(value) { return value == null ? '—' : num(value).toLocaleString('bs-BA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' KM'; }
-    function minutes(value) { return num(value).toLocaleString('bs-BA', { maximumFractionDigits: 1 }) + ' min'; }
+    // Bez toLocaleString: neki preglednici nemaju bs-BA pa ispišu „0.00” i „2026-12-23”.
+    function decimal(value, min, max) {
+      var parts = num(value).toFixed(max).split('.');
+      var fraction = (parts[1] || '').replace(/0+$/, '');
+      while (fraction.length < min) fraction += '0';
+      return parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (fraction ? ',' + fraction : '');
+    }
+    function qty(value) { return decimal(value, 0, 3); }
+    function money(value) { return value == null ? '—' : decimal(value, 2, 2) + ' KM'; }
+    function minutes(value) { return decimal(value, 0, 1) + ' min'; }
     function when(iso) {
       if (!iso) return '';
-      return new Date(iso).toLocaleString('bs-BA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      var d = new Date(iso);
+      var two = function (n) { return (n < 10 ? '0' : '') + n; };
+      return two(d.getDate()) + '.' + two(d.getMonth() + 1) + '.' + d.getFullYear() + '. u ' + two(d.getHours()) + ':' + two(d.getMinutes());
     }
     function uuid() {
       if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -155,10 +183,10 @@
 
       var stats = [
         ['Plan', s.plan], ['Pregledano', s.inspected], ['Preostalo', s.remaining],
-        ['Zadovoljava', s.approved], ['Na doradi', s.in_repair], ['Škart', s.scrap]
+        ['Zadovoljava', s.approved, 'accepted'], ['Na doradi', s.in_repair, 'repair'], ['Škart', s.scrap, 'scrap']
       ];
       el('stats').innerHTML = stats.map(function (row) {
-        return '<div class="wo-quality-stat"><span>' + esc(row[0]) + '</span><strong>' + esc(qty(row[1])) + '</strong></div>';
+        return '<div class="wo-quality-stat' + (row[2] && num(row[1]) > 0 ? ' is-' + row[2] : '') + '"><span>' + esc(row[0]) + '</span><strong>' + esc(qty(row[1])) + '</strong></div>';
       }).join('');
 
       renderForm();
@@ -168,69 +196,76 @@
       el('findings').innerHTML = renderFindings();
     }
 
+    function section(title, count) { return '<div class="wo-quality-section">' + title + '<small>(' + count + ')</small></div>'; }
+    function fact(label, value, hint, tone) {
+      return '<div' + (tone ? ' class="is-' + tone + '"' : '') + '><dt>' + label + '</dt><dd>' + value + (hint ? '<small>' + hint + '</small>' : '') + '</dd></div>';
+    }
+    function card(tone, head, badge, body) {
+      return '<div class="wo-quality-card is-' + tone + '"><div class="wo-quality-card-head"><div>' + head + '</div>' + badge + '</div>' + body + '</div>';
+    }
+
     function renderRepairs() {
       var repairs = state.repairs || [];
       if (!repairs.length) return '';
-      // Dugmad su iznad tabele, da na tabletu ne traže pomjeranje u stranu.
-      var waiting = state.can_inspect ? repairs.filter(function (repair) { return repair.status === 'awaiting_inspection'; }) : [];
-      return '<h6 class="mb-50">Dorada</h6>'
-        + (waiting.length ? '<div class="wo-quality-reinspect-list">' + waiting.map(function (repair) {
-          return '<button type="button" class="btn btn-warning wo-big-btn" data-reinspect="' + esc(repair.id) + '"><i class="fa fa-search" aria-hidden="true"></i>Ponovna kontrola · ' + esc(repair.operation_code) + ' · ' + esc(qty(repair.quantity)) + ' kom</button>';
-        }).join('') + '</div>' : '')
-        + '<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr>'
-        + '<th>Operacija</th><th class="text-end">Kom</th><th>Razlog</th><th>Status</th><th>Rad i trošak</th></tr></thead><tbody>'
-        + repairs.map(function (repair) {
-          var statusKey = repair.status === 'open' && repair.repair_intervals > 0 ? 'in_work' : repair.status;
-          var status = REPAIR_STATUS[statusKey] || [statusKey, 'bg-light-secondary'];
-          var work = 'Redovno ' + minutes(repair.regular_minutes) + ' (' + money(repair.regular_cost) + ')<br>'
-            + '<strong>Dorada ' + minutes(repair.repair_minutes) + ' (' + money(repair.repair_cost) + ')</strong>'
-            + (repair.repair_open ? ' <span class="badge bg-light-info">u toku</span>' : '')
-            + (repair.price_per_minute != null ? '<br><small class="text-muted">Pantheon cijena minute ' + esc(num(repair.price_per_minute).toLocaleString('bs-BA', { maximumFractionDigits: 4 })) + ' KM</small>' : '');
-          return '<tr><td><strong>' + esc(repair.operation_code) + '</strong> ' + esc(repair.operation_name)
-            + (repair.position ? ' <span class="text-muted">poz. ' + esc(repair.position) + '</span>' : '') + '</td>'
-            + '<td class="text-end">' + esc(qty(repair.quantity)) + '</td>'
-            + '<td>' + esc(repair.reason) + '<br><small class="text-muted">' + esc(when(repair.opened_at)) + ', ' + esc(repair.opened_by) + '</small></td>'
-            + '<td><span class="badge ' + status[1] + '">' + esc(status[0]) + '</span></td>'
-            + '<td>' + work + '</td></tr>';
-        }).join('') + '</tbody></table></div>';
+      return section('Dorada', repairs.length) + repairs.map(function (repair) {
+        var statusKey = repair.status === 'open' && repair.repair_intervals > 0 ? 'in_work' : repair.status;
+        var status = REPAIR_STATUS[statusKey] || [statusKey, 'bg-light-secondary'];
+        var tone = statusKey === 'resolved' ? 'accepted' : statusKey === 'in_work' ? 'work' : 'repair';
+        return card(tone,
+          '<strong>' + esc(repair.operation_code) + '</strong> ' + esc(repair.operation_name) + (repair.position ? ' <span class="text-muted">· poz. ' + esc(repair.position) + '</span>' : ''),
+          '<span class="badge ' + status[1] + '">' + esc(status[0]) + '</span>',
+          '<dl class="wo-quality-facts">'
+            + fact('Količina', esc(qty(repair.quantity)) + ' kom')
+            + fact('Razlog dorade', esc(repair.reason))
+            + fact('Na doradu poslao', esc(repair.opened_by), esc(when(repair.opened_at)))
+            + fact('Rad u doradi', minutes(repair.repair_minutes), 'Trošak ' + money(repair.repair_cost) + (repair.repair_open ? ' · rad u toku' : ''))
+            + fact('Redovan rad na operaciji', minutes(repair.regular_minutes), 'Trošak ' + money(repair.regular_cost))
+            + (repair.price_per_minute != null ? fact('Cijena minute', decimal(repair.price_per_minute, 2, 4) + ' KM', 'iz Pantheona') : '')
+          + '</dl>'
+          + (state.can_inspect && repair.status === 'awaiting_inspection'
+            ? '<button type="button" class="btn btn-warning wo-big-btn" data-reinspect="' + esc(repair.id) + '"><i class="fa fa-search" aria-hidden="true"></i>Ponovna kontrola · ' + esc(qty(repair.quantity)) + ' kom</button>' : ''));
+      }).join('');
     }
 
     function renderMaterials() {
       var rows = state.materials || [];
       if (!rows.length) return '';
-      return '<h6 class="mb-50">Ulazna kontrola materijala za ovaj RN</h6><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr>'
-        + '<th>Materijal</th><th class="text-end">Količina</th><th>Razlog</th><th>Status</th><th>Nabavka</th></tr></thead><tbody>'
-        + rows.map(function (row) {
-          var label = row.status === 'blocked' ? ['Izdvojeno iz proizvodnje', 'bg-light-danger'] : row.status === 'returned' ? ['Vraćeno dobavljaču', 'bg-light-secondary'] : ['Pušteno u proizvodnju', 'bg-light-success'];
-          return '<tr><td>' + esc(row.material) + '</td><td class="text-end">' + esc(qty(row.quantity)) + ' ' + esc(row.unit) + '</td>'
-            + '<td>' + esc(row.reason_label) + (row.note ? ': ' + esc(row.note) : '') + '</td>'
-            + '<td><span class="badge ' + label[1] + '">' + label[0] + '</span></td>'
-            + '<td><a href="' + esc(row.url) + '">' + esc(row.purchase_number) + '</a></td></tr>';
-        }).join('') + '</tbody></table></div>';
+      return section('Ulazna kontrola materijala', rows.length) + rows.map(function (row) {
+        var label = row.status === 'blocked' ? ['Izdvojeno iz proizvodnje', 'bg-light-danger', 'scrap'] : row.status === 'returned' ? ['Vraćeno dobavljaču', 'bg-light-secondary', 'returned'] : ['Pušteno u proizvodnju', 'bg-light-success', 'accepted'];
+        return card(label[2], '<strong>' + esc(row.material) + '</strong>', '<span class="badge ' + label[1] + '">' + label[0] + '</span>',
+          '<dl class="wo-quality-facts">'
+            + fact('Količina', esc(qty(row.quantity)) + ' ' + esc(row.unit))
+            + fact('Razlog', esc(row.reason_label), esc(row.note || ''))
+            + fact('Nabavka', '<a href="' + esc(row.url) + '">' + esc(row.purchase_number) + '</a>')
+          + '</dl>');
+      }).join('');
     }
 
     function renderFindings() {
       var findings = state.findings || [];
-      if (!findings.length) return '<p class="text-muted small mb-0">Još nema nalaza kontrole za ovaj RN.</p>';
-      return '<h6 class="mb-50">Nalazi kontrole</h6><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr>'
-        + '<th>Datum</th><th>Kontrolor</th><th>Vrsta</th><th class="text-end">Pregledano</th><th class="text-end">Zadovoljava</th>'
-        + '<th class="text-end">Dorada</th><th class="text-end">Škart</th><th>Razlog</th></tr></thead><tbody>'
-        + findings.map(function (f) {
-          return '<tr><td>' + esc(when(f.at)) + '</td><td>' + esc(f.user_name) + '</td>'
-            + '<td>' + (f.kind === 'reinspection' ? 'Ponovna kontrola dorade' : 'Pregled') + '</td>'
-            + '<td class="text-end">' + esc(qty(f.inspected)) + '</td><td class="text-end">' + esc(qty(f.accepted)) + '</td>'
-            + '<td class="text-end">' + esc(qty(f.repair)) + '</td><td class="text-end">' + esc(qty(f.scrap)) + '</td>'
-            + '<td>' + findingReason(f) + '</td></tr>';
-        }).join('') + '</tbody></table></div>';
+      if (!findings.length) return '<p class="text-muted mt-2 mb-0">Još nema nalaza kontrole za ovaj RN.</p>';
+      return section('Historija kontrole', findings.length) + findings.map(function (f) {
+        var tone = num(f.scrap) > 0 ? 'scrap' : num(f.repair) > 0 ? 'repair' : 'accepted';
+        var colored = function (value, name) { return num(value) > 0 ? name : ''; };
+        return card(tone,
+          '<strong>' + (f.kind === 'reinspection' ? 'Ponovna kontrola dorade' : 'Pregled') + '</strong>',
+          '<span class="text-muted">' + esc(when(f.at)) + ' · ' + esc(f.user_name) + '</span>',
+          '<dl class="wo-quality-facts">'
+            + fact('Pregledano', esc(qty(f.inspected)) + ' kom')
+            + fact('Zadovoljava', esc(qty(f.accepted)) + ' kom', '', colored(f.accepted, 'accepted'))
+            + fact('Dorada', esc(qty(f.repair)) + ' kom', '', colored(f.repair, 'repair'))
+            + fact('Škart', esc(qty(f.scrap)) + ' kom', '', colored(f.scrap, 'scrap'))
+          + '</dl>' + findingReason(f));
+      }).join('');
     }
 
     // Stari nalazi imaju samo zajednički `reason`.
     function findingReason(f) {
-      if (!f.repair_reason && !f.scrap_reason) return esc(f.reason || '');
-      return [
-        f.repair_reason ? '<div><span class="text-warning">Dorada:</span> ' + esc(f.repair_reason) + '</div>' : '',
-        f.scrap_reason ? '<div><span class="text-danger">Škart:</span> ' + esc(f.scrap_reason) + '</div>' : ''
-      ].join('');
+      var lines = !f.repair_reason && !f.scrap_reason
+        ? [f.reason ? 'Razlog: <strong>' + esc(f.reason) + '</strong>' : '']
+        : [f.repair_reason ? 'Razlog dorade: <strong>' + esc(f.repair_reason) + '</strong>' : '', f.scrap_reason ? 'Razlog škarta: <strong>' + esc(f.scrap_reason) + '</strong>' : ''];
+      lines = lines.filter(Boolean);
+      return lines.length ? '<div class="wo-quality-reasons"><div>' + lines.join('</div><div>') + '</div></div>' : '';
     }
 
     function reinspected() {
