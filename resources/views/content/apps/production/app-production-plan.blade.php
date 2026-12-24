@@ -1,5 +1,6 @@
 @extends('layouts/contentLayoutMaster')
 @php($exportView = request()->query('view') === 'export' && auth()->user()?->can('vedo-preview'))
+@php($filterPreview = auth()->user()?->isEnalogSuperadmin())
 @section('title', $exportView ? 'Plan izvoza' : 'Plan proizvodnje')
 @section('vendor-style')
   <link rel="stylesheet" href="{{ asset(mix('vendors/css/forms/select/select2.min.css')) }}">
@@ -8,7 +9,16 @@
   <link rel="stylesheet" href="{{ asset('vendors/css/extensions/sweetalert2.min.css') }}">
 @endsection
 @section('page-style')
+  @if($filterPreview)<x-filters.slider-style />@endif
   <style>
+    .production-plan-heading.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+    .production-plan-heading.row > :is(.content-header-left, .content-header-right) { width: auto !important; }
+    .production-plan-heading .content-header-right { display: flex; justify-content: flex-end; }
+    .production-plan-heading-actions .btn { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; }
+    @media (max-width: 1199.98px) {
+      .production-plan-heading-actions .btn { padding-inline: .75rem; }
+      .production-plan-heading-actions .btn span { display: none; }
+    }
     .production-plan-table .plan-expand-cell { width: 28px; padding: .25rem; }
     .plan-expand-button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: .35rem; background: transparent; color: inherit; }
     .plan-expand-button:hover { background: rgba(94, 88, 115, .12); }
@@ -73,8 +83,8 @@
     .production-plan-wrapper .card-datatable .dataTables_wrapper > .row:last-child { margin-right: 0; margin-left: 0; padding: 1rem; }
     .production-plan-wrapper .card-datatable .dataTables_wrapper > .row:first-child > [class*='col-'],
     .production-plan-wrapper .card-datatable .dataTables_wrapper > .row:last-child > [class*='col-'] { padding-right: 0; padding-left: 0; }
-    .production-plan-wrapper .card-datatable .dataTables_wrapper > .row:nth-child(2) { margin-right: 0; margin-left: 0; overflow-x: auto; }
-    .production-plan-wrapper .card-datatable .dataTables_wrapper > .row:nth-child(2) > [class*='col-'] { min-width: max-content; padding-right: 0; padding-left: 0; }
+    .production-plan-wrapper .card-datatable .dataTables_wrapper > .row:has(.production-plan-table) { margin-right: 0; margin-left: 0; overflow-x: auto; }
+    .production-plan-wrapper .card-datatable .dataTables_wrapper > .row:has(.production-plan-table) > [class*='col-'] { min-width: max-content; padding-right: 0; padding-left: 0; }
     @media (min-width: 768px) {
       .production-plan-wrapper .card-datatable .dataTables_wrapper > .row:first-child { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
       .production-plan-wrapper .card-datatable .dataTables_wrapper > .row:first-child > [class*='col-']:first-child { flex: 1 1 auto; width: auto; max-width: none; }
@@ -104,8 +114,29 @@
     @include('content.apps.production.export-plan')
   @else
   <div id="production-plan-work-orders">
-  <div class="content-header row"><div class="col-12 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-1"><h2 class="mb-0">Plan proizvodnje — Radni nalozi</h2><div class="d-flex flex-wrap gap-1"><button type="button" class="btn btn-outline-secondary" id="btn-fullscreen-plana" aria-controls="production-plan-list" aria-expanded="false"><i data-feather="maximize" class="me-50"></i>Prikaz preko cijelog ekrana</button><button type="button" class="btn" id="btn-izvoz-plana"><i data-feather="download" class="me-50"></i>Izvoz u Excel</button></div></div></div>
-  <div class="card app-list-filter"><div class="card-header app-list-filter-header"><h4 class="mb-0">Filter plana proizvodnje</h4><div class="app-list-filter-actions"><button type="button" class="btn btn-outline-primary btn-sm" id="btn-kolone-plana" aria-controls="tijelo-kolona-plana" aria-expanded="false"><i data-feather="columns" class="me-50"></i>Filter kolona</button><button type="button" class="btn btn-outline-primary btn-sm" id="btn-prikazi-filtere" aria-controls="tijelo-filtera" aria-expanded="false"><i data-feather="filter" class="me-50"></i>Prikaži filtere</button><button class="btn btn-outline-danger btn-sm" id="btn-obrisi-filter"><i data-feather="trash-2" class="me-50"></i>Obriši filter</button></div></div>
+  <x-tables.page-heading title="Plan proizvodnje — Radni nalozi" class="production-plan-heading">
+    <x-slot:actions><div class="production-plan-heading-actions d-flex gap-50"><button type="button" class="btn btn-outline-secondary" aria-label="Prikaz preko cijelog ekrana" id="btn-fullscreen-plana" aria-controls="production-plan-list" aria-expanded="false"><i data-feather="maximize"></i><span>Prikaz preko cijelog ekrana</span></button><button type="button" class="btn" id="btn-izvoz-plana" aria-label="Izvoz u Excel"><i data-feather="download"></i><span>Izvoz u Excel</span></button></div></x-slot:actions>
+  </x-tables.page-heading>
+  <div class="card app-list-filter"><div class="card-header app-list-filter-header"><h4 class="mb-0">Filter plana proizvodnje</h4><div class="app-list-filter-actions">
+    @unless($filterPreview)
+      <button type="button" class="btn btn-outline-primary btn-sm" id="btn-kolone-plana" aria-controls="tijelo-kolona-plana" aria-expanded="false"><i data-feather="columns" class="me-50"></i>Filter kolona</button>
+      <button type="button" class="btn btn-outline-primary btn-sm" id="btn-prikazi-filtere" aria-controls="tijelo-filtera" aria-expanded="false"><i data-feather="filter" class="me-50"></i>Prikaži filtere</button>
+      <button class="btn btn-outline-danger btn-sm" id="btn-obrisi-filter"><i data-feather="trash-2" class="me-50"></i>Obriši filter</button>
+    @endunless
+  </div></div>
+    @if($filterPreview)
+      <x-filters.slider id="production-filter-popup" apply="#filter" columns-toggle="btn-kolone-plana" columns-panel="tijelo-kolona-plana" :groups="[
+        ['Radni nalog', 'clipboard', '[data-k=rn], [data-k=kreirao]'],
+        ['Narudžba', 'shopping-cart', '[data-k=narudzba]'],
+        ['Proizvod', 'package', '[data-k=proizvod]'],
+        ['Prioritet', 'flag', '[data-k=prioritet]'],
+        ['Status', 'check-square', '[data-k=status_rn]'],
+        ['Datumi', 'calendar', '[data-k=datum_od], [data-k=datum_do], [data-k=isporuka_od], [data-k=isporuka_do]'],
+        ['Naručitelji', 'users', '[data-k=trendy_germany_customers], [data-k=trendy_germany_numbers], [data-k=trendy_germany_date_from], [data-k=trendy_germany_date_to], [data-k=grob_customers], [data-k=grob_date_from], [data-k=grob_date_to]'],
+        ['Godina i sedmica', 'clock', '[data-k=year], [data-k=kw]'],
+        ['Boja redova', 'droplet', '#plan-boja-redova'],
+      ]" />
+    @endif
     <div class="card-body d-none" id="tijelo-filtera"><div class="row g-2">
       <div class="col-md-3"><label class="form-label" for="filter-prioritet">Prioritet</label><div class="plan-multiselect" data-k="prioritet" data-all-label="Svi prioriteti" data-none-label="Nijedan prioritet"><button type="button" class="form-select text-start plan-multiselect-toggle" id="filter-prioritet" aria-expanded="false" aria-controls="filter-prioritet-options">Svi prioriteti</button><div class="plan-multiselect-menu d-none" id="filter-prioritet-options"><div class="form-check border-bottom mb-50"><input class="form-check-input plan-multiselect-all" type="checkbox" id="filter-prioritet-all" checked><label class="form-check-label" for="filter-prioritet-all">Odaberi sve</label></div><div class="plan-multiselect-options">@foreach (($planConfig['priorityOptions'] ?? []) as $priorityOption)<div class="form-check"><input class="form-check-input plan-multiselect-option" type="checkbox" id="filter-prioritet-{{ $loop->index }}" value="{{ $priorityOption['code'] }}" checked><label class="form-check-label" for="filter-prioritet-{{ $loop->index }}">{{ $priorityOption['label'] }}</label></div>@endforeach</div></div></div></div>
       <div class="col-md-3"><label class="form-label" for="plan-boja-redova">Boja redova</label><select class="form-select" id="plan-boja-redova"><option value="none">Bez boje</option><option value="basic">Osnovne</option><option value="all" selected>Sve</option></select></div>
@@ -132,13 +163,13 @@
         <div class="col-md-3"><x-filters.date label="Datum isporuke do" class="f" data-k="grob_date_to" aria-label="Ostali naručitelji datum isporuke do"/></div>
         <div class="col-md-3 d-flex align-items-end"><button id="filter" class="btn btn-primary w-100"><i data-feather="filter" class="me-50"></i>Primijeni filtere</button></div>
       </div></div>
-    <div class="card-body border-top d-none" id="tijelo-kolona-plana">
+    <div class="card-body d-none {{ $filterPreview ? 'plan-columns-popup' : 'border-top' }}" id="tijelo-kolona-plana">
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1"><h5 class="mb-0">Prikazane kolone</h5><button type="button" class="btn btn-outline-secondary btn-sm" id="btn-sve-kolone-plana">Prikaži sve</button></div>
       <div id="production-plan-column-options" class="production-plan-column-options"></div>
     </div>
   </div>
+  @include('content.apps.production.plan-refresh-status', ['timestampId' => 'production-plan-refreshed-at', 'noticeId' => 'production-plan-refresh-notice'])
   <div class="card production-plan-wrapper production-plan-table-overlay-host" id="production-plan-list" tabindex="-1">
-    <div id="production-plan-refresh-notice" class="bg-light-warning border border-warning rounded p-1 d-none m-1 mb-0" role="status" aria-live="polite"><span id="production-plan-refresh-message"></span> <button type="button" class="btn btn-sm btn-outline-warning ms-1" id="production-plan-refresh-retry">Pokušaj ponovo</button></div>
     <div class="production-plan-fullscreen-toolbar"><button type="button" class="btn btn-outline-secondary btn-sm" id="btn-exit-fullscreen-plana"><i data-feather="minimize" class="me-50"></i>Vrati prikaz</button></div>
     <div id="production-plan-loading-overlay" class="production-plan-table-loading-overlay is-visible" role="status" aria-live="polite" aria-hidden="false">
       <div class="production-plan-table-loading-overlay-content"><span class="spinner-border production-plan-table-loading-spinner" aria-hidden="true"></span><span class="production-plan-table-loading-message">Učitavanje plana proizvodnje...</span></div>
@@ -197,6 +228,6 @@
     });
   </script>
   @unless($exportView)
-    <script src="{{ asset('js/scripts/pages/app-production-plan.js?v=155') }}"></script>
+    <script src="{{ asset('js/scripts/pages/app-production-plan.js?v=158') }}"></script>
   @endunless
 @endsection

@@ -1,6 +1,8 @@
 @extends('layouts/contentLayoutMaster')
 
-@section('title', __('profile.title', [], 'bs'))
+@section('title')
+  {{ __('profile.title', [], 'bs') }}@unless($ownProfile) · {{ $user->name }} ({{ $user->username }})@endunless
+@endsection
 
 @section('page-style')
   <style>
@@ -231,15 +233,6 @@
             </ul>
           </div>
         </div>
-        <div class="card">
-          <h4 class="card-header">{{ __('profile.invoices', [], 'bs') }}</h4>
-          <div class="table-responsive">
-            <table class="invoice-table table text-nowrap">
-              <thead><tr><th></th><th>#ID</th><th><i data-feather="trending-up"></i></th><th>{{ __('profile.paid', [], 'bs') }}</th><th>{{ __('profile.issued', [], 'bs') }}</th><th>{{ __('profile.actions', [], 'bs') }}</th></tr></thead>
-              <tbody><tr><td colspan="6" class="text-center text-muted py-2">{{ __('profile.no_invoices', [], 'bs') }}</td></tr></tbody>
-            </table>
-          </div>
-        </div>
       </section>
       <section class="profile-panel" data-profile-panel="security" @if($tab !== 'security') hidden @endif>
         <div class="card">
@@ -263,7 +256,6 @@
             @endif
           </div>
         </div>
-        <div class="card"><div class="card-body"><h4 class="card-title">{{ __('profile.two_factor', [], 'bs') }}</h4><p class="text-muted mb-0">{{ __('profile.unavailable', [], 'bs') }}</p></div></div>
         <div class="card">
           <h4 class="card-header">{{ __('profile.recent_devices', [], 'bs') }}</h4>
           <div class="table-responsive"><table class="table">
@@ -290,16 +282,57 @@
         <div class="card">
           <div class="card-body">
             <h4 class="card-title">{{ __('profile.connected_accounts', [], 'bs') }}</h4>
+            @unless($ownProfile)
+              <p class="text-muted">Veze za račun <strong>{{ $user->username }}</strong>. <a href="{{ route('profile.show', ['tab' => 'connections']) }}">Otvori moje konekcije</a></p>
+            @endunless
             @foreach(['google' => 'google_id', 'apple' => 'apple_id', 'nfc' => 'nfc_card_uid'] as $provider => $attribute)
               @php($linked = filled($user->getAttribute($attribute)))
-              <div class="d-flex justify-content-between border-bottom py-1">
+              @php($hasStatus = array_key_exists($attribute, $user->getAttributes()))
+              <div class="d-flex align-items-center justify-content-between flex-wrap gap-50 border-bottom py-1">
                 <span>{{ __('profile.' . $provider, [], 'bs') }}</span>
-                <span class="badge bg-light-{{ $linked ? 'success' : 'secondary' }}">{{ __('profile.' . ($linked ? 'linked' : 'not_linked'), [], 'bs') }}</span>
+                @if($ownProfile && $user->isEnalogSuperadmin() && !$linked && in_array($provider, ['google', 'apple'], true))
+                  @if($hasStatus && config("services.{$provider}.web_client_id"))
+                    <div data-social-provider="{{ $provider }}" data-link-url="{{ route('profile.social.link', $provider) }}">
+                      <button type="button" class="btn btn-outline-primary btn-sm" aria-label="Poveži {{ __('profile.' . $provider, [], 'bs') }}">Poveži</button>
+                    </div>
+                  @else
+                    <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="collapse"
+                      data-bs-target="#profile-{{ $provider }}-link-notice" aria-expanded="false" aria-controls="profile-{{ $provider }}-link-notice"
+                      aria-label="Poveži {{ __('profile.' . $provider, [], 'bs') }}">
+                      Poveži
+                    </button>
+                    <div class="collapse w-100" id="profile-{{ $provider }}-link-notice">
+                      <p class="text-muted small mb-0">
+                        @if(!$hasStatus)
+                          Povezivanje nije dostupno jer ova baza nema podršku za povezane račune.
+                        @else
+                          Povezivanje s ovim servisom još nije konfigurirano za web.
+                        @endif
+                      </p>
+                    </div>
+                  @endif
+                @elseif(!$hasStatus)
+                  <span class="badge bg-light-secondary">{{ __('profile.unavailable', [], 'bs') }}</span>
+                @else
+                  <span class="badge bg-light-{{ $linked ? 'success' : 'secondary' }}">{{ __('profile.' . ($linked ? 'linked' : 'not_linked'), [], 'bs') }}</span>
+                @endif
               </div>
             @endforeach
+            @php($cncProfile = $user->availableCncProfile())
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-50 border-bottom py-1">
+              <span>CNC ponude</span>
+              @if($cncProfile?->aktivan)
+                <span class="badge bg-light-success">Povezano</span>
+              @elseif($cncProfile)
+                <span class="badge bg-light-warning">Povezano · pristup isključen</span>
+              @else
+                <span class="badge bg-light-secondary">Nije povezano</span>
+              @endif
+            </div>
+            <p id="profile-social-status" class="small text-muted mt-1 mb-0" role="status"></p>
           </div>
         </div>
-        <div class="card"><div class="card-body"><h4 class="card-title">{{ __('profile.social_accounts', [], 'bs') }}</h4><p class="text-muted mb-0">{{ __('profile.unavailable', [], 'bs') }}</p></div></div>
+        @include('content.apps.user.profile-pantheon-account')
       </section>
       </div>
     </div>
@@ -310,6 +343,9 @@
 
 @if($fullProfile)
 @section('page-script')
+@if($ownProfile && $socialChallenge)
+  @include('content.apps.user.profile-social-script')
+@endif
   <script>
     (function () {
       const columns = document.querySelector('.profile-columns--independent');

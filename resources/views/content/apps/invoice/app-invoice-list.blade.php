@@ -41,14 +41,6 @@
     --wo-table-scroll-thumb-border: var(--app-scroll-thumb-border);
   }
 
-  .content-header {
-    margin-top: -6px;
-    margin-bottom: 4px;
-  }
-  .content-header-title {
-    margin-top: 5px;
-  }
-
   .invoice-list-wrapper .card-datatable {
     scrollbar-width: thin;
     scrollbar-color: var(--wo-table-scroll-thumb) var(--wo-table-scroll-track);
@@ -88,22 +80,15 @@
 @section('content')
 <section class="invoice-list-wrapper">
   <!-- Main Title -->
-  <div class="content-header row">
-    <div class="content-header-left col-md-8 col-12 mb-2">
-      <div class="row breadcrumbs-top">
-        <div class="col-12">
-          <h2 class="content-header-title float-start mb-0">Radni nalozi</h2>
-        </div>
-      </div>
-    </div>
-    <div class="content-header-right text-md-end col-md-4 col-12 d-md-block d-none">
+  <x-tables.page-heading title="Radni nalozi" actions-class="d-md-block d-none">
+    <x-slot:actions>
       <div class="mb-1 breadcrumb-right">
         <button type="button" class="btn btn-primary" id="btn-add">
           <i data-feather="plus" class="me-50"></i> Dodaj radni nalog
         </button>
       </div>
-    </div>
-  </div>
+    </x-slot:actions>
+  </x-tables.page-heading>
 
   <!-- Status Cards Section -->
   <div class="row mb-2">

@@ -34,11 +34,6 @@
     --released-doc-scroll-thumb-border: var(--app-scroll-thumb-border);
   }
 
-  .released-material-documents-wrapper .content-header {
-    margin-top: -6px;
-    margin-bottom: 4px;
-  }
-
   .released-doc-filter-actions {
     row-gap: 8px;
   }

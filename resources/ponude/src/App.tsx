@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { cncBasename } from './urls'
 import { AuthProvider } from './auth/AuthContext'
 import RequireAuth from './components/RequireAuth'
 import RequireRole from './components/RequireRole'
@@ -66,7 +67,7 @@ function App() {
   return (
     <AuthProvider>
       <LanguageProvider>
-        <BrowserRouter basename="/ponude">
+        <BrowserRouter basename={cncBasename}>
         <Routes>
           <Route path="/login" element={<Login />} />
 

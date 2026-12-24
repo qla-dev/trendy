@@ -84,6 +84,54 @@ class AuthController extends Controller
         return $this->me($r);
     }
 
+    public function linkProfileMethod(Request $request, string $provider)
+    {
+        $user = $request->user('web');
+        abort_unless($user->isEnalogSuperadmin() && $this->canSignIn($user), 403);
+        abort_unless($user->getConnection()->getSchemaBuilder()->hasColumn($user->getTable(), $provider.'_id'), 503,
+            'Ova baza nema podršku za povezane račune.');
+        $clientId = config("services.{$provider}.web_client_id");
+        abort_unless(is_string($clientId) && $clientId !== '', 503, 'Povezivanje na webu još nije konfigurirano.');
+        $challenge = $request->session()->get('profile.social_challenge');
+        abort_unless(($challenge['user'] ?? null) === $user->getKey() && ($challenge['expires'] ?? 0) >= time(),
+            419, 'Osvježite profil i pokušajte ponovo.');
+
+        $input = $request->validate(['identity_token' => 'required|string|max:8192']);
+        $token = $input['identity_token'];
+        $payload = $provider === 'google'
+            ? $this->verifyGoogleIdToken($token, $clientId)
+            : $this->verifyAppleIdentityToken($token, $clientId);
+        // Read the nonce only after the provider token has been verified.
+        $claims = explode('.', $token)[1] ?? '';
+        $identity = json_decode(base64_decode(strtr($claims, '-_', '+/')), true);
+        abort_unless(is_string($identity['nonce'] ?? null) && hash_equals($challenge['nonce'], $identity['nonce']),
+            401, 'Potvrda povezivanja nije valjana. Osvježite profil i pokušajte ponovo.');
+
+        $this->attachProfileIdentity($user, $provider, $payload['sub']);
+        $request->session()->forget('profile.social_challenge');
+
+        return ApiResponse::ok(['linked' => true]);
+    }
+
+    private function attachProfileIdentity(User $user, string $provider, string $subject): void
+    {
+        $key = $provider.'_id';
+        try {
+            $user->getConnection()->transaction(function () use ($user, $key, $subject) {
+                $account = $user->newQuery()->lockForUpdate()->findOrFail($user->getKey());
+                abort_if($account->{$key} && $account->{$key} !== $subject, 409, 'Račun je već povezan s drugim identitetom.');
+                abort_if($user->newQuery()->where($key, $subject)->whereKeyNot($user->getKey())->exists(),
+                    409, 'Ovaj račun je već povezan s drugim eNalog korisnikom.');
+                $account->update([$key => $subject]);
+            });
+        } catch (\Illuminate\Database\QueryException $exception) {
+            if ($user->newQuery()->where($key, $subject)->whereKeyNot($user->getKey())->exists()) {
+                abort(409, 'Ovaj račun je već povezan s drugim eNalog korisnikom.');
+            }
+            throw $exception;
+        }
+    }
+
     public function linkMethod(Request $r, string $provider)
     {
         abort_unless(in_array($provider, ['google', 'apple'], true), 404);
@@ -158,7 +206,7 @@ class AuthController extends Controller
         return $this->authenticateSocial($r, 'google_id', $payload['sub'], $payload['email']);
     }
 
-    private function verifyGoogleIdToken(string $idToken): array
+    private function verifyGoogleIdToken(string $idToken, ?string $clientId = null): array
     {
         $res = Http::get('https://oauth2.googleapis.com/tokeninfo', ['id_token' => $idToken]);
         if ($res->failed()) {
@@ -166,7 +214,7 @@ class AuthController extends Controller
         }
 
         $data = $res->json();
-        $clientIds = config('services.google.client_ids', []);
+        $clientIds = $clientId === null ? config('services.google.client_ids', []) : [$clientId];
         if (! in_array($data['aud'] ?? '', $clientIds, true)) {
             abort(401, 'Google token audience mismatch.');
         }
@@ -231,7 +279,7 @@ class AuthController extends Controller
         }
     }
 
-    private function verifyAppleIdentityToken(string $jwt): array
+    private function verifyAppleIdentityToken(string $jwt, ?string $clientId = null): array
     {
         $parts = explode('.', $jwt);
         if (count($parts) !== 3) {
@@ -262,7 +310,7 @@ class AuthController extends Controller
         if (($payload['iss'] ?? '') !== 'https://appleid.apple.com') {
             abort(401, 'Apple token issuer mismatch.');
         }
-        $clientIds = config('services.apple.client_ids', []);
+        $clientIds = $clientId === null ? config('services.apple.client_ids', []) : [$clientId];
         if (! in_array($payload['aud'] ?? '', $clientIds, true)) {
             abort(401, 'Apple token audience mismatch.');
         }

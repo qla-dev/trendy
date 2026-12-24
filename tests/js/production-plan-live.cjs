@@ -111,5 +111,7 @@ lifecycle.pageshow({ originalEvent: { persisted: true } }); finish();
 assert.equal(intervals().length, 1);
 console.log('Polling resumes after history/tab restoration, reports failures, retries, recovers and keeps pagination.');
 const view = fs.readFileSync('resources/views/content/apps/production/app-production-plan.blade.php', 'utf8');
-const noticeClasses = view.match(/id="production-plan-refresh-notice" class="([^"]+)"/)[1].split(/\s+/);
+assert.match(view, /'noticeId' => 'production-plan-refresh-notice'/);
+const statusView = fs.readFileSync('resources/views/content/apps/production/plan-refresh-status.blade.php', 'utf8');
+const noticeClasses = statusView.match(/id="\{\{ \$noticeId \}\}" class="([^"]+)"/)[1].split(/\s+/);
 assert(!noticeClasses.includes('alert'), 'The layout automatically removes .alert nodes after 5 seconds; polling notice must persist');

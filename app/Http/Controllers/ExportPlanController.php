@@ -17,12 +17,44 @@ class ExportPlanController extends Controller
     public function data(Request $request, ExportPlanService $plan): JsonResponse
     {
         abort_if($request->user()->getRole() === 'supplier', 403);
-        $filters = $request->validate(['customer' => 'nullable|string|max:100', 'order' => 'nullable|string|max:100', 'product' => 'nullable|string|max:100',
+        $filters = $this->filters($request);
+        return $this->respond(fn () => $plan->overview($filters) + ['can_pack' => $plan->canPack($request->user()), 'actor_id' => (int) $request->user()->id]);
+    }
+
+    private function filters(Request $request): array
+    {
+        return $request->validate(['customer' => 'nullable|string|max:100', 'order' => 'nullable|string|max:100', 'product' => 'nullable|string|max:100',
             'document' => 'nullable|string|max:100', 'rn' => 'nullable|string|max:30', 'date_from' => 'nullable|date_format:Y-m-d', 'date_to' => 'nullable|date_format:Y-m-d',
             'status' => 'nullable|in:waiting,ready,packing,ready_to_close,closed,shipped,review', 'provider' => 'nullable|integer|min:1', 'late_only' => 'nullable|boolean',
             'group' => 'nullable|in:none,customer,deadline,order', 'page' => 'nullable|integer|min:1', 'include_shipped' => 'nullable|boolean',
             'search' => 'nullable|string|max:100', 'per_page' => 'nullable|integer|in:10,25,50']);
-        return $this->respond(fn () => $plan->overview($filters) + ['can_pack' => $plan->canPack($request->user()), 'actor_id' => (int) $request->user()->id]);
+    }
+
+    public function export(Request $request, ExportPlanService $plan)
+    {
+        abort_unless($request->user()->isEnalogSuperadmin(), 403);
+        $filters = $this->filters($request);
+        $options = $request->validate(['scope' => 'required|in:filtered,all', 'include_filter_summary' => 'nullable|boolean']);
+        $filters = $options['scope'] === 'all' ? ['include_shipped' => true] : $filters;
+        $rows = $plan->overview($filters, true)['rows'];
+        $escape = fn ($value) => htmlspecialchars((string) ($value ?? ''), ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $rowXml = function (array $values) use ($escape) {
+            return '<Row>'.implode('', array_map(fn ($value) => '<Cell><Data ss:Type="String">'.$escape($value).'</Data></Cell>', $values)).'</Row>';
+        };
+        $xml = '<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>'
+            .'<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Plan izvoza"><Table>';
+        if ($request->boolean('include_filter_summary')) {
+            $xml .= $rowXml(['Filteri', $options['scope'] === 'all' ? 'Kompletan plan' : json_encode(array_filter($filters), JSON_UNESCAPED_UNICODE)]);
+        }
+        $xml .= $rowXml(['Narudžba', 'Pozicija', 'Dokument kupca', 'Naručitelj', 'Šifra', 'Proizvod', 'Traženo', 'Jedinica', 'Spremno ukupno', 'Zapakovano', 'Otpremljeno', 'Broj paketa', 'Rok isporuke', 'Status', 'Razlog']);
+        foreach ($rows as $row) {
+            $xml .= $rowXml(array_map(fn ($key) => $row[$key] ?? '', ['order_number', 'position', 'customer_document', 'customer', 'code', 'name', 'required_quantity', 'unit', 'ready_quantity', 'packed_quantity', 'dispatched_quantity', 'native_package_quantity', 'deadline', 'status', 'waiting_reason']));
+        }
+        return response($xml.'</Table></Worksheet></Workbook>', 200, [
+            'Content-Type' => 'application/vnd.ms-excel; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="plan-izvoza-'.now()->format('Y-m-d-His').'.xls"',
+            'Cache-Control' => 'no-store',
+        ]);
     }
 
     public function update(Request $request, ExportPackingService $packing): JsonResponse

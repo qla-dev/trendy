@@ -37,15 +37,6 @@
   ];
 @endphp
 <style>
-  .content-header {
-    margin-top: -6px;
-    margin-bottom: 4px;
-  }
-
-  .content-header-title {
-    margin-top: 5px;
-  }
-
   .material-header-actions {
     display: inline-flex;
     align-items: center;

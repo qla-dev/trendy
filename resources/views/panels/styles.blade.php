@@ -207,6 +207,11 @@
   }
 
   /* Shared layout for operational lists, including DataTables and server-rendered lists. */
+  .content-wrapper:has(.app-list-filter) .content-header {
+    margin-top: -6px;
+    margin-bottom: 4px;
+  }
+  .content-wrapper:has(.app-list-filter) .content-header-title { margin-top: 5px; }
   .app-list-filter { margin-bottom: 1.5rem; }
   .app-list-filter-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
   .app-list-filter-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1.5rem; }
@@ -221,7 +226,7 @@
   .dataTables_wrapper:has(.app-list-table) > .row:first-child :is(.dataTables_length, .dataTables_filter) label { margin-block: 0; }
   table.app-list-table.dataTable { margin-top: 0 !important; }
   .app-list-table.table > :not(caption) > * > * { padding: .72rem 1.5rem; vertical-align: middle; }
-  .app-list-table tbody tr:not(.ep-group) { height: calc(38px + 1.44rem + 1px); }
+  .app-list-table tbody tr:not(.ep-group) { height: calc(38px + 1.44rem + 2px); }
   .app-list-table.table tbody tr:hover > * { background-color: #f8f8fc; }
   .app-list-table.table :is(.wo-invoice-list-action-col, .order-linkage-actions-cell, .material-actions-cell, .released-doc-action-cell, .app-list-actions) {
     position: sticky; right: 0; z-index: 2; text-align: center !important;
@@ -413,3 +418,7 @@
   .nav-align-top > .nav.nav-tabs .nav-item { flex: 0 0 auto; }
   .nav-align-top > .nav.nav-tabs .nav-link { white-space: nowrap; }
 </style>
+
+@if(auth()->user()?->isEnalogSuperadmin())
+  <x-tables.typography />
+@endif

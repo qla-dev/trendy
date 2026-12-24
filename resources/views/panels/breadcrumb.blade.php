@@ -24,35 +24,11 @@
       </div>
     </div>
   </div>
-  <div class="content-header-right text-md-end col-md-3 col-12 d-md-block d-none">
-    <div class="mb-1 breadcrumb-right">
-      @hasSection('content_header_right')
+  @hasSection('content_header_right')
+    <div class="content-header-right text-md-end col-md-3 col-12 d-md-block d-none">
+      <div class="mb-1 breadcrumb-right">
         @yield('content_header_right')
-      @elseif (!request()->routeIs('app-procurement*', 'supplier.*', 'profile.show'))
-        <div class="dropdown">
-          <button class="btn-icon btn btn-primary btn-round btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-            <i data-feather="grid"></i>
-          </button>
-          <div class="dropdown-menu dropdown-menu-end">
-            <a class="dropdown-item" href="{{url('/inventory/soon')}}">
-              <i class="me-1" data-feather="check-square"></i>
-              <span class="align-middle">Todo</span>
-            </a>
-            <a class="dropdown-item" href="{{url('/inventory/soon')}}">
-              <i class="me-1" data-feather="message-square"></i>
-              <span class="align-middle">Chat</span>
-            </a>
-            <a class="dropdown-item" href="{{url('/inventory/soon')}}">
-              <i class="me-1" data-feather="mail"></i>
-              <span class="align-middle">Email</span>
-            </a>
-            <a class="dropdown-item" href="{{url('app/calendar')}}">
-              <i class="me-1" data-feather="calendar"></i>
-              <span class="align-middle">Kalendar</span>
-            </a>
-          </div>
-        </div>
-      @endif
+      </div>
     </div>
-  </div>
+  @endif
 </div>

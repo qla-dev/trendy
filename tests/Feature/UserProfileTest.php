@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\PantheonUserLinks;
+use App\Services\Production\PantheonProductionSource;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
@@ -54,6 +57,85 @@ class UserProfileTest extends TestCase
         $this->assertSame('user', $user->fresh()->role);
         $this->assertSame('worker@example.test', $user->fresh()->email);
         $this->get(route('app-user-view-account', $other->id))->assertForbidden();
+    }
+
+    public function test_web_google_link_requires_the_profile_challenge_and_cannot_take_another_users_identity(): void
+    {
+        config(['services.google.web_client_id' => 'enalog-web']);
+        $user = $this->user('qla.dev', 'admin');
+        $other = $this->user('other');
+        $nonce = 'profile-nonce';
+        $token = fn (string $value) => 'header.'.base64_encode(json_encode(['nonce' => $value])).'.signature';
+        $url = route('profile.social.link', 'google');
+        $this->actingAs($user)->withSession([
+            'profile.social_challenge' => ['user' => $user->id, 'nonce' => $nonce, 'expires' => time() + 300],
+        ]);
+        Http::fake(['https://oauth2.googleapis.com/tokeninfo*' => Http::response([
+            'aud' => 'enalog-web', 'sub' => 'google-subject', 'email' => 'different@example.test',
+            'email_verified' => true, 'exp' => time() + 300,
+        ])]);
+
+        $this->actingAs($other)->postJson($url, ['identity_token' => $token($nonce)])->assertForbidden();
+        $this->actingAs($user);
+        $this->postJson($url, ['identity_token' => $token('wrong')])->assertUnauthorized();
+        $this->assertNull($user->fresh()->google_id);
+        $other->update(['google_id' => 'google-subject']);
+        $this->postJson($url, ['identity_token' => $token($nonce)])->assertConflict();
+        $other->update(['google_id' => null]);
+        $this->postJson($url, ['identity_token' => $token($nonce)])->assertOk();
+        $this->assertSame('google-subject', $user->fresh()->google_id);
+        $this->assertSame('qla.dev@example.test', $user->fresh()->email);
+        $this->assertNull($other->fresh()->google_id);
+    }
+
+    public function test_only_superadmin_can_manually_link_pantheon_without_overwriting_an_existing_automatic_match(): void
+    {
+        $admin = $this->user('qla.dev', 'admin');
+        $existing = $this->user('admin', 'admin');
+        $existing->update(['name' => 'Lejla Krnjić']);
+        $worker = $this->user('worker');
+        $database = DB::connection('mysql');
+        $accounts = collect([(object) ['anUserId' => 57, 'acUserId' => 'TREN_LEK', 'acTitle' => 'Lejla Krnjić']]);
+        $this->mock(PantheonProductionSource::class)->shouldReceive('connection')->andReturn($database);
+        $links = $this->partialMock(PantheonUserLinks::class);
+        $links->shouldReceive('activeUsers')->with($database)->andReturn($accounts);
+        $links->shouldReceive('manual')->andReturn(null);
+        $links->shouldReceive('save')->once()->with($database, \Mockery::on(fn ($user) => $user->is($worker)), 57);
+
+        $workerUrl = route('profile.pantheon.account', $worker);
+        $existingUrl = route('profile.pantheon.account', $existing);
+        $this->actingAs($worker)->putJson($workerUrl, ['pantheon_user_id' => 57])->assertForbidden();
+        $this->actingAs($admin)->getJson($existingUrl)->assertOk()
+            ->assertJsonPath('linked.id', 57)->assertJsonPath('automatic', true)->assertJsonPath('editable', false);
+        $this->putJson($existingUrl, ['pantheon_user_id' => 57])->assertConflict();
+        $this->putJson($workerUrl, ['pantheon_user_id' => 999])->assertUnprocessable();
+        $this->putJson($workerUrl, ['pantheon_user_id' => 57])->assertNoContent();
+    }
+
+    public function test_cnc_access_can_be_granted_and_disabled_only_by_a_manager_without_replacing_the_profile(): void
+    {
+        DB::connection('mysql')->statement('CREATE TABLE cnc_users (id INTEGER PRIMARY KEY, enalog_user_id INTEGER UNIQUE, ime_prezime TEXT, email TEXT, password TEXT, role TEXT, aktivan INTEGER, permissions TEXT, created_at TEXT, updated_at TEXT)');
+        $manager = $this->user('qla.dev', 'admin');
+        $regularAdmin = $this->user('team-admin', 'admin');
+        $worker = $this->user('worker');
+        $url = route('app-user-permissions.update', $worker);
+
+        $this->actingAs($worker)->get(route('profile.show'))->assertOk()->assertDontSee('href="/ponude/"', false);
+        $this->put($url, ['enabled' => '1'])->assertForbidden();
+        $this->actingAs($manager)->put(route('app-user-permissions.update', $manager), ['enabled' => '1'])->assertForbidden();
+        $this->actingAs($regularAdmin)->put($url, ['enabled' => '1'])->assertRedirect(route('app-user-permissions', $worker));
+        $profile = $worker->fresh()->cncProfile()->firstOrFail();
+        $this->assertTrue($profile->aktivan);
+        $this->assertSame(['quotes' => ['view' => true]], $profile->permissions);
+
+        $this->actingAs($worker->fresh())->get(route('profile.show'))->assertOk()->assertSee('href="/ponude/"', false);
+        $this->get(route('cnc.entry'))->assertRedirect(url('ponude').'/');
+        $this->actingAs($manager)->put($url, ['enabled' => '0'])->assertRedirect(route('app-user-permissions', $worker));
+        $this->assertFalse($profile->fresh()->aktivan);
+        $this->assertSame($profile->id, $worker->fresh()->cncProfile()->first()->id);
+        $this->actingAs($worker->fresh())->get(route('profile.show', ['tab' => 'connections']))
+            ->assertOk()->assertSee('Povezano · pristup isključen')->assertDontSee('href="/ponude/"', false);
+        $this->get(route('cnc.entry'))->assertForbidden();
     }
 
     public function test_admin_views_only_basic_selected_user_profile(): void

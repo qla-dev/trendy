@@ -162,6 +162,10 @@ $(function () {
               '" class="btn btn-sm app-table-action-btn app-table-action-btn--info" data-bs-toggle="tooltip" data-bs-placement="top" title="Pregled korisnika" aria-label="Pregled korisnika">' +
               feather.icons['eye'].toSvg({ class: 'font-small-4' }) +
               '</a>' +
+              (full[6]
+                ? '<a href="' + dtUserTable.attr('data-permissions-url') + '/' + encodeURIComponent(full[5]) + '/permisije" class="btn btn-sm app-table-action-btn app-table-action-btn--primary" data-bs-toggle="tooltip" title="Permisije korisnika" aria-label="Permisije korisnika">' +
+                  feather.icons.settings.toSvg({ class: 'font-small-4' }) + '</a>'
+                : '') +
               '<button type="button" class="btn btn-sm app-table-action-btn app-table-action-btn--danger" data-bs-toggle="tooltip" data-bs-placement="top" title="Obriši korisnika" aria-label="Obriši korisnika" onclick="deleteUser(' +
               full[5] +
               ')">' +

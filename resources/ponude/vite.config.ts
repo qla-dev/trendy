@@ -4,7 +4,7 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react()],
-  base: '/ponude/',
+  base: './',
   build: {
     outDir: path.resolve(__dirname, '../../public/ponude'),
     emptyOutDir: true,

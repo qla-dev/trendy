@@ -133,7 +133,16 @@ class MenuServiceProvider extends ServiceProvider
             } elseif (!in_array($cncSlug, array_column($verticalMenuCopy->menu, 'slug'), true)) {
                 foreach ($verticalMenuData->menu as $item) {
                     if (($item->slug ?? '') === $cncSlug) {
-                        $verticalMenuCopy->menu[] = $item;
+                        array_unshift($verticalMenuCopy->menu, clone $item);
+                        break;
+                    }
+                }
+            }
+            $basePath = request()->getBasePath();
+            if ($hasCnc && $basePath !== '') {
+                foreach ($verticalMenuCopy->menu as $item) {
+                    if (($item->slug ?? '') === $cncSlug) {
+                        $item->rawUrl = $basePath.'/cnc-ulaz';
                         break;
                     }
                 }

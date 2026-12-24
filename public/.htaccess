@@ -20,6 +20,10 @@
     # Serve the slash URL from Laravel instead of the physical directory.
     RewriteRule ^alkus/$ index.php [END]
 
+    # Installations in a subdirectory need a Laravel-rendered asset base.
+    RewriteCond %{REQUEST_URI} !^/ponude/?$ [NC]
+    RewriteRule ^ponude/?$ index.php [END]
+
     # Redirect Trailing Slashes If Not A Folder...
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_URI} (.+)/$

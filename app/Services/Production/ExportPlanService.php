@@ -15,13 +15,13 @@ class ExportPlanService
         return !$user->hasRole(User::ROLE_SUPPLIER) && ($user->isAdmin() || $user->hasRole(User::ROLE_PROIZVODNJA) || app(ProcurementAccess::class)->can($user, 'receive'));
     }
 
-    public function overview(array $filters): array
+    public function overview(array $filters, bool $allRows = false): array
     {
         $limit = (int) ($filters['per_page'] ?? 50);
         $needsProjection = !empty($filters['status']) || !empty($filters['late_only'])
             || !empty($filters['rn']) || !empty($filters['provider']);
         $state = $this->store->read();
-        if ($needsProjection) {
+        if ($needsProjection || $allRows) {
             $positions = $this->source->positions($filters);
         } else {
             ['positions' => $positions, 'total' => $total, 'page' => $page] = $this->source->page($filters, $limit);
@@ -38,7 +38,10 @@ class ExportPlanService
             $rows[] = $row;
         }
         $group = $filters['group'] ?? 'none';
-        if ($needsProjection) {
+        if ($allRows) {
+            $total = count($rows);
+            $page = 1;
+        } elseif ($needsProjection) {
             $total = count($rows);
             $page = min(max(1, (int) ($filters['page'] ?? 1)), max(1, (int) ceil($total / $limit)));
             $rows = array_slice($rows, ($page - 1) * $limit, $limit);

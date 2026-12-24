@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\PantheonUserLinks;
+use App\Services\Production\PantheonProductionSource;
 use App\Support\CustomRoles;
 use App\Support\UserDeviceHistory;
 use Illuminate\Http\Request;
@@ -27,14 +29,16 @@ class UserController extends Controller
         $canManageRoles = auth()->user()->canManageRoles();
         
         // Prepare data for DataTables
-        $usersData = $users->map(function($user) {
+        $viewer = auth()->user();
+        $usersData = $users->map(function($user) use ($viewer) {
             return [
                 $user->name,
                 $user->username,
                 trim((string) ($user->email ?? '')) !== '' ? $user->email : '-',
                 $user->role,
                 $user->created_at?->format('d.m.Y') ?? '-',
-                $user->id // for actions
+                $user->id,
+                $viewer->canManageCncAccess() && !$viewer->is($user) && !$user->isEnalogSuperadmin() && !$user->hasRole(User::ROLE_SUPPLIER),
             ];
         });
         
@@ -245,6 +249,42 @@ class UserController extends Controller
         return redirect()->route('profile.show')->with('success', __('profile.saved', [], 'bs'));
     }
 
+    public function pantheonProfile(Request $request, string $id, PantheonProductionSource $source, PantheonUserLinks $links)
+    {
+        $viewer = $request->user('web');
+        $canEdit = $viewer->isEnalogSuperadmin();
+        abort_unless($canEdit || (string) $viewer->getKey() === $id, 403);
+        $user = $this->enalogUser($id);
+        $database = $source->connection();
+        $accounts = $links->activeUsers($database);
+        $automatic = $links->automatic($user, $accounts);
+        $manual = $links->manual($database, $user);
+        $account = $accounts->first(fn ($row) => (int) $row->anUserId === ($automatic ?? $manual));
+        $format = fn ($row) => ['id' => (int) $row->anUserId, 'name' => trim((string) $row->acTitle), 'username' => trim((string) $row->acUserId)];
+
+        return response()->json([
+            'linked' => $account ? $format($account) : null,
+            'automatic' => $automatic !== null,
+            'editable' => $canEdit && $automatic === null,
+            'accounts' => $canEdit && $automatic === null ? $accounts->map($format)->values() : [],
+        ]);
+    }
+
+    public function updatePantheonProfile(Request $request, string $id, PantheonProductionSource $source, PantheonUserLinks $links)
+    {
+        $viewer = $request->user('web');
+        abort_unless($viewer->isEnalogSuperadmin(), 403);
+        $user = $this->enalogUser($id);
+        $accountId = (int) $request->validate(['pantheon_user_id' => 'required|integer|min:1'])['pantheon_user_id'];
+        $database = $source->connection();
+        $accounts = $links->activeUsers($database);
+        abort_if($links->automatic($user, $accounts) !== null, 409, 'Račun je već automatski povezan.');
+        abort_unless($accounts->contains(fn ($row) => (int) $row->anUserId === $accountId), 422, 'Odaberite aktivnog Pantheon korisnika.');
+        $links->save($database, $user, $accountId);
+
+        return response()->noContent();
+    }
+
     private function renderProfile(User $user, bool $ownProfile)
     {
         $roleOptions = $ownProfile
@@ -262,7 +302,16 @@ class UserController extends Controller
         abort_unless(in_array($tab, ['account', 'security', 'notifications', 'connections'], true), 404);
         abort_if(!$fullProfile && $tab !== 'account', 403);
         $recentDevices = $fullProfile ? app(UserDeviceHistory::class)->recent($user) : [];
-        return view('content.apps.user.app-user-view-account', compact('user', 'roleOptions', 'canManageRoles', 'ownProfile', 'fullProfile', 'tab', 'recentDevices'));
+        $socialChallenge = null;
+        if ($ownProfile && $user->isEnalogSuperadmin() && (config('services.google.web_client_id') || config('services.apple.web_client_id'))) {
+            $challenge = session('profile.social_challenge');
+            if (($challenge['user'] ?? null) !== $user->getKey() || ($challenge['expires'] ?? 0) <= time()) {
+                $challenge = ['user' => $user->getKey(), 'nonce' => \Illuminate\Support\Str::random(48), 'expires' => time() + 900];
+                session()->put('profile.social_challenge', $challenge);
+            }
+            $socialChallenge = $challenge['nonce'];
+        }
+        return view('content.apps.user.app-user-view-account', compact('user', 'roleOptions', 'canManageRoles', 'ownProfile', 'fullProfile', 'tab', 'recentDevices', 'socialChallenge'));
     }
 
     private function enalogUser(string $id): User

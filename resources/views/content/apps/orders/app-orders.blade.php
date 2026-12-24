@@ -23,15 +23,6 @@
 
 @section('page-style')
 <style>
-  .content-header {
-    margin-top: -6px;
-    margin-bottom: 4px;
-  }
-
-  .content-header-title {
-    margin-top: 5px;
-  }
-
   .order-linkage-wrapper {
     --wo-table-scroll-track: var(--app-scroll-track);
     --wo-table-scroll-thumb: var(--app-scroll-thumb-flat);

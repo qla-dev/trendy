@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react"
 import { api } from "../api"
+import { enalogUrl } from "../urls"
 import { normalizePermissions, type UserPermissions, type UserRole } from "./permissions"
 
 export type { UserRole, UserPermissions } from "./permissions"
@@ -69,7 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await api.post('/auth/logout')
     setProfile(null)
-    window.location.replace('/auth/login')
+    window.location.replace(enalogUrl('auth/login'))
   }, [])
 
   const value = useMemo(() => ({ profile, loading, error, logout }), [profile, loading, error, logout])

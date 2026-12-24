@@ -170,7 +170,7 @@
       <h4 class="card-title">Lista Korisnika</h4>
     </div>
     <div class="card-datatable table-responsive pt-0">
-      <table class="user-list-table table" data-profile-url="{{ url('app/user/view/account') }}">
+      <table class="user-list-table table" data-profile-url="{{ url('app/user/view/account') }}" data-permissions-url="{{ url('app/user') }}">
         <thead class="table-light">
           <tr>
             <th>Avatar</th>
@@ -325,7 +325,7 @@
 
 @section('page-script')
   {{-- Page js files --}}
-  <script src="{{ asset(mix('js/scripts/pages/app-user-list.js')) }}?v=6"></script>
+  <script src="{{ asset(mix('js/scripts/pages/app-user-list.js')) }}?v=7"></script>
   <script>
     function deleteUser(userId) {
       if (confirm('Da li ste sigurni da želite obrisati ovog korisnika? Ova akcija se ne može poništiti.')) {

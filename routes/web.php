@@ -57,17 +57,30 @@ foreach (['about', 'privacy', 'terms', 'support', 'delete-account'] as $page) {
 require __DIR__ . '/cnc.php';
 
 Route::get('ponude/{any?}', function () {
-    return \Illuminate\Support\Facades\File::get(public_path('ponude/index.html'));
+    $html = \Illuminate\Support\Facades\File::get(public_path('ponude/index.html'));
+    $base = '<base href="'.e(url('ponude').'/').'">';
+
+    return str_replace('<head>', '<head>'.$base, $html);
 })->where('any', '.*');
 
 Route::middleware('auth:web')->group(function () {
     Route::get('moj-profil', [UserController::class, 'profile'])->name('profile.show');
     Route::put('moj-profil', [UserController::class, 'updateProfile'])->name('profile.update');
+    Route::post('moj-profil/povezivanje/{provider}', [\App\Http\Controllers\Api\AuthController::class, 'linkProfileMethod'])
+        ->whereIn('provider', ['google', 'apple'])->middleware('throttle:10,1')->name('profile.social.link');
     Route::post('moj-profil/pantheon', [AuthenticationController::class, 'changePantheonDatabase'])
         ->name('profile.pantheon');
+    Route::get('profil/{id}/pantheon-racun', [UserController::class, 'pantheonProfile'])->whereNumber('id')->name('profile.pantheon.account');
+    Route::put('profil/{id}/pantheon-racun', [UserController::class, 'updatePantheonProfile'])->whereNumber('id')->name('profile.pantheon.account.update');
     Route::post('moj-profil/lozinka', [AuthenticationController::class, 'changeProfilePassword'])
         ->middleware('throttle:6,1')->name('profile.password');
-    Route::get('cnc-ulaz', fn () => redirect('/ponude/'))->name('cnc.entry');
+    Route::get('cnc-ulaz', function (\Illuminate\Http\Request $request) {
+        $user = $request->user();
+        abort_unless($user->canAccessApplication('enalog') && !$user->hasRole(\App\Models\User::ROLE_SUPPLIER)
+            && $user->availableCncProfile()?->aktivan, 403);
+
+        return redirect()->away(url('ponude').'/');
+    })->name('cnc.entry');
     Route::get('supplier/procurement', [\App\Http\Controllers\SupplierProcurementController::class,'index'])->name('supplier.index');
     Route::get('supplier/procurement/{id}', [\App\Http\Controllers\SupplierProcurementController::class,'show'])->name('supplier.show');
     Route::post('supplier/procurement/{id}/event', [\App\Http\Controllers\SupplierProcurementController::class,'event'])->name('supplier.event');
@@ -205,6 +218,7 @@ Route::middleware('auth:web')->group(function () {
         Route::get('production/plan', [ProductionPlanController::class, 'index'])->name('app-production-plan');
         Route::middleware('can:vedo-preview')->group(function () {
             Route::get('production/plan/export-plan/data', [\App\Http\Controllers\ExportPlanController::class, 'data'])->name('app-export-plan-data');
+            Route::get('production/plan/export-plan/excel', [\App\Http\Controllers\ExportPlanController::class, 'export'])->name('app-export-plan-excel');
             Route::post('production/plan/export-plan/packing', [\App\Http\Controllers\ExportPlanController::class, 'update'])->name('app-export-plan-packing');
         });
         Route::get('production/plan/data', [ProductionPlanController::class, 'data'])->name('app-production-plan-data');
@@ -272,6 +286,10 @@ Route::middleware('auth:web')->group(function () {
         Route::get('access-roles', [AppsController::class, 'access_roles'])->name('app-access-roles');
         Route::get('access-permission', [AppsController::class, 'access_permission'])->name('app-access-permission');
         Route::get('user/list', [UserController::class, 'index'])->name('app-user-list');
+        Route::get('user/{user}/permisije', [\App\Http\Controllers\Cnc\CncPermissionsController::class, 'edit'])
+            ->whereNumber('user')->name('app-user-permissions');
+        Route::put('user/{user}/permisije', [\App\Http\Controllers\Cnc\CncPermissionsController::class, 'update'])
+            ->whereNumber('user')->name('app-user-permissions.update');
         Route::get('roles', [CustomRoleController::class, 'index'])->name('app-role-list');
         Route::post('user/roles', [CustomRoleController::class, 'store'])->name('app-user-roles-store');
         Route::put('roles/{key}', [CustomRoleController::class, 'update'])->name('app-role-update');
