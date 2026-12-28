@@ -661,6 +661,7 @@
    ========================================================= */
 .quote-page-header {
   align-items: center;
+  flex-wrap: wrap;
   gap: 24px;
   padding: 4px 0 22px;
   margin-bottom: 0;
@@ -700,6 +701,7 @@
 
 .quote-page-header .page-header-actions {
   align-self: center;
+  max-width: 100%;
   gap: 9px;
 }
 

@@ -1,5 +1,7 @@
 export interface QuoteExportCostSource {
   quantity?: unknown
+  calculationMode?: string
+  machineOperations?: Array<{ programmingSeriesCost?: unknown; setupSeriesCost?: unknown }>
   programmingMinutes?: unknown
   programmingHourlyRate?: unknown
   pricingSnapshot?: { programmingHourlyRate?: unknown } | null
@@ -78,7 +80,12 @@ export function getQuoteExportCostBreakdown(
     ? rawMarginPerPiece
     : (finiteNumber(position.sellingPricePerPiece) ?? 0) - totalCostPerPiece
 
-  const rustCostTotal = programmingSeriesCost + setupSeriesCost
+  const savedOperations = position.calculationMode === "operations" ? position.machineOperations : undefined
+  const rustCostTotal = savedOperations?.length
+    ? savedOperations.reduce((sum, operation) =>
+        sum + Math.max(0, finiteNumber(operation.programmingSeriesCost) ?? 0)
+          + Math.max(0, finiteNumber(operation.setupSeriesCost) ?? 0), 0)
+    : programmingSeriesCost + setupSeriesCost
   const rustCostSharePerPiece = rustCostTotal / quantity
 
   return {

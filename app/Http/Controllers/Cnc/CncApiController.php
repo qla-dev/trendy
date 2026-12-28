@@ -603,8 +603,9 @@ class CncApiController extends Controller
     private function createQuotePositions(CncQuote $quote, array $positions): void
     {
         foreach ($positions as $attributes) {
-            $position = $quote->positions()->make($attributes);
+            $position = $quote->positions()->make(Arr::except($attributes, ['comment', 'calculation_details']));
             $position->comment = $attributes['comment'] ?? '';
+            $position->calculation_details = $attributes['calculation_details'] ?? [];
             $position->save();
         }
     }
@@ -710,7 +711,7 @@ class CncApiController extends Controller
                 $duplicate = $items->contains(fn (array $item) => $item['id'] !== $entryId
                     && mb_strtolower($item['naziv']) === mb_strtolower($entry['naziv']));
                 if ($duplicate) {
-                    throw ValidationException::withMessages(['naziv' => 'Operacija s tim nazivom veæ postoji.']);
+                    throw ValidationException::withMessages(['naziv' => 'Operacija s tim nazivom veÄ‡ postoji.']);
                 }
                 $items->put($entryId, $entry);
             }
