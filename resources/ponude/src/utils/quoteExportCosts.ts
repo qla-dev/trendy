@@ -75,19 +75,16 @@ export function getQuoteExportCostBreakdown(
     ? finiteNumber(position.marginValuePerPiece) ?? finiteNumber(position.marginAmount)
     : finiteNumber(tierMarginValuePerPiece)
   const marginPerPiece = rawMarginPerPiece !== null
-    ? Math.max(0, rawMarginPerPiece)
-    : Math.max(
-        0,
-        (finiteNumber(position.sellingPricePerPiece) ?? 0) - totalCostPerPiece,
-      )
+    ? rawMarginPerPiece
+    : (finiteNumber(position.sellingPricePerPiece) ?? 0) - totalCostPerPiece
 
   const rustCostTotal = programmingSeriesCost + setupSeriesCost
   const rustCostSharePerPiece = rustCostTotal / quantity
 
   return {
     rustCostTotal,
-    // The margin is intentionally allocated to Stückkosten so that the
-    // customer's unit price remains equal to the application's saved selling price.
+    // The net margin after any discount is allocated to Stückkosten so the
+    // exported component prices still sum to the saved selling price.
     stuckCostPerPiece: totalCostPerPiece - rustCostSharePerPiece + marginPerPiece,
   }
 }

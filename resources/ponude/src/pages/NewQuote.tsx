@@ -28,7 +28,13 @@ import {
   addPosition as addPositionToDatabase,
   getPositionByCode,
   updatePosition as updatePositionInDatabase,
+  type PositionDrawing,
 } from "../services/positions"
+import {
+  getPositionDrawingDownloadUrl,
+  PositionDrawingUploadError,
+  uploadPositionDrawing as uploadPositionDrawingFile,
+} from "../services/positionDrawings"
 
 import {
   getSurfaceProtections,
@@ -68,6 +74,10 @@ import {
   INITIAL_MACHINES,
   type MachineRecord,
 } from "../services/machines"
+import {
+  getMachiningOperations,
+  type MachiningOperation,
+} from "../services/machiningOperations"
 import {
   deleteQuoteDraft,
   getQuoteDraft,
@@ -192,11 +202,18 @@ type Position = {
   code: string
   name: string
   comment: string
+  drawing?: PositionDrawing
   quantity: number
+  calculationMode?: "single" | "operations"
+  machineOperations?: PositionOperation[]
   /** Marža za ovu poziciju; undefined nasljeđuje staru/globalnu zadanu vrijednost. */
   marginPercent?: number
+  marginPercentOverride?: boolean
+  /** Procentualni popust primijenjen na prodajnu cijenu nakon obračuna marže. */
+  discountPercent?: number
   /** Transport se podešava nezavisno za svaku poziciju. */
   transportIncluded?: boolean
+  transportIncludedOverride?: boolean
   transportPricePerKg?: number
   /** Dodatne količine za ovu poziciju kada se koriste pojedinačni Staffelpreise. */
   staffelQuantityText: string
@@ -252,6 +269,20 @@ type Position = {
   inspectionCostSeries: number
 }
 
+type PositionOperation = {
+  id: string
+  operationId: string
+  operationName: string
+  machine: string
+  machineName?: string
+  programmingMinutes: number
+  setupMinutes: number
+  machiningMinutes: number
+  machineProgrammingRate?: number
+  machineSetupRate?: number
+  machineMachiningRate?: number
+}
+
 type Material = {
   name: string
   density: number
@@ -296,6 +327,123 @@ const defaultMachines: Record<string, MachineRate> = Object.fromEntries(
   ]),
 ) as Record<string, MachineRate>
 
+type CalculatedPositionOperation = PositionOperation & {
+  machineName: string
+  programmingHourlyRate: number
+  setupHourlyRate: number
+  machiningHourlyRate: number
+  programmingSeriesCost: number
+  setupSeriesCost: number
+  programmingCostPerPiece: number
+  setupCostPerPiece: number
+  machiningCostPerPiece: number
+  totalCostPerPiece: number
+  occupiedMinutesPerSeries: number
+}
+
+type OperationMachineSummary = {
+  machine: string
+  machineName: string
+  programmingSeriesCost: number
+  setupSeriesCost: number
+  programmingCostPerPiece: number
+  setupCostPerPiece: number
+  machiningCostPerPiece: number
+  totalCostPerPiece: number
+  occupiedMinutesPerSeries: number
+}
+
+function calculatePositionOperationBreakdown(
+  operations: PositionOperation[],
+  quantityValue: number,
+  machinesCatalog: Record<string, MachineRate>,
+) {
+  const quantity = Math.max(1, Number(quantityValue) || 1)
+  const rows: CalculatedPositionOperation[] = operations.map((operation) => {
+    const configuredMachine = machinesCatalog[operation.machine] || defaultMachines[operation.machine]
+    const baseMachine: MachineRate = configuredMachine || {
+      name: operation.machineName || operation.machine || "Nepoznata mašina",
+      programmingHourlyRate: 35,
+      setupHourlyRate: 0,
+      machiningHourlyRate: 0,
+    }
+    const programmingHourlyRate = typeof operation.machineProgrammingRate === "number" && Number.isFinite(operation.machineProgrammingRate)
+      ? Math.max(0, operation.machineProgrammingRate)
+      : baseMachine.programmingHourlyRate
+    const setupHourlyRate = typeof operation.machineSetupRate === "number" && Number.isFinite(operation.machineSetupRate)
+      ? Math.max(0, operation.machineSetupRate)
+      : baseMachine.setupHourlyRate
+    const machiningHourlyRate = typeof operation.machineMachiningRate === "number" && Number.isFinite(operation.machineMachiningRate)
+      ? Math.max(0, operation.machineMachiningRate)
+      : baseMachine.machiningHourlyRate
+    const programmingSeriesCost = (Math.max(0, Number(operation.programmingMinutes) || 0) / 60) * programmingHourlyRate
+    const setupSeriesCost = (Math.max(0, Number(operation.setupMinutes) || 0) / 60) * setupHourlyRate
+    const programmingCostPerPiece = programmingSeriesCost / quantity
+    const setupCostPerPiece = setupSeriesCost / quantity
+    const machiningCostPerPiece = (Math.max(0, Number(operation.machiningMinutes) || 0) / 60) * machiningHourlyRate
+
+    return {
+      ...operation,
+      machineName: operation.machineName || baseMachine.name,
+      programmingHourlyRate,
+      setupHourlyRate,
+      machiningHourlyRate,
+      programmingSeriesCost,
+      setupSeriesCost,
+      programmingCostPerPiece,
+      setupCostPerPiece,
+      machiningCostPerPiece,
+      totalCostPerPiece: programmingCostPerPiece + setupCostPerPiece + machiningCostPerPiece,
+      occupiedMinutesPerSeries:
+        Math.max(0, Number(operation.programmingMinutes) || 0) +
+        Math.max(0, Number(operation.setupMinutes) || 0) +
+        Math.max(0, Number(operation.machiningMinutes) || 0) * quantity,
+    }
+  })
+
+  const machineTotals = new Map<string, OperationMachineSummary>()
+  for (const row of rows) {
+    const key = row.machine || row.machineName
+    const summary = machineTotals.get(key) || {
+      machine: row.machine,
+      machineName: row.machineName,
+      programmingSeriesCost: 0,
+      setupSeriesCost: 0,
+      programmingCostPerPiece: 0,
+      setupCostPerPiece: 0,
+      machiningCostPerPiece: 0,
+      totalCostPerPiece: 0,
+      occupiedMinutesPerSeries: 0,
+    }
+    summary.programmingSeriesCost += row.programmingSeriesCost
+    summary.setupSeriesCost += row.setupSeriesCost
+    summary.programmingCostPerPiece += row.programmingCostPerPiece
+    summary.setupCostPerPiece += row.setupCostPerPiece
+    summary.machiningCostPerPiece += row.machiningCostPerPiece
+    summary.totalCostPerPiece += row.totalCostPerPiece
+    summary.occupiedMinutesPerSeries += row.occupiedMinutesPerSeries
+    machineTotals.set(key, summary)
+  }
+
+  const programmingSeriesCost = rows.reduce((sum, row) => sum + row.programmingSeriesCost, 0)
+  const setupSeriesCost = rows.reduce((sum, row) => sum + row.setupSeriesCost, 0)
+  const programmingCostPerPiece = programmingSeriesCost / quantity
+  const setupCostPerPiece = setupSeriesCost / quantity
+  const machiningCostPerPiece = rows.reduce((sum, row) => sum + row.machiningCostPerPiece, 0)
+
+  return {
+    rows,
+    byMachine: [...machineTotals.values()],
+    programmingSeriesCost,
+    setupSeriesCost,
+    programmingCostPerPiece,
+    setupCostPerPiece,
+    machiningCostPerPiece,
+    totalCostPerPiece: programmingCostPerPiece + setupCostPerPiece + machiningCostPerPiece,
+    occupiedMinutesPerSeries: [...machineTotals.values()].reduce((sum, item) => sum + item.occupiedMinutesPerSeries, 0),
+  }
+}
+
 function createEmptyPosition(
   positionNumber: string,
 ): Position {
@@ -306,6 +454,9 @@ function createEmptyPosition(
     name: "",
     comment: "",
     quantity: 1,
+    calculationMode: "single",
+    machineOperations: [],
+    discountPercent: 0,
     staffelQuantityText: "",
 
     shape: "rectangular",
@@ -347,6 +498,92 @@ function createEmptyPosition(
 
     inspectionCostSeries: 0,
   }
+}
+
+function createEmptyPositionOperation(
+  machine = "Haas_UMC500",
+  initial: Partial<PositionOperation> = {},
+): PositionOperation {
+  return {
+    id: `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`,
+    operationId: "",
+    operationName: "",
+    machine,
+    programmingMinutes: 0,
+    setupMinutes: 0,
+    machiningMinutes: 0,
+    ...initial,
+  }
+}
+
+function hasPositionCalculationData(
+  position: Position,
+  defaults: {
+    marginPercent: number
+    transportIncluded: boolean
+    transportPricePerKg: number
+  },
+): boolean {
+  const operationCalculationExists = position.calculationMode === "operations" &&
+    (position.machineOperations || []).some((operation) => Boolean(
+      operation.operationId ||
+      Number(operation.programmingMinutes) > 0 ||
+      Number(operation.setupMinutes) > 0 ||
+      Number(operation.machiningMinutes) > 0,
+    ))
+  const enteredNumericValues = [
+    position.length,
+    position.width,
+    position.height,
+    position.diameter,
+    position.rawWeightKg,
+    position.outputWeightKg,
+    position.thickness,
+    position.flangeThickness,
+    position.webThickness,
+    position.customCrossSectionArea,
+    position.programmingMinutes,
+    position.setupMinutes,
+    position.machiningMinutes,
+    position.inspectionCostSeries,
+    position.otherCost1Amount,
+    position.otherCost2Amount,
+    position.ensatCount,
+    ...(position.calculationMode === "operations"
+      ? (position.machineOperations || []).flatMap((operation) => [
+          operation.programmingMinutes,
+          operation.setupMinutes,
+          operation.machiningMinutes,
+        ])
+      : []),
+  ]
+
+  const enteredTextValues = [
+    position.rawWeightInput,
+    position.outputWeightInput,
+    position.otherCost1Description,
+    position.otherCost2Description,
+  ]
+
+  return (
+    enteredNumericValues.some((value) => Number(value) > 0) ||
+    operationCalculationExists ||
+    enteredTextValues.some((value) => String(value || "").trim().length > 0) ||
+    position.shape !== "rectangular" ||
+    position.material !== "S235" ||
+    position.machine !== "Haas_UMC500" ||
+    Boolean(
+      position.surfaceProtectionId ||
+      position.surfaceProtectionName ||
+      position.heatTreatmentId ||
+      position.heatTreatmentName ||
+      position.otherOperationId ||
+      position.otherOperationName
+    ) ||
+    (typeof position.marginPercent === "number" && position.marginPercent !== defaults.marginPercent) ||
+    (typeof position.transportIncluded === "boolean" && position.transportIncluded !== defaults.transportIncluded) ||
+    (typeof position.transportPricePerKg === "number" && Number.isFinite(position.transportPricePerKg) && position.transportPricePerKg !== defaults.transportPricePerKg)
+  )
 }
 
 type PositionDimensionField =
@@ -1084,6 +1321,8 @@ function convertDatabasePosition(
 
     comment:
       currentPosition.comment || "",
+    drawing:
+      savedPosition.drawing || currentPosition.drawing || undefined,
 
     quantity:
       currentPosition.quantity,
@@ -1157,6 +1396,26 @@ function convertDatabasePosition(
       savedPosition.machine ||
       savedPosition.masina ||
       "Haas_UMC500",
+
+    calculationMode:
+      savedPosition.calculationMode === "operations" ? "operations" : "single",
+
+    machineOperations:
+      Array.isArray(savedPosition.machineOperations)
+        ? savedPosition.machineOperations.map((operation: any, index: number) => ({
+            id: String(operation.id || `saved-position-op-${index}`),
+            operationId: String(operation.operationId || ""),
+            operationName: String(operation.operationName || ""),
+            machine: String(operation.machine || savedPosition.machine || savedPosition.masina || "Haas_UMC500"),
+            machineName: String(operation.machineName || operation.machine || savedPosition.machine || savedPosition.masina || ""),
+            programmingMinutes: Math.max(0, Number(operation.programmingMinutes) || 0),
+            setupMinutes: Math.max(0, Number(operation.setupMinutes) || 0),
+            machiningMinutes: Math.max(0, Number(operation.machiningMinutes) || 0),
+            machineProgrammingRate: Number.isFinite(Number(operation.machineProgrammingRate)) ? Number(operation.machineProgrammingRate) : undefined,
+            machineSetupRate: Number.isFinite(Number(operation.machineSetupRate)) ? Number(operation.machineSetupRate) : undefined,
+            machineMachiningRate: Number.isFinite(Number(operation.machineMachiningRate)) ? Number(operation.machineMachiningRate) : undefined,
+          }))
+        : [],
 
     surfaceProtectionId:
       String(savedPosition.surfaceProtectionId ?? savedPosition.povrsinskaZastitaId ?? ""),
@@ -1247,6 +1506,10 @@ function calculatePositionCostsForSave(
   const effectiveMarginPercent = Number.isFinite(Number(position.marginPercent))
     ? Number(position.marginPercent)
     : marginPercent
+  const rawDiscountPercent = Number(position.discountPercent)
+  const safeDiscountPercent = Number.isFinite(rawDiscountPercent)
+    ? Math.min(100, Math.max(0, rawDiscountPercent))
+    : 0
   const effectiveTransportIncluded = typeof position.transportIncluded === "boolean"
     ? position.transportIncluded
     : transportIncluded
@@ -1254,10 +1517,23 @@ function calculatePositionCostsForSave(
     ? Math.max(0, Number(position.transportPricePerKg))
     : Math.max(0, Number(generalSettings.transportPricePerKg) || 0)
 
-  // Programiranje koristi satnicu odabrane CNC mašine.
-  const programmingCost = ((position.programmingMinutes / 60) * machine.programmingHourlyRate) / quantity
-  const setupCost = ((position.setupMinutes / 60) * machine.setupHourlyRate) / quantity
-  const machiningCost = (position.machiningMinutes / 60) * machine.machiningHourlyRate
+  const operationBreakdown = position.calculationMode === "operations"
+    ? calculatePositionOperationBreakdown(position.machineOperations || [], quantity, machinesCatalog)
+    : null
+  // U jednom bloku postojeće minute važe za jednu mašinu; u razradi se
+  // svaka operacija računa po satnicama njene odabrane mašine.
+  const programmingSeriesCost = operationBreakdown?.programmingSeriesCost
+    ?? (position.programmingMinutes / 60) * machine.programmingHourlyRate
+  const setupSeriesCost = operationBreakdown?.setupSeriesCost
+    ?? (position.setupMinutes / 60) * machine.setupHourlyRate
+  const programmingCost = operationBreakdown?.programmingCostPerPiece ?? programmingSeriesCost / quantity
+  const setupCost = operationBreakdown?.setupCostPerPiece ?? setupSeriesCost / quantity
+  const machiningCost = operationBreakdown?.machiningCostPerPiece
+    ?? (position.machiningMinutes / 60) * machine.machiningHourlyRate
+  const primaryOperationRate = operationBreakdown?.rows[0]
+  const quoteMachineName = operationBreakdown && operationBreakdown.byMachine.length > 0
+    ? operationBreakdown.byMachine.map((item) => item.machineName).join(", ")
+    : machine.name
 
   const inspectionCostSeries = Number(position.inspectionCostSeries) || 0
   const inspectionCost = inspectionCostSeries / quantity
@@ -1301,12 +1577,52 @@ function calculatePositionCostsForSave(
   const totalCostPerPiece = materialCost + programmingCost + setupCost + machiningCost + inspectionCost + transportCost + surfaceProtectionCost + heatTreatmentCost + otherOperationCost + ensatCostPerPiece + otherCostsTotal
   const safeMarginPercent = Math.min(200, Math.max(0, effectiveMarginPercent))
   const marginAmount = totalCostPerPiece * (safeMarginPercent / 100)
-  const sellingPricePerPiece = totalCostPerPiece + marginAmount
+  const grossSellingPricePerPiece = totalCostPerPiece + marginAmount
+  const discountAmountPerPiece = grossSellingPricePerPiece * (safeDiscountPercent / 100)
+  const sellingPricePerPiece = Math.max(0, grossSellingPricePerPiece - discountAmountPerPiece)
   const marginValuePerPiece = sellingPricePerPiece - totalCostPerPiece
   const totalSellingPrice = sellingPricePerPiece * quantity
   const totalCost = totalCostPerPiece * quantity
 
-  return { volumeM3, crossSectionAreaMm2, geometryWarning, weightKg, outputWeightKg, materialCost, programmingCost, setupCost, machiningCost, inspectionCostSeries, inspectionCost, transportCost, surfaceProtectionCost, heatTreatmentCost, otherOperationCost, ensatCount, ensatCostPerPiece, otherCost1Amount, otherCost2Amount, otherCostsTotal, totalCostPerPiece, totalCost, machineRate: machine.machiningHourlyRate, machineProgrammingRate: machine.programmingHourlyRate, machineSetupRate: machine.setupHourlyRate, machineMachiningRate: machine.machiningHourlyRate, machineName: machine.name, marginAmount, sellingPricePerPiece, marginValuePerPiece, totalSellingPrice, safeMarginPercent }
+  return {
+    volumeM3,
+    crossSectionAreaMm2,
+    geometryWarning,
+    weightKg,
+    outputWeightKg,
+    materialCost,
+    programmingCost,
+    setupCost,
+    programmingSeriesCost,
+    setupSeriesCost,
+    machiningCost,
+    operationBreakdown,
+    inspectionCostSeries,
+    inspectionCost,
+    transportCost,
+    surfaceProtectionCost,
+    heatTreatmentCost,
+    otherOperationCost,
+    ensatCount,
+    ensatCostPerPiece,
+    otherCost1Amount,
+    otherCost2Amount,
+    otherCostsTotal,
+    totalCostPerPiece,
+    totalCost,
+    machineRate: primaryOperationRate?.machiningHourlyRate ?? machine.machiningHourlyRate,
+    machineProgrammingRate: primaryOperationRate?.programmingHourlyRate ?? machine.programmingHourlyRate,
+    machineSetupRate: primaryOperationRate?.setupHourlyRate ?? machine.setupHourlyRate,
+    machineMachiningRate: primaryOperationRate?.machiningHourlyRate ?? machine.machiningHourlyRate,
+    machineName: quoteMachineName,
+    marginAmount,
+    discountPercent: safeDiscountPercent,
+    discountAmountPerPiece,
+    sellingPricePerPiece,
+    marginValuePerPiece,
+    totalSellingPrice,
+    safeMarginPercent,
+  }
 }
 
 function escapeExportHtml(value: unknown): string {
@@ -2070,11 +2386,33 @@ function NewQuote() {
   customers,
   setCustomers,
 ] = useState<Customer[]>([])
+const customersRef = useRef<Customer[]>([])
 
 const [
   selectedCustomerId,
   setSelectedCustomerId,
 ] = useState("")
+const generalSettingsLoadedRef = useRef(false)
+const customerDefaultsPendingRef = useRef<string | null>(null)
+
+const applyCustomerDefaults = (customerId: string) => {
+  const customer = customers.find((item) => item.id === customerId)
+  setSelectedCustomerId(customerId)
+  customerDefaultsPendingRef.current = generalSettingsLoadedRef.current ? null : customerId
+  setMarginPercent(
+    typeof customer?.defaultMarginPercent === "number" &&
+      Number.isFinite(customer.defaultMarginPercent) &&
+      customer.defaultMarginPercent >= 0 &&
+      customer.defaultMarginPercent <= 200
+      ? customer.defaultMarginPercent
+      : generalSettings.defaultMarginPercent,
+  )
+  setTransportIncluded(
+    typeof customer?.defaultTransportIncluded === "boolean"
+      ? customer.defaultTransportIncluded
+      : true,
+  )
+}
 
 // Opcionalni referentni broj kupčevog upita; čuva se kao tekst da se sačuvaju vodeće nule.
 const [customerInquiryNumber, setCustomerInquiryNumber] = useState("")
@@ -2203,6 +2541,49 @@ const [
 
   const position =
     positions[selectedIndex]
+
+  const drawingFileInputRef = useRef<HTMLInputElement>(null)
+  const [drawingUploading, setDrawingUploading] = useState(false)
+  const [drawingUploadProgress, setDrawingUploadProgress] = useState(0)
+  const [drawingUploadError, setDrawingUploadError] = useState("")
+  const [drawingDownloadResult, setDrawingDownloadResult] = useState<{ storagePath: string; url: string } | null>(null)
+  const [drawingDownloadLoading, setDrawingDownloadLoading] = useState(false)
+  const [drawingDownloadError, setDrawingDownloadError] = useState(false)
+
+  const drawingStoragePath = position?.drawing?.storagePath || ""
+  const drawingDownloadUrl = drawingDownloadResult?.storagePath === drawingStoragePath
+    ? drawingDownloadResult.url
+    : ""
+
+  useEffect(() => {
+    if (!drawingStoragePath) {
+      setDrawingDownloadResult(null)
+      setDrawingDownloadError(false)
+      setDrawingDownloadLoading(false)
+      return
+    }
+
+    let isCurrentRequest = true
+    setDrawingDownloadResult(null)
+    setDrawingDownloadError(false)
+    setDrawingDownloadLoading(true)
+
+    getPositionDrawingDownloadUrl(drawingStoragePath)
+      .then((url) => {
+        if (isCurrentRequest) setDrawingDownloadResult({ storagePath: drawingStoragePath, url })
+      })
+      .catch((error) => {
+        console.error("Crtež pozicije nije moguće otvoriti:", error)
+        if (isCurrentRequest) setDrawingDownloadError(true)
+      })
+      .finally(() => {
+        if (isCurrentRequest) setDrawingDownloadLoading(false)
+      })
+
+    return () => {
+      isCurrentRequest = false
+    }
+  }, [drawingStoragePath])
 
   const currentPositionLookupStatus = position.code
     ? positionLookupStatuses[normalizePositionLookupCode(position.code)]
@@ -2353,6 +2734,10 @@ const [
     setOtherOperations,
   ] = useState<OtherOperation[]>([])
 
+  const [machiningOperations, setMachiningOperations] = useState<MachiningOperation[]>([])
+  const [machiningOperationsLoading, setMachiningOperationsLoading] = useState(true)
+  const [machiningOperationsLoadError, setMachiningOperationsLoadError] = useState(false)
+
   const [
     treatmentsLoading,
     setTreatmentsLoading,
@@ -2402,6 +2787,27 @@ const [
     }
   }, [])
 
+  useEffect(() => {
+    let isMounted = true
+    async function loadMachiningOperations() {
+      try {
+        setMachiningOperationsLoading(true)
+        setMachiningOperationsLoadError(false)
+        const items = await getMachiningOperations()
+        if (isMounted) setMachiningOperations(items)
+      } catch (error) {
+        console.error("Greška pri učitavanju operacija CNC izrade:", error)
+        if (isMounted) setMachiningOperationsLoadError(true)
+      } finally {
+        if (isMounted) setMachiningOperationsLoading(false)
+      }
+    }
+    void loadMachiningOperations()
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
   const machines = useMemo<Record<string, MachineRate>>(() => {
     const result: Record<string, MachineRate> = { ...defaultMachines }
     for (const item of databaseMachines) {
@@ -2422,6 +2828,25 @@ const [
     }
     return result
   }, [databaseMachines])
+
+  const activeMachineOptions = useMemo(
+    () => databaseMachines.length === 0
+      ? Object.entries(defaultMachines).map(([code, item]) => ({ code, label: item.name }))
+      : databaseMachines
+          .filter((item) => item.aktivna !== false)
+          .map((item) => ({
+            code: item.oznaka,
+            label: item.naziv && item.naziv !== item.oznaka
+              ? `${item.naziv} (${item.oznaka})`
+              : item.naziv,
+          })),
+    [databaseMachines],
+  )
+
+  const activeMachiningOperations = useMemo(
+    () => machiningOperations.filter((item) => item.aktivno !== false),
+    [machiningOperations],
+  )
 
   const machineOptions = useMemo(() => {
     const options: Array<{ code: string; label: string; active: boolean }> =
@@ -2605,12 +3030,9 @@ const [
 
       const data = await getCustomers()
 
-      setCustomers(
-        data.filter(
-          (customer) =>
-            customer.aktivan !== false,
-        ),
-      )
+      const activeCustomers = data.filter((customer) => customer.aktivan !== false)
+      customersRef.current = activeCustomers
+      setCustomers(activeCustomers)
     } catch (error) {
       console.error(
         "Greška pri učitavanju kupaca:",
@@ -2660,10 +3082,13 @@ const [
         // U režimu kopiranja preuzimamo samo podatke; original se ne mijenja.
         setEditingQuote(isEditing ? quote : null)
 
-        setMarginPercent(
-          Number(quote.marginPercent ?? 20),
-        )
-        setTransportIncluded(quote.transportIncluded !== false)
+        const quoteMarginBaseline = quote.marginPercent !== undefined && quote.marginPercent !== null
+          ? Number(quote.marginPercent)
+          : 20
+        const safeQuoteMarginBaseline = Number.isFinite(quoteMarginBaseline) ? quoteMarginBaseline : 20
+        const quoteTransportBaseline = quote.transportIncluded !== false
+        setMarginPercent(safeQuoteMarginBaseline)
+        setTransportIncluded(quoteTransportBaseline)
 
         const savedStaffelQuantities = Array.isArray((quote as any).staffelKolicine)
           ? parseStaffelQuantities((quote as any).staffelKolicine.join(","))
@@ -2690,11 +3115,36 @@ const [
         setSelectedCustomerId(
           quote.kupacId || "",
         )
+        customerDefaultsPendingRef.current = null
         setCustomerInquiryNumber(String((quote as any).brojUpitaKupca || ""))
 
         const loadedPositions: Position[] =
           (quote.positions || []).map(
-            (saved: any, index: number) => ({
+            (saved: any, index: number) => {
+              const singleBlock = saved.singleBlockSnapshot || {}
+              const loadedMachineOperations: PositionOperation[] = Array.isArray(saved.machineOperations)
+                ? saved.machineOperations.map((operation: any, operationIndex: number) => ({
+                    id: String(operation.id || `saved-op-${index}-${operationIndex}`),
+                    operationId: String(operation.operationId || ""),
+                    operationName: String(operation.operationName || ""),
+                    machine: String(operation.machine || saved.machine || "Haas_UMC500"),
+                    machineName: String(operation.machineName || operation.machine || saved.machine || ""),
+                    programmingMinutes: Math.max(0, Number(operation.programmingMinutes) || 0),
+                    setupMinutes: Math.max(0, Number(operation.setupMinutes) || 0),
+                    machiningMinutes: Math.max(0, Number(operation.machiningMinutes) || 0),
+                    machineProgrammingRate: isEditing && Number.isFinite(Number(operation.programmingHourlyRate ?? operation.machineProgrammingRate))
+                      ? Number(operation.programmingHourlyRate ?? operation.machineProgrammingRate)
+                      : undefined,
+                    machineSetupRate: isEditing && Number.isFinite(Number(operation.setupHourlyRate ?? operation.machineSetupRate))
+                      ? Number(operation.setupHourlyRate ?? operation.machineSetupRate)
+                      : undefined,
+                    machineMachiningRate: isEditing && Number.isFinite(Number(operation.machiningHourlyRate ?? operation.machineMachiningRate))
+                      ? Number(operation.machiningHourlyRate ?? operation.machineMachiningRate)
+                      : undefined,
+                  }))
+                : []
+
+              return ({
               positionNumber:
                 saved.positionNumber ||
                 String(index + 1).padStart(3, "0"),
@@ -2702,16 +3152,46 @@ const [
               code: saved.code || "",
               name: saved.name || "",
               comment: String(saved.comment || ""),
+              drawing: saved.drawing || undefined,
               quantity:
                 Number(saved.quantity) || 1,
-              marginPercent: Number.isFinite(Number(saved.marginPercent ?? saved.pricingSnapshot?.marginPercent))
-                ? Number(saved.marginPercent ?? saved.pricingSnapshot?.marginPercent)
-                : (Number(quote.marginPercent ?? 20)),
-              transportIncluded: typeof saved.transportIncluded === "boolean"
-                ? saved.transportIncluded
-                : typeof saved.pricingSnapshot?.transportIncluded === "boolean"
-                  ? saved.pricingSnapshot.transportIncluded
-                  : quote.transportIncluded !== false,
+              calculationMode: saved.calculationMode === "operations" ? "operations" : "single",
+              machineOperations: loadedMachineOperations,
+              marginPercent: (() => {
+                const savedMargin = saved.marginPercent ?? saved.pricingSnapshot?.marginPercent
+                const hasSavedMargin = savedMargin !== undefined && savedMargin !== null && Number.isFinite(Number(savedMargin))
+                return hasSavedMargin && (saved.marginPercentOverride === true || (
+                  saved.marginPercentOverride !== false && Number(savedMargin) !== safeQuoteMarginBaseline
+                ))
+                  ? Number(savedMargin)
+                  : undefined
+              })(),
+              marginPercentOverride: saved.marginPercentOverride === true || (
+                saved.marginPercentOverride !== false &&
+                (saved.marginPercent ?? saved.pricingSnapshot?.marginPercent) !== undefined &&
+                (saved.marginPercent ?? saved.pricingSnapshot?.marginPercent) !== null &&
+                Number.isFinite(Number(saved.marginPercent ?? saved.pricingSnapshot?.marginPercent)) &&
+                Number(saved.marginPercent ?? saved.pricingSnapshot?.marginPercent) !== safeQuoteMarginBaseline
+              ),
+              discountPercent: (() => {
+                const savedDiscount = saved.discountPercent ?? saved.pricingSnapshot?.discountPercent
+                return Number.isFinite(Number(savedDiscount))
+                  ? Math.min(100, Math.max(0, Number(savedDiscount)))
+                  : 0
+              })(),
+              transportIncluded: typeof (saved.transportIncluded ?? saved.pricingSnapshot?.transportIncluded) === "boolean"
+                ? saved.transportIncludedOverride === true || (
+                    saved.transportIncludedOverride !== false &&
+                    (saved.transportIncluded ?? saved.pricingSnapshot?.transportIncluded) !== quoteTransportBaseline
+                  )
+                  ? saved.transportIncluded ?? saved.pricingSnapshot?.transportIncluded
+                  : undefined
+                : undefined,
+              transportIncludedOverride: saved.transportIncludedOverride === true || (
+                saved.transportIncludedOverride !== false &&
+                typeof (saved.transportIncluded ?? saved.pricingSnapshot?.transportIncluded) === "boolean" &&
+                (saved.transportIncluded ?? saved.pricingSnapshot?.transportIncluded) !== quoteTransportBaseline
+              ),
               transportPricePerKg: Number.isFinite(Number(saved.transportPricePerKg ?? saved.pricingSnapshot?.transportPricePerKg ?? (quote as any).calculationSnapshot?.transportPricePerKg))
                 ? Number(saved.transportPricePerKg ?? saved.pricingSnapshot?.transportPricePerKg ?? (quote as any).calculationSnapshot?.transportPricePerKg)
                 : undefined,
@@ -2755,28 +3235,28 @@ const [
                 saved.material || "S235",
 
               programmingMinutes:
-                Number(saved.programmingMinutes) || 0,
+                Number(singleBlock.programmingMinutes ?? saved.programmingMinutes) || 0,
               setupMinutes:
-                Number(saved.setupMinutes) || 0,
+                Number(singleBlock.setupMinutes ?? saved.setupMinutes) || 0,
               machiningMinutes:
-                Number(saved.machiningMinutes) || 0,
+                Number(singleBlock.machiningMinutes ?? saved.machiningMinutes) || 0,
 
               machine:
-                saved.machine || "Haas_UMC500",
+                singleBlock.machine || saved.machine || "Haas_UMC500",
 
               machineProgrammingRate:
                 isEditing
-                  ? Number(saved.machineProgrammingRate ?? saved.programmingHourlyRate ?? saved.pricingSnapshot?.programmingHourlyRate ?? 35)
+                  ? Number(singleBlock.machineProgrammingRate ?? saved.machineProgrammingRate ?? saved.programmingHourlyRate ?? saved.pricingSnapshot?.programmingHourlyRate ?? 35)
                   : undefined,
 
               machineSetupRate:
-                isEditing && (saved.machineSetupRate !== undefined || saved.machineRate !== undefined)
-                  ? Number(saved.machineSetupRate ?? saved.machineRate)
+                isEditing && (singleBlock.machineSetupRate !== undefined || saved.machineSetupRate !== undefined || saved.machineRate !== undefined)
+                  ? Number(singleBlock.machineSetupRate ?? saved.machineSetupRate ?? saved.machineRate)
                   : undefined,
 
               machineMachiningRate:
-                isEditing && (saved.machineMachiningRate !== undefined || saved.machineRate !== undefined)
-                  ? Number(saved.machineMachiningRate ?? saved.machineRate)
+                isEditing && (singleBlock.machineMachiningRate !== undefined || saved.machineMachiningRate !== undefined || saved.machineRate !== undefined)
+                  ? Number(singleBlock.machineMachiningRate ?? saved.machineMachiningRate ?? saved.machineRate)
                   : undefined,
 
               surfaceProtectionId:
@@ -2816,7 +3296,8 @@ const [
 
               inspectionCostSeries:
                 Number(saved.inspectionCostSeries) || 0,
-            }),
+              })
+            },
           )
 
         if (loadedPositions.length > 0) {
@@ -2942,6 +3423,7 @@ const [
       Math.max(0, restoredPositions.length - 1),
     )))
     setSelectedCustomerId(String(state.selectedCustomerId || ""))
+    customerDefaultsPendingRef.current = null
     setCustomerInquiryNumber(String(state.customerInquiryNumber || ""))
     setMarginPercent(Number.isFinite(Number(state.marginPercent)) ? Number(state.marginPercent) : 20)
     setTransportIncluded(state.transportIncluded !== false)
@@ -3394,6 +3876,7 @@ const [
     setSelectedIndex(0)
     setTransportIncluded(true)
     setSelectedCustomerId("")
+    customerDefaultsPendingRef.current = null
     setCustomerInquiryNumber("")
     setSavedQuoteId(null)
     setEditingQuote(null)
@@ -3420,8 +3903,27 @@ const [
       try {
         const data = await getGeneralSettings()
         setGeneralSettings(data)
-        if (!sourceQuoteId && !draftRestoredRef.current) {
+        generalSettingsLoadedRef.current = true
+        if (!sourceQuoteId && !draftHasStartedRef.current && !draftRestoredRef.current) {
           setMarginPercent(data.defaultMarginPercent)
+        }
+        if (!sourceQuoteId && customerDefaultsPendingRef.current) {
+          const pendingCustomerId = customerDefaultsPendingRef.current
+          const selectedCustomer = customersRef.current.find((customer) => customer.id === pendingCustomerId)
+          setMarginPercent(
+            typeof selectedCustomer?.defaultMarginPercent === "number" &&
+              Number.isFinite(selectedCustomer.defaultMarginPercent) &&
+              selectedCustomer.defaultMarginPercent >= 0 &&
+              selectedCustomer.defaultMarginPercent <= 200
+              ? selectedCustomer.defaultMarginPercent
+              : data.defaultMarginPercent,
+          )
+          setTransportIncluded(
+            typeof selectedCustomer?.defaultTransportIncluded === "boolean"
+              ? selectedCustomer.defaultTransportIncluded
+              : true,
+          )
+          customerDefaultsPendingRef.current = null
         }
       } catch (error) {
         console.error(
@@ -3443,17 +3945,112 @@ const [
   const updatePosition = (
     changes: Partial<Position>,
   ) => {
+    const normalizedChanges: Partial<Position> = { ...changes }
+    if (Object.prototype.hasOwnProperty.call(changes, "marginPercent")) {
+      normalizedChanges.marginPercentOverride = true
+    }
+    if (Object.prototype.hasOwnProperty.call(changes, "transportIncluded")) {
+      normalizedChanges.transportIncludedOverride = true
+    }
+
     setPositions((current) =>
       current.map(
         (item, index) =>
           index === selectedIndex
-            ? {
-                ...item,
-                ...changes,
-              }
+            ? (() => {
+                const codeChanged = Object.prototype.hasOwnProperty.call(changes, "code")
+                  && normalizePositionLookupCode(String(changes.code || "")) !== normalizePositionLookupCode(item.code)
+                return {
+                  ...item,
+                  ...normalizedChanges,
+                  ...(codeChanged ? { drawing: undefined } : {}),
+                }
+              })()
             : item,
       ),
     )
+  }
+
+  const updateMachineOperation = (operationRowId: string, changes: Partial<PositionOperation>) => {
+    setPositions((current) => current.map((item, index) => index === selectedIndex
+      ? {
+          ...item,
+          machineOperations: (item.machineOperations || []).map((operation) => operation.id === operationRowId
+            ? { ...operation, ...changes }
+            : operation),
+        }
+      : item))
+  }
+
+  const addMachineOperation = () => {
+    const firstActiveOperation = activeMachiningOperations[0]
+    setPositions((current) => current.map((item, index) => index === selectedIndex
+      ? {
+          ...item,
+          machineOperations: [
+            ...(item.machineOperations || []),
+            createEmptyPositionOperation(item.machine, {
+              operationId: firstActiveOperation?.id || "",
+              operationName: firstActiveOperation?.naziv || "",
+              machineName: machines[item.machine]?.name || item.machine,
+            }),
+          ],
+        }
+      : item))
+  }
+
+  const removeMachineOperation = (operationRowId: string) => {
+    setPositions((current) => current.map((item, index) => index === selectedIndex
+      ? {
+          ...item,
+          machineOperations: (item.machineOperations || []).filter((operation) => operation.id !== operationRowId),
+        }
+      : item))
+  }
+
+  const chooseMachineOperation = (operationRowId: string, operationId: string) => {
+    const selectedOperation = activeMachiningOperations.find((item) => item.id === operationId)
+    updateMachineOperation(operationRowId, {
+      operationId: selectedOperation?.id || "",
+      operationName: selectedOperation?.naziv || "",
+    })
+  }
+
+  const chooseOperationMachine = (operationRowId: string, machineCode: string) => {
+    updateMachineOperation(operationRowId, {
+      machine: machineCode,
+      machineName: machines[machineCode]?.name || machineCode,
+      machineProgrammingRate: undefined,
+      machineSetupRate: undefined,
+      machineMachiningRate: undefined,
+    })
+  }
+
+  const togglePositionCalculationMode = () => {
+    if (position.calculationMode === "operations") {
+      updatePosition({ calculationMode: "single" })
+      return
+    }
+
+    const currentRows = position.machineOperations || []
+    if (currentRows.length > 0) {
+      updatePosition({ calculationMode: "operations" })
+      return
+    }
+
+    const firstActiveOperation = activeMachiningOperations[0]
+    const initialRow = createEmptyPositionOperation(position.machine, {
+      operationId: firstActiveOperation?.id || "",
+      operationName: firstActiveOperation?.naziv || "",
+      machineName: machines[position.machine]?.name || position.machine,
+      programmingMinutes: Math.max(0, Number(position.programmingMinutes) || 0),
+      setupMinutes: Math.max(0, Number(position.setupMinutes) || 0),
+      machiningMinutes: Math.max(0, Number(position.machiningMinutes) || 0),
+      machineProgrammingRate: position.machineProgrammingRate,
+      machineSetupRate: position.machineSetupRate,
+      machineMachiningRate: position.machineMachiningRate,
+    })
+    updatePosition({ calculationMode: "operations", machineOperations: [initialRow] })
   }
 
   const copyPositionData = (sourceIndex: number) => {
@@ -3485,6 +4082,11 @@ const [
       machineProgrammingRate: source.machineProgrammingRate,
       machineSetupRate: source.machineSetupRate,
       machineMachiningRate: source.machineMachiningRate,
+      calculationMode: source.calculationMode,
+      machineOperations: (source.machineOperations || []).map((operation) => ({
+        ...operation,
+        id: createEmptyPositionOperation().id,
+      })),
       surfaceProtectionId: source.surfaceProtectionId,
       surfaceProtectionName: source.surfaceProtectionName,
       heatTreatmentId: source.heatTreatmentId,
@@ -3555,10 +4157,15 @@ const [
       current.map(
         (item, itemIndex) =>
           itemIndex === index
-            ? {
-                ...item,
-                ...changes,
-              }
+            ? (() => {
+                const codeChanged = Object.prototype.hasOwnProperty.call(changes, "code")
+                  && normalizePositionLookupCode(String(changes.code || "")) !== normalizePositionLookupCode(item.code)
+                return {
+                  ...item,
+                  ...changes,
+                  ...(codeChanged ? { drawing: undefined } : {}),
+                }
+              })()
             : item,
       ),
     )
@@ -3632,6 +4239,7 @@ const [
 
 const upsertPositionInDatabase = async (positionToSave: Position) => {
   const code = positionToSave.code.trim()
+  const calculationMode: "single" | "operations" = positionToSave.calculationMode === "operations" ? "operations" : "single"
 
   // A quote is validated before saving, but keep this helper defensive.
   if (!code) {
@@ -3655,6 +4263,20 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
     povrsinaPresjekaMm2: positionToSave.customCrossSectionArea,
     materijal: positionToSave.material,
     masina: positionToSave.machine,
+    calculationMode,
+    machineOperations: (positionToSave.machineOperations || []).map((operation) => ({
+      id: String(operation.id || ""),
+      operationId: String(operation.operationId || ""),
+      operationName: String(operation.operationName || ""),
+      machine: String(operation.machine || ""),
+      machineName: String(operation.machineName || operation.machine || ""),
+      programmingMinutes: Math.max(0, Number(operation.programmingMinutes) || 0),
+      setupMinutes: Math.max(0, Number(operation.setupMinutes) || 0),
+      machiningMinutes: Math.max(0, Number(operation.machiningMinutes) || 0),
+      machineProgrammingRate: Math.max(0, Number(operation.machineProgrammingRate) || 0),
+      machineSetupRate: Math.max(0, Number(operation.machineSetupRate) || 0),
+      machineMachiningRate: Math.max(0, Number(operation.machineMachiningRate) || 0),
+    })),
     programiranje: positionToSave.programmingMinutes,
     priprema: positionToSave.setupMinutes,
     obrada: positionToSave.machiningMinutes,
@@ -3671,18 +4293,96 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
     otherCost2Description: positionToSave.otherCost2Description,
     otherCost2Amount: Number(positionToSave.otherCost2Amount) || 0,
     ensatCount: Number(positionToSave.ensatCount) || 0,
+    ...(positionToSave.drawing ? { drawing: positionToSave.drawing } : {}),
   };
 
   const existingPosition = await getPositionByCode(code);
+  const existingDrawing = existingPosition?.drawing
+  const incomingDrawing = positionToSave.drawing
+  const existingDrawingTime = Date.parse(existingDrawing?.uploadedAt || "")
+  const incomingDrawingTime = Date.parse(incomingDrawing?.uploadedAt || "")
+  const shouldKeepExistingDrawing = Boolean(existingDrawing && (
+    !incomingDrawing ||
+    !Number.isFinite(incomingDrawingTime) ||
+    (Number.isFinite(existingDrawingTime) && existingDrawingTime > incomingDrawingTime)
+  ))
 
   if (existingPosition?.id) {
     await updatePositionInDatabase(
       existingPosition.id,
-      databasePosition,
+      {
+        ...databasePosition,
+        ...(shouldKeepExistingDrawing ? { drawing: existingDrawing } : {}),
+      },
     );
   } else {
     await addPositionToDatabase(databasePosition);
   }
+}
+
+const savePositionDrawingToDatabase = async (
+  code: string,
+  name: string,
+  drawing: PositionDrawing,
+) => {
+  const existingPosition = await getPositionByCode(code)
+  if (existingPosition?.id) {
+    await updatePositionInDatabase(existingPosition.id, { drawing })
+  } else {
+    await addPositionToDatabase({
+      sifra: code,
+      naziv: name.trim() || code,
+      drawing,
+    })
+  }
+}
+
+const handlePositionDrawingUpload = async (file: File) => {
+  const articleCode = position.code.trim()
+  const normalizedArticleCode = normalizePositionLookupCode(articleCode)
+
+  setDrawingUploadError("")
+  if (!articleCode) {
+    setDrawingUploadError(t("Unesi šifru artikla prije uploada crteža."))
+    return
+  }
+
+  setDrawingUploading(true)
+  setDrawingUploadProgress(0)
+
+  try {
+    const drawing = await uploadPositionDrawingFile(file, setDrawingUploadProgress)
+    setPositions((current) => current.map((item) =>
+      normalizePositionLookupCode(item.code) === normalizedArticleCode
+        ? { ...item, drawing }
+        : item,
+    ))
+
+    try {
+      await savePositionDrawingToDatabase(articleCode, position.name, drawing)
+      setPositionLookupStatus(articleCode, "found")
+    } catch (error) {
+      console.error("Crtež je prenesen, ali nije sačuvana veza s artiklom:", error)
+      setDrawingUploadError(t("Crtež je prenesen, ali veza s artiklom nije sačuvana. Provjeri vezu i snimi ponudu."))
+    }
+  } catch (error) {
+    console.error("Greška pri prenosu crteža:", error)
+    if (error instanceof PositionDrawingUploadError && error.reason === "unsupported-type") {
+      setDrawingUploadError(t("Nepodržan format. Izaberi PDF ili podržanu slikovnu datoteku."))
+    } else if (error instanceof PositionDrawingUploadError && error.reason === "too-large") {
+      setDrawingUploadError(t("Crtež je veći od dozvoljenih 25 MB."))
+    } else {
+      setDrawingUploadError(t("Upload crteža nije uspio. Provjeri vezu i Storage pristup."))
+    }
+  } finally {
+    setDrawingUploading(false)
+  }
+}
+
+const handlePositionDrawingFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+  const file = event.target.files?.[0]
+  event.target.value = ""
+  if (file) void handlePositionDrawingUpload(file)
 }
 
   /*
@@ -3713,7 +4413,7 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
         }
       }
 
-      setSelectedCustomerId(matchedCustomer.id)
+      applyCustomerDefaults(matchedCustomer.id)
       setCustomerRecognitionSuggestions([])
       setCustomerRecognitionMessage(
         `Kupac je automatski prepoznat: „${matchedCustomer.naziv}“ (prema ${result.reason}). Ipak provjeri da je kupac ispravan prije snimanja ponude.`,
@@ -3741,7 +4441,7 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
 
   const chooseRecognizedCustomer = (customer: Customer) => {
     if (!customer.id) return
-    setSelectedCustomerId(customer.id)
+    applyCustomerDefaults(customer.id)
     setCustomerRecognitionSuggestions([])
     setCustomerRecognitionMessage(
       `Ručno je odabran predloženi kupac „${customer.naziv}“. Provjeri da odgovara upitu prije snimanja ponude.`,
@@ -4543,24 +5243,22 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
       const quantity =
         Math.max(1, Number(position.quantity) || 1)
 
-      // Programiranje i priprema su troškovi cijele serije.
-      const programmingSeriesCost =
-        (position.programmingMinutes / 60) * machine.programmingHourlyRate
-
-      const setupSeriesCost =
-        (position.setupMinutes / 60) *
-        machine.setupHourlyRate
-
-      const programmingCost =
-        programmingSeriesCost / quantity
-
-      const setupCost =
-        setupSeriesCost / quantity
-
-      // Obrada je trošak po komadu.
-      const machiningCost =
-        (position.machiningMinutes / 60) *
-        machine.machiningHourlyRate
+      const operationBreakdown = position.calculationMode === "operations"
+        ? calculatePositionOperationBreakdown(position.machineOperations || [], quantity, machines)
+        : null
+      // Programiranje i priprema su troškovi cijele serije; izrada je po komadu.
+      const programmingSeriesCost = operationBreakdown?.programmingSeriesCost
+        ?? (position.programmingMinutes / 60) * machine.programmingHourlyRate
+      const setupSeriesCost = operationBreakdown?.setupSeriesCost
+        ?? (position.setupMinutes / 60) * machine.setupHourlyRate
+      const programmingCost = operationBreakdown?.programmingCostPerPiece ?? programmingSeriesCost / quantity
+      const setupCost = operationBreakdown?.setupCostPerPiece ?? setupSeriesCost / quantity
+      const machiningCost = operationBreakdown?.machiningCostPerPiece
+        ?? (position.machiningMinutes / 60) * machine.machiningHourlyRate
+      const primaryOperationRate = operationBreakdown?.rows[0]
+      const quoteMachineName = operationBreakdown && operationBreakdown.byMachine.length > 0
+        ? operationBreakdown.byMachine.map((item) => item.machineName).join(", ")
+        : machine.name
 
       // Kontrola je opcionalni trošak cijele serije.
       const inspectionCostSeries =
@@ -4669,6 +5367,10 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
       const effectiveMarginPercent = Number.isFinite(Number(position.marginPercent))
         ? Number(position.marginPercent)
         : marginPercent
+      const rawDiscountPercent = Number(position.discountPercent)
+      const safeDiscountPercent = Number.isFinite(rawDiscountPercent)
+        ? Math.min(100, Math.max(0, rawDiscountPercent))
+        : 0
       const safeMarginPercent =
         Math.min(
           200,
@@ -4679,9 +5381,16 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
         totalCostPerPiece *
         (safeMarginPercent / 100)
 
-      const sellingPricePerPiece =
+      const grossSellingPricePerPiece =
         totalCostPerPiece +
         marginAmount
+
+      const discountAmountPerPiece =
+        grossSellingPricePerPiece *
+        (safeDiscountPercent / 100)
+
+      const sellingPricePerPiece =
+        Math.max(0, grossSellingPricePerPiece - discountAmountPerPiece)
 
       const marginValuePerPiece =
         sellingPricePerPiece -
@@ -4705,6 +5414,7 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
         programmingSeriesCost,
         setupSeriesCost,
         machiningCost,
+        operationBreakdown,
         inspectionCostSeries,
         inspectionCost,
         transportCost,
@@ -4718,12 +5428,14 @@ const upsertPositionInDatabase = async (positionToSave: Position) => {
         otherCostsTotal,
         totalCostPerPiece,
         totalCost,
-        machineRate: machine.machiningHourlyRate,
-        machineProgrammingRate: machine.programmingHourlyRate,
-        machineSetupRate: machine.setupHourlyRate,
-        machineMachiningRate: machine.machiningHourlyRate,
-        machineName: machine.name,
+        machineRate: primaryOperationRate?.machiningHourlyRate ?? machine.machiningHourlyRate,
+        machineProgrammingRate: primaryOperationRate?.programmingHourlyRate ?? machine.programmingHourlyRate,
+        machineSetupRate: primaryOperationRate?.setupHourlyRate ?? machine.setupHourlyRate,
+        machineMachiningRate: primaryOperationRate?.machiningHourlyRate ?? machine.machiningHourlyRate,
+        machineName: quoteMachineName,
         marginAmount,
+        discountPercent: safeDiscountPercent,
+        discountAmountPerPiece,
         sellingPricePerPiece,
         marginValuePerPiece,
         totalSellingPrice,
@@ -5018,6 +5730,17 @@ const persistQuote = async (silent: boolean): Promise<Quote | null> => {
       return null
     }
 
+    const invalidOperationPosition = positions.find((item) =>
+      item.calculationMode === "operations" && (
+        !item.machineOperations?.length ||
+        item.machineOperations.some((operation) => !operation.operationId || !operation.machine)
+      ),
+    )
+    if (invalidOperationPosition) {
+      alert(`${t("Za svaku razrađenu poziciju odaberi najmanje jednu operaciju i mašinu.")} (${invalidOperationPosition.positionNumber})`)
+      return null
+    }
+
     if (staffelPricesEnabled) {
       if (staffelMode === "shared") {
         if (staffelQuantityInputInvalid || staffelQuantities.length === 0) {
@@ -5192,7 +5915,53 @@ const persistQuote = async (silent: boolean): Promise<Quote | null> => {
             outputWeightKg: Number(item.outputWeightKg) || 0,
             outputWeightUsedKg: itemCalculations.outputWeightKg,
             marginPercent: itemCalculations.safeMarginPercent,
+            discountPercent: itemCalculations.discountPercent,
+            discountAmountPerPiece: itemCalculations.discountAmountPerPiece,
           }
+
+          const quotedMachineOperations = (item.machineOperations || []).map((operation) => {
+            const calculatedOperation = itemCalculations.operationBreakdown?.rows.find((row) => row.id === operation.id)
+            return {
+              id: operation.id,
+              operationId: operation.operationId || "",
+              operationName: operation.operationName || "",
+              machine: operation.machine || "",
+              machineName: calculatedOperation?.machineName || operation.machineName || operation.machine || "",
+              programmingMinutes: Math.max(0, Number(operation.programmingMinutes) || 0),
+              setupMinutes: Math.max(0, Number(operation.setupMinutes) || 0),
+              machiningMinutes: Math.max(0, Number(operation.machiningMinutes) || 0),
+              programmingHourlyRate: Number(calculatedOperation?.programmingHourlyRate) || 0,
+              setupHourlyRate: Number(calculatedOperation?.setupHourlyRate) || 0,
+              machiningHourlyRate: Number(calculatedOperation?.machiningHourlyRate) || 0,
+              programmingSeriesCost: Number(calculatedOperation?.programmingSeriesCost) || 0,
+              setupSeriesCost: Number(calculatedOperation?.setupSeriesCost) || 0,
+              programmingCostPerPiece: Number(calculatedOperation?.programmingCostPerPiece) || 0,
+              setupCostPerPiece: Number(calculatedOperation?.setupCostPerPiece) || 0,
+              machiningCostPerPiece: Number(calculatedOperation?.machiningCostPerPiece) || 0,
+              totalCostPerPiece: Number(calculatedOperation?.totalCostPerPiece) || 0,
+              occupiedMinutesPerSeries: Number(calculatedOperation?.occupiedMinutesPerSeries) || 0,
+            }
+          })
+          const singleBlockMachine = machines[item.machine] || defaultMachines[item.machine]
+          const singleBlockSnapshot = item.calculationMode === "operations"
+            ? {
+                machine: item.machine || "Haas_UMC500",
+                programmingMinutes: Math.max(0, Number(item.programmingMinutes) || 0),
+                setupMinutes: Math.max(0, Number(item.setupMinutes) || 0),
+                machiningMinutes: Math.max(0, Number(item.machiningMinutes) || 0),
+                machineProgrammingRate: typeof item.machineProgrammingRate === "number" && Number.isFinite(item.machineProgrammingRate)
+                  ? Math.max(0, item.machineProgrammingRate)
+                  : Number(singleBlockMachine?.programmingHourlyRate) || 0,
+                machineSetupRate: typeof item.machineSetupRate === "number" && Number.isFinite(item.machineSetupRate)
+                  ? Math.max(0, item.machineSetupRate)
+                  : Number(singleBlockMachine?.setupHourlyRate) || 0,
+                machineMachiningRate: typeof item.machineMachiningRate === "number" && Number.isFinite(item.machineMachiningRate)
+                  ? Math.max(0, item.machineMachiningRate)
+                  : Number(singleBlockMachine?.machiningHourlyRate) || 0,
+              }
+            : null
+
+          const calculationMode: "single" | "operations" = item.calculationMode === "operations" ? "operations" : "single"
 
           /*
            * Vraćamo kompletnu poziciju
@@ -5211,13 +5980,19 @@ const persistQuote = async (silent: boolean): Promise<Quote | null> => {
 
             comment:
               String(item.comment || "").trim(),
+            ...(item.drawing ? { drawing: item.drawing } : {}),
 
             quantity:
               item.quantity,
 
+            calculationMode,
+            machineOperations: quotedMachineOperations,
+            singleBlockSnapshot,
+
             transportIncluded: typeof item.transportIncluded === "boolean"
               ? item.transportIncluded
               : transportIncluded,
+            transportIncludedOverride: item.transportIncludedOverride === true,
             transportPricePerKg: Number.isFinite(Number(item.transportPricePerKg))
               ? Math.max(0, Number(item.transportPricePerKg))
               : Number(generalSettings.transportPricePerKg) || 0,
@@ -5262,16 +6037,24 @@ const persistQuote = async (silent: boolean): Promise<Quote | null> => {
             pricingSnapshot,
 
             programmingMinutes:
-              item.programmingMinutes,
+              item.calculationMode === "operations"
+                ? (item.machineOperations || []).reduce((sum, operation) => sum + Math.max(0, Number(operation.programmingMinutes) || 0), 0)
+                : item.programmingMinutes,
 
             setupMinutes:
-              item.setupMinutes,
+              item.calculationMode === "operations"
+                ? (item.machineOperations || []).reduce((sum, operation) => sum + Math.max(0, Number(operation.setupMinutes) || 0), 0)
+                : item.setupMinutes,
 
             machiningMinutes:
-              item.machiningMinutes,
+              item.calculationMode === "operations"
+                ? (item.machineOperations || []).reduce((sum, operation) => sum + Math.max(0, Number(operation.machiningMinutes) || 0), 0)
+                : item.machiningMinutes,
 
             machine:
-              item.machine,
+              item.calculationMode === "operations"
+                ? item.machineOperations?.[0]?.machine || item.machine
+                : item.machine,
 
             /*
              * Površinska zaštita
@@ -5432,7 +6215,7 @@ const persistQuote = async (silent: boolean): Promise<Quote | null> => {
               itemCalculations.machineProgrammingRate,
 
             machineName:
-              machines[item.machine]?.name || item.machine,
+              itemCalculations.machineName,
 
             /*
              * Marža
@@ -5440,6 +6223,9 @@ const persistQuote = async (silent: boolean): Promise<Quote | null> => {
 
             marginPercent:
               itemCalculations.safeMarginPercent,
+            marginPercentOverride: item.marginPercentOverride === true,
+            discountPercent: itemCalculations.discountPercent,
+            discountAmountPerPiece: itemCalculations.discountAmountPerPiece,
 
             marginAmount:
               itemCalculations.marginAmount,
@@ -6560,7 +7346,7 @@ if (
               {t("Odaberi kupca")}<select
                 value={selectedCustomerId}
                 disabled={customersLoading}
-                onChange={(event) => setSelectedCustomerId(event.target.value)}
+                onChange={(event) => applyCustomerDefaults(event.target.value)}
               >
                 <option value="">{t("-- Odaberi kupca --")}</option>
                 {customers.map((customer) => (
@@ -6832,7 +7618,7 @@ if (
                 <th>{t("Količina")}</th>
                 {staffelPricesEnabled && staffelMode === "per-position" && <th>{t("Price Scale / Dodatne količine")}</th>}
                 <th>{t("Status u bazi")}</th>
-                <th>{t("Preporučena akcija")}</th>
+                <th>{t("Status kalkulacije")}</th>
               </tr>
 
             </thead>
@@ -7001,21 +7787,11 @@ if (
                                 : shownStatus === "loading"
                                   ? "⏳ Provjera u toku"
                                   : "— Nije provjereno"
-                      const recommendation = shownStatus === "found"
-                        ? "Tehnički podaci su učitani"
-                        : shownStatus === "skipped"
-                          ? "Provjeri/unesi tehničke podatke"
-                          : shownStatus === "mismatch"
-                            ? `Provjeri naziv u bazi${review?.databaseName ? `: ${review.databaseName}` : ""}`
-                            : shownStatus === "new"
-                              ? "Potrebna kalkulacija"
-                              : shownStatus === "error"
-                                ? "Ponovi provjeru baze"
-                                : shownStatus === "loading"
-                                  ? "Provjera baze..."
-                                  : item.code.trim()
-                                    ? "Provjera nije završena"
-                                    : "Unesi šifru artikla"
+                      const calculationDone = hasPositionCalculationData(item, {
+                        marginPercent,
+                        transportIncluded,
+                        transportPricePerKg: Number(generalSettings.transportPricePerKg) || 0,
+                      })
                       return (
                         <>
                           <td>
@@ -7023,8 +7799,11 @@ if (
                               {statusLabel}
                             </span>
                           </td>
-                          <td className="main-position-db-action">
-                            {recommendation}
+                          <td>
+                            <span className={`position-calculation-status ${calculationDone ? "is-complete" : "is-pending"}`}>
+                              <span aria-hidden="true">{calculationDone ? "✓" : "◷"}</span>
+                              {calculationDone ? t("Kalkulacija urađena") : t("Potrebna kalkulacija")}
+                            </span>
                           </td>
                         </>
                       )
@@ -7091,9 +7870,9 @@ if (
         {/* NAVIGACIJA */}
 
         <div className="position-navigation">
-
           <button
             className="navigation-button"
+            aria-label={t("Prethodna pozicija")}
             onClick={
               goPrevious
             }
@@ -7101,8 +7880,7 @@ if (
             ←
           </button>
 
-          <div>
-
+          <div className="position-navigation-title">
             <span className="position-counter">
 
               {t("Pozicija")}{" "}
@@ -7121,30 +7899,129 @@ if (
 
           </div>
 
-          <button
-            className="navigation-button"
-            onClick={
-              goNext
-            }
-          >
-            →
-          </button>
-
+          <div className="position-navigation-right">
+            <button
+              type="button"
+              className="secondary-button copy-position-trigger"
+              onClick={() => setCopyPositionSourceIndex(-1)}
+              disabled={positions.length <= 1}
+              title={positions.length <= 1 ? "Dodaj još jednu poziciju da bi mogao kopirati podatke." : "Kopiraj tehničke i kalkulacijske podatke s druge pozicije"}
+            >
+              {t("⧉ Kopiraj podatke s druge pozicije")}
+            </button>
+            <button
+              className="navigation-button"
+              onClick={goNext}
+              aria-label={t("Sljedeća pozicija")}
+            >
+              →
+            </button>
+          </div>
         </div>
 
-        {/* AKCIJE */}
+        {/* ====================================== */}
+        {/* CRTEŽ ARTIKLA */}
+        {/* ====================================== */}
 
+        <section className="form-card position-drawing-card" aria-labelledby="position-drawing-title">
+          <div className="position-drawing-heading">
+            <div>
+              <h3 id="position-drawing-title">
+                {t("Crtež pozicije")} {position.positionNumber || selectedIndex + 1}
+              </h3>
+              <p>{t("Crtež se čuva uz artikal i ostaje dostupan u narednim ponudama.")}</p>
+            </div>
+          </div>
 
-        <div className="position-copy-actions">
-          <button
-            type="button"
-            className="secondary-button copy-position-trigger"
-            onClick={() => setCopyPositionSourceIndex(-1)}
-            disabled={positions.length <= 1}
-            title={positions.length <= 1 ? "Dodaj još jednu poziciju da bi mogao kopirati podatke." : "Kopiraj tehničke i kalkulacijske podatke s druge pozicije"}
-          >
-            {t("⧉ Kopiraj podatke s druge pozicije")}</button>
-        </div>
+          <input
+            ref={drawingFileInputRef}
+            id="position-drawing-file"
+            className="position-drawing-file-input"
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,.jfif,.tif,.tiff,.bmp,.gif,.webp,.avif,.heic,.heif,application/pdf,image/png,image/jpeg,image/tiff,image/bmp,image/gif,image/webp,image/avif,image/heic,image/heif"
+            onChange={handlePositionDrawingFileChange}
+            disabled={!position.code.trim() || drawingUploading}
+            aria-label={t("Odaberi crtež")}
+          />
+
+          {!position.code.trim() ? (
+            <div className="position-drawing-no-code" role="status">
+              {t("Unesi šifru artikla prije uploada crteža.")}
+            </div>
+          ) : position.drawing ? (
+            <div className="position-drawing-file">
+              <div className="position-drawing-file-icon" aria-hidden="true">
+                {position.drawing.contentType === "application/pdf" ? "PDF" : "IMG"}
+              </div>
+              <div className="position-drawing-file-info">
+                <strong title={position.drawing.fileName}>{position.drawing.fileName}</strong>
+                <small>
+                  {(position.drawing.size / (1024 * 1024)).toFixed(1)} MB · {t("Sačuvan uz artikal")}
+                </small>
+              </div>
+              <div className="position-drawing-actions">
+                {drawingDownloadUrl ? (
+                  <a className="secondary-button" href={drawingDownloadUrl} target="_blank" rel="noreferrer">
+                    {t("Otvori crtež")}
+                  </a>
+                ) : drawingDownloadLoading ? (
+                  <span className="position-drawing-loading">{t("Učitavanje crteža...")}</span>
+                ) : !drawingDownloadError ? (
+                  <span className="position-drawing-unavailable">{t("Crtež nije trenutno moguće otvoriti.")}</span>
+                ) : null}
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => drawingFileInputRef.current?.click()}
+                  disabled={drawingUploading}
+                >
+                  {t("Zamijeni crtež")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <label
+              className={`position-drawing-dropzone${drawingUploading ? " is-uploading" : ""}`}
+              htmlFor="position-drawing-file"
+              onDragOver={(event) => {
+                event.preventDefault()
+                event.dataTransfer.dropEffect = "copy"
+              }}
+              onDrop={(event) => {
+                event.preventDefault()
+                if (!drawingUploading) {
+                  const file = event.dataTransfer.files?.[0]
+                  if (file) void handlePositionDrawingUpload(file)
+                }
+              }}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v5h14v-5" />
+              </svg>
+              <span>
+                <strong>{t("Artikal još nema crtež")}</strong>
+                <small>{t("Prevuci PDF ili sliku ovdje, ili klikni za odabir")}</small>
+              </span>
+              <small className="position-drawing-formats">{t("PDF, JPG/JPEG, PNG, TIF/TIFF, BMP, GIF, WebP, AVIF, HEIC/HEIF · do 25 MB")}</small>
+            </label>
+          )}
+
+          {drawingUploading && (
+            <div className="position-drawing-progress" role="status" aria-live="polite">
+              <div><span>{t("Prenos crteža...")}</span><strong>{drawingUploadProgress}%</strong></div>
+              <span className="position-drawing-progress-track">
+                <span style={{ width: `${drawingUploadProgress}%` }} />
+              </span>
+            </div>
+          )}
+
+          {drawingDownloadError && (
+            <p className="position-drawing-error" role="status">{t("Crtež nije trenutno moguće otvoriti.")}</p>
+          )}
+          {drawingUploadError && (
+            <p className="position-drawing-error" role="alert">{drawingUploadError}</p>
+          )}
+        </section>
 
         {/* ====================================== */}
         {/* FORMULARI */}
@@ -7249,7 +8126,7 @@ if (
                 {currentPositionLookupStatus === "loading" &&
                   "Provjeravam da li šifra postoji u bazi..."}
                 {currentPositionLookupStatus === "found" &&
-                  "Pronađena ranija kalkulacija. Tehnički podaci su učitani; naziv i količina iz upita ostaju sačuvani."}
+                  t("Pozicija postoji u bazi. Sačuvani podaci su učitani; naziv i količina iz upita ostaju sačuvani.")}
                 {currentPositionLookupStatus === "found-skipped" &&
                   "Pozicija postoji u bazi, ali zbog razlike u nazivu tehnički podaci iz baze nisu automatski preuzeti. Postojeći zapis u bazi neće biti prepisan ovim nacrtom."}
                 {currentPositionLookupStatus === "not-found" &&
@@ -7719,10 +8596,16 @@ if (
 
           {/* MAŠINA */}
 
-          <div className="form-card">
+          <div className="form-card machine-calculation-card">
+            <div className="machine-calculation-card-heading">
+              <h3>{t("Mašina i vrijeme")}</h3>
+              <button type="button" className="machine-calculation-mode-button" disabled={machiningOperationsLoading} onClick={togglePositionCalculationMode}>
+                {position.calculationMode === "operations" ? t("Vrati na jedan blok") : t("Razradi po operacijama")}
+              </button>
+            </div>
 
-            <h3>
-              {t("Mašina i vrijeme")}</h3>
+            {position.calculationMode !== "operations" && (
+              <>
 
             <label>
 
@@ -7817,10 +8700,108 @@ if (
 
             <small className="number-input-hint">
               {t("Vrijeme možeš unijeti i kao formulu, npr. 15+20 ili (60/4)+5. Pritisni Enter za izračun. Decimalni zarez je podržan.")}</small>
+            </>)}
 
           </div>
 
+
+
           {/* ====================================== */}
+        {position.calculationMode === "operations" && (
+          <section className="operation-breakdown-content operation-breakdown-full-width" aria-label={t("Razrada po operacijama")}>
+            {machiningOperationsLoadError && <p className="operation-breakdown-notice is-error">{t("Operacije nisu učitane. Provjeri vezu i prava pristupa.")}</p>}
+            {activeMachiningOperations.length === 0 && !machiningOperationsLoading && !machiningOperationsLoadError && (
+              <p className="operation-breakdown-notice">{t("Nema definisanih aktivnih operacija. Dodaj ih u Postavke → Operacije CNC izrade.")}</p>
+            )}
+            {machiningOperationsLoading && <p className="operation-breakdown-notice">{t("Učitavanje operacija...")}</p>}
+
+            <div className="operation-breakdown-grid" role="table" aria-label={t("Razrada po operacijama")}>
+              <div className="operation-breakdown-header" role="row">
+                <span>{t("RB")}</span>
+                <span>{t("Operacija")}</span>
+                <span>{t("Mašina i satnice")}</span>
+                <span>{t("Programiranje min")}</span>
+                <span>{t("Priprema min")}</span>
+                <span>{t("Izrada min/kom")}</span>
+                <span>{t("Programiranje + priprema / kom")}</span>
+                <span>{t("Izrada / kom")}</span>
+                <span>{t("Ukupno / kom")}</span>
+                <span aria-label={t("Akcije")} />
+              </div>
+              {(position.machineOperations || []).map((operation, operationIndex) => {
+                const operationCalculation = calculations.operationBreakdown?.rows.find((item) => item.id === operation.id)
+                const machineChoices = activeMachineOptions.some((item) => item.code === operation.machine)
+                  ? activeMachineOptions
+                  : [
+                      ...(operation.machine ? [{ code: operation.machine, label: `${operation.machineName || operation.machine} — ${t("neaktivna ili nije u bazi")}` }] : []),
+                      ...activeMachineOptions,
+                    ]
+                const operationWasRemoved = operation.operationId && !machiningOperations.some((item) => item.id === operation.operationId)
+                const operationWasDeactivated = operation.operationId && !activeMachiningOperations.some((item) => item.id === operation.operationId)
+
+                return (
+                  <div className="operation-breakdown-row" role="row" key={operation.id}>
+                    <span className="operation-row-number" data-label={t("RB")}>{operationIndex + 1}</span>
+                    <label className="operation-row-field operation-name-field" data-label={t("Operacija")}>
+                      <select value={operation.operationId} onChange={(event) => chooseMachineOperation(operation.id, event.target.value)}>
+                        <option value="">{t("Odaberi operaciju")}</option>
+                        {(operationWasRemoved || operationWasDeactivated) && (
+                          <option value={operation.operationId} disabled>
+                            {operation.operationName || t("Neaktivna ili uklonjena operacija")} {operationWasRemoved ? `— ${t("uklonjena")}` : `— ${t("neaktivna")}`}
+                          </option>
+                        )}
+                        {activeMachiningOperations.map((item) => <option key={item.id} value={item.id}>{item.naziv}</option>)}
+                      </select>
+                    </label>
+                    <label className="operation-row-field operation-machine-field" data-label={t("Mašina i satnice")}>
+                      <select value={operation.machine} onChange={(event) => chooseOperationMachine(operation.id, event.target.value)}>
+                        {machineChoices.map((item) => <option key={item.code} value={item.code} disabled={item.code === operation.machine && !activeMachineOptions.some((active) => active.code === item.code)}>{item.label}</option>)}
+                      </select>
+                      <span className="operation-machine-rates" aria-label={t("Satnice mašine")}>
+                        <span><span>{t("Programiranje")}</span><strong>{Number(operationCalculation?.programmingHourlyRate || 0).toFixed(2)} €/h</strong></span>
+                        <span><span>{t("Priprema")}</span><strong>{Number(operationCalculation?.setupHourlyRate || 0).toFixed(2)} €/h</strong></span>
+                        <span><span>{t("Obrada")}</span><strong>{Number(operationCalculation?.machiningHourlyRate || 0).toFixed(2)} €/h</strong></span>
+                      </span>
+                    </label>
+                    <label className="operation-row-field" data-label={t("Programiranje min")}><LocalizedNumberInput min="0" value={operation.programmingMinutes} allowFormula onValueChange={(value) => updateMachineOperation(operation.id, { programmingMinutes: Math.max(0, value) })} /></label>
+                    <label className="operation-row-field" data-label={t("Priprema min")}><LocalizedNumberInput min="0" value={operation.setupMinutes} allowFormula onValueChange={(value) => updateMachineOperation(operation.id, { setupMinutes: Math.max(0, value) })} /></label>
+                    <label className="operation-row-field" data-label={t("Izrada min/kom")}><LocalizedNumberInput min="0" value={operation.machiningMinutes} allowFormula onValueChange={(value) => updateMachineOperation(operation.id, { machiningMinutes: Math.max(0, value) })} /></label>
+                    <strong className="operation-row-cost" data-label={t("Programiranje + priprema / kom")}>{Number(operationCalculation?.programmingCostPerPiece || 0).toFixed(2)} €</strong>
+                    <strong className="operation-row-cost" data-label={t("Izrada / kom")}>{Number(operationCalculation?.machiningCostPerPiece || 0).toFixed(2)} €</strong>
+                    <strong className="operation-row-cost operation-row-total" data-label={t("Ukupno / kom")}>{Number(operationCalculation?.totalCostPerPiece || 0).toFixed(2)} €</strong>
+                    <button type="button" className="operation-row-remove" aria-label={`${t("Obriši operaciju")} ${operationIndex + 1}`} title={t("Obriši operaciju")} onClick={() => removeMachineOperation(operation.id)}>×</button>
+                  </div>
+                )
+              })}
+            </div>
+
+            <button type="button" className="operation-add-button" onClick={addMachineOperation}>＋ {t("Dodaj operaciju")}</button>
+
+            <div className="operation-breakdown-summary">
+              <div className="operation-machine-summary">
+                <h4>{t("Troškovi po mašini, za seriju")}</h4>
+                <div className="operation-machine-summary-header"><span>{t("Mašina")}</span><span>{t("Programiranje + priprema / kom")}</span><span>{t("Izrada / kom")}</span><span>{t("Zauzetost serije")}</span></div>
+                {(calculations.operationBreakdown?.byMachine || []).map((machine) => (
+                  <div className="operation-machine-summary-row" key={machine.machine || machine.machineName}>
+                    <span>{machine.machineName}</span>
+                    <span data-label={t("Programiranje + priprema / kom")}>{(machine.programmingCostPerPiece + machine.setupCostPerPiece).toFixed(2)} €</span>
+                    <span data-label={t("Izrada / kom")}>{machine.machiningCostPerPiece.toFixed(2)} €</span>
+                    <span data-label={t("Zauzetost serije")}>{machine.occupiedMinutesPerSeries.toFixed(0)} min</span>
+                  </div>
+                ))}
+                {(calculations.operationBreakdown?.byMachine || []).length === 0 && <p className="operation-summary-empty">{t("Dodaj operaciju da bi se prikazali troškovi mašina.")}</p>}
+              </div>
+              <div className="operation-total-summary">
+                <h4>{t("Trošak operacija po komadu")}</h4>
+                <div><span>{t("Programiranje")}</span><strong>{calculations.programmingCost.toFixed(2)} €</strong></div>
+                <div><span>{t("Priprema")}</span><strong>{calculations.setupCost.toFixed(2)} €</strong></div>
+                <div><span>{t("Izrada")}</span><strong>{calculations.machiningCost.toFixed(2)} €</strong></div>
+                <div className="operation-grand-total"><span>{t("Ukupno operacije / komad")}</span><strong>{(calculations.programmingCost + calculations.setupCost + calculations.machiningCost).toFixed(2)} €</strong></div>
+                <small>{t("Programiranje i priprema su trošak serije i dijele se količinom.")}</small>
+              </div>
+            </div>
+          </section>
+        )}
           {/* POVRŠINSKA I TERMIČKA OBRADA */}
           {/* ====================================== */}
 
@@ -8022,6 +9003,16 @@ if (
 
             </label>
 
+            <label>
+              {t("Popust [%]")}<LocalizedNumberInput
+                min="0"
+                max="100"
+                step="0.5"
+                value={position.discountPercent ?? 0}
+                onValueChange={(value) => updatePosition({ discountPercent: value })}
+              />
+            </label>
+
             <div
               style={{
                 marginTop: "8px",
@@ -8112,17 +9103,22 @@ if (
             <div className="calculation-row">
 
               <span>
-                {t("Marža / komad")}</span>
+                {t("Marža prije popusta / komad")}</span>
 
               <strong>
                 {
-                  calculations.marginValuePerPiece.toFixed(
+                  calculations.marginAmount.toFixed(
                     2,
                   )
                 }{" "}
                 €
               </strong>
 
+            </div>
+
+            <div className="calculation-row">
+              <span>{t("Popust / komad")}</span>
+              <strong>{calculations.discountAmountPerPiece.toFixed(2)} €</strong>
             </div>
 
             <div className="calculation-row highlight">
@@ -8288,6 +9284,7 @@ if (
           </div>
 
         </div>
+
 
         {/* ====================================== */}
         {/* REZULTAT */}

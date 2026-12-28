@@ -11,7 +11,7 @@ class CncQuotePosition extends Model
 
     protected $guarded = ['id'];
 
-    protected $appends = ['comment'];
+    protected $appends = ['comment', 'calculation_details'];
 
     protected $casts = [
         'surface_protection' => 'array',
@@ -20,34 +20,58 @@ class CncQuotePosition extends Model
         'staffelpreise' => 'array',
     ];
 
-    public function getStaffelKolicineAttribute($value): ?array
+    private function storedPositionData(): array
     {
-        $stored = $this->fromJson($value);
+        $stored = $this->fromJson($this->attributes['staffel_kolicine'] ?? null);
+        if (isset($stored['comment']) || array_key_exists('details', $stored ?? [])) {
+            return $stored;
+        }
 
-        return isset($stored['comment']) ? ($stored['quantities'] ?? null) : $stored;
+        return ['quantities' => $stored, 'comment' => '', 'details' => []];
+    }
+
+    private function storePositionData(array $data): void
+    {
+        $stored = $data['comment'] === '' && empty($data['details'])
+            ? $data['quantities']
+            : $data;
+        $this->attributes['staffel_kolicine'] = $stored === null ? null : $this->asJson($stored);
+    }
+
+    public function getStaffelKolicineAttribute(): ?array
+    {
+        return $this->storedPositionData()['quantities'] ?? null;
     }
 
     public function setStaffelKolicineAttribute(?array $quantities): void
     {
-        $comment = $this->comment;
-        $stored = $comment === '' ? $quantities : ['quantities' => $quantities, 'comment' => $comment];
-        $this->attributes['staffel_kolicine'] = $stored === null ? null : $this->asJson($stored);
+        $data = $this->storedPositionData();
+        $data['quantities'] = $quantities;
+        $this->storePositionData($data);
     }
 
     public function getCommentAttribute(): string
     {
-        $stored = $this->fromJson($this->attributes['staffel_kolicine'] ?? null);
-
-        return $stored['comment'] ?? '';
+        return $this->storedPositionData()['comment'] ?? '';
     }
 
     public function setCommentAttribute(?string $value): void
     {
-        // Keep comments with their position using the existing JSON column.
-        $comment = trim($value ?? '');
-        $quantities = $this->staffel_kolicine;
-        $stored = $comment === '' ? $quantities : ['quantities' => $quantities, 'comment' => $comment];
-        $this->attributes['staffel_kolicine'] = $stored === null ? null : $this->asJson($stored);
+        $data = $this->storedPositionData();
+        $data['comment'] = trim($value ?? '');
+        $this->storePositionData($data);
+    }
+
+    public function getCalculationDetailsAttribute(): array
+    {
+        return $this->storedPositionData()['details'] ?? [];
+    }
+
+    public function setCalculationDetailsAttribute(?array $details): void
+    {
+        $data = $this->storedPositionData();
+        $data['details'] = $details ?? [];
+        $this->storePositionData($data);
     }
 
     public function quote()

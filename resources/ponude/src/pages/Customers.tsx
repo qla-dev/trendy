@@ -27,6 +27,8 @@ function Customers() {
   const [drzava, setDrzava] = useState("")
   const [napomena, setNapomena] = useState("")
   const [aktivan, setAktivan] = useState(true)
+  const [defaultMarginPercent, setDefaultMarginPercent] = useState<number | null>(null)
+  const [defaultTransportIncluded, setDefaultTransportIncluded] = useState<"inherit" | "included" | "excluded">("inherit")
 
   const [editingId, setEditingId] = useState<string | null>(null)
 
@@ -69,6 +71,8 @@ function Customers() {
     setDrzava("")
     setNapomena("")
     setAktivan(true)
+    setDefaultMarginPercent(null)
+    setDefaultTransportIncluded("inherit")
     setEditingId(null)
   }
 
@@ -84,6 +88,19 @@ function Customers() {
       return
     }
 
+    if (defaultMarginPercent !== null &&
+      (!Number.isFinite(defaultMarginPercent) || defaultMarginPercent < 0 || defaultMarginPercent > 200)) {
+      alert(t("Marža kupca mora biti između 0% i 200%.") )
+      return
+    }
+
+    const customerDefaults = {
+      defaultMarginPercent,
+      defaultTransportIncluded: defaultTransportIncluded === "inherit"
+        ? null
+        : defaultTransportIncluded === "included",
+    }
+
     try {
       setSaving(true)
 
@@ -96,6 +113,7 @@ function Customers() {
           drzava: drzava.trim(),
           aktivan,
           napomena: napomena.trim(),
+          ...customerDefaults,
         })
 
         alert("Kupac je uspješno izmijenjen.")
@@ -108,6 +126,7 @@ function Customers() {
           drzava: drzava.trim(),
           aktivan,
           napomena: napomena.trim(),
+          ...customerDefaults,
         })
 
         alert("Kupac je uspješno dodan.")
@@ -138,6 +157,10 @@ function Customers() {
     setDrzava(customer.drzava ?? "")
     setNapomena(customer.napomena ?? "")
     setAktivan(customer.aktivan !== false)
+    setDefaultMarginPercent(typeof customer.defaultMarginPercent === "number" ? customer.defaultMarginPercent : null)
+    setDefaultTransportIncluded(typeof customer.defaultTransportIncluded === "boolean"
+      ? customer.defaultTransportIncluded ? "included" : "excluded"
+      : "inherit")
 
     window.scrollTo({
       top: 0,
@@ -433,6 +456,41 @@ function Customers() {
               {t("Aktivno")}</label>
           </div>
 
+          <div className="customers-default-settings">
+            <div>
+              <strong>{t("Podrazumijevane postavke ponude")}</strong>
+              <p>{t("Ove vrijednosti se automatski primjenjuju nakon odabira kupca. Mogu se promijeniti po poziciji.")}</p>
+            </div>
+            <div className="customers-default-settings-grid">
+              <label>
+                {t("Marža za ovog kupca (%)")}
+                <input
+                  type="number"
+                  min="0"
+                  max="200"
+                  step="0.5"
+                  value={defaultMarginPercent ?? ""}
+                  placeholder={t("Opća marža")}
+                  onChange={(event) => setDefaultMarginPercent(event.target.value === "" ? null : Number(event.target.value))}
+                  disabled={saving}
+                />
+                <small>{t("Prazno koristi maržu iz općih postavki.")}</small>
+              </label>
+              <label>
+                {t("Transport kod novih ponuda")}
+                <select
+                  value={defaultTransportIncluded}
+                  onChange={(event) => setDefaultTransportIncluded(event.target.value as "inherit" | "included" | "excluded")}
+                  disabled={saving}
+                >
+                  <option value="inherit">{t("Standardno (sa transportom)")}</option>
+                  <option value="included">{t("Sa transportom")}</option>
+                  <option value="excluded">{t("Bez transporta")}</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
           {/* NAPOMENA */}
 
           <div
@@ -591,6 +649,16 @@ function Customers() {
 
                 <th
                   style={{
+                    textAlign: "left",
+                    padding: "14px 12px",
+                    color: "#334155",
+                    fontWeight: 600,
+                  }}
+                >
+                  {t("Postavke ponude")}</th>
+
+                <th
+                  style={{
                     textAlign: "right",
                     padding: "14px 12px",
                     color: "#334155",
@@ -605,7 +673,7 @@ function Customers() {
               {loading ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     style={{
                       textAlign: "center",
                       padding: "35px 12px",
@@ -617,7 +685,7 @@ function Customers() {
               ) : customers.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     style={{
                       textAlign: "center",
                       padding: "35px 12px",
@@ -701,6 +769,13 @@ function Customers() {
                       }}
                     >
                       {customer.napomena || "-"}
+                    </td>
+
+                    <td data-label={t("Postavke ponude")}>
+                      <div className="customers-defaults-summary">
+                        <span>{typeof customer.defaultMarginPercent === "number" ? `${customer.defaultMarginPercent}%` : t("Opća marža")}</span>
+                        <span>{typeof customer.defaultTransportIncluded === "boolean" ? customer.defaultTransportIncluded ? t("Sa transportom") : t("Bez transporta") : t("Standardno")}</span>
+                      </div>
                     </td>
 
                     <td

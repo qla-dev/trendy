@@ -33,6 +33,13 @@ import {
   updateGeneralSettings,
   type GeneralSettings,
 } from "../services/settings"
+import {
+  addMachiningOperation,
+  deleteMachiningOperation,
+  getMachiningOperations,
+  updateMachiningOperation,
+  type MachiningOperation,
+} from "../services/machiningOperations"
 
 import "./Settings.css"
 
@@ -73,6 +80,13 @@ const emptyOtherOperation: OtherOperation = {
   napomena: "",
 }
 
+const emptyMachiningOperation: MachiningOperation = {
+  id: "",
+  naziv: "",
+  aktivno: true,
+  napomena: "",
+}
+
 // ==========================================
 // PRAZAN KUPAC
 // ==========================================
@@ -85,6 +99,8 @@ const emptyCustomer: Customer = {
   drzava: "",
   aktivan: true,
   napomena: "",
+  defaultMarginPercent: null,
+  defaultTransportIncluded: null,
 }
 
 // ==========================================
@@ -93,7 +109,7 @@ const emptyCustomer: Customer = {
 
 function Settings() {
   const { t } = useLanguage()
-  const [activeView, setActiveView] = useState<"overview" | "calculation" | "customers" | "surface" | "heat" | "other">("overview")
+  const [activeView, setActiveView] = useState<"overview" | "calculation" | "customers" | "surface" | "heat" | "other" | "machiningOperations">("overview")
 
   const [
     surfaceProtections,
@@ -109,6 +125,11 @@ function Settings() {
     otherOperations,
     setOtherOperations,
   ] = useState<OtherOperation[]>([])
+
+  const [machiningOperations, setMachiningOperations] = useState<MachiningOperation[]>([])
+  const [machiningOperationForm, setMachiningOperationForm] = useState<MachiningOperation>(emptyMachiningOperation)
+  const [editingMachiningOperationId, setEditingMachiningOperationId] = useState<string | null>(null)
+  const [showMachiningOperationForm, setShowMachiningOperationForm] = useState(false)
 
   const [
     customers,
@@ -196,6 +217,7 @@ function Settings() {
   const [surfaceSearch, setSurfaceSearch] = useState("")
   const [heatSearch, setHeatSearch] = useState("")
   const [otherOperationSearch, setOtherOperationSearch] = useState("")
+  const [machiningOperationSearch, setMachiningOperationSearch] = useState("")
 
   // ==========================================
   // UČITAVANJE
@@ -209,12 +231,14 @@ function Settings() {
         surfaceProtectionData,
         heatTreatmentData,
         otherOperationData,
+        machiningOperationData,
         customerData,
         generalSettingsData,
       ] = await Promise.all([
         getSurfaceProtections(),
         getHeatTreatments(),
         getOtherOperations(),
+        getMachiningOperations(),
         getCustomers(),
         getGeneralSettings(),
       ])
@@ -230,6 +254,8 @@ function Settings() {
       setOtherOperations(
         otherOperationData,
       )
+
+      setMachiningOperations(machiningOperationData)
 
       setCustomers(
         customerData,
@@ -940,13 +966,77 @@ function Settings() {
     }
   }
 
+  function handleMachiningOperationChange(field: keyof MachiningOperation, value: string | boolean) {
+    setMachiningOperationForm((previous) => ({ ...previous, [field]: value }))
+  }
+
+  async function saveMachiningOperation() {
+    const naziv = machiningOperationForm.naziv.trim()
+    if (!naziv) {
+      alert(t("Unesi naziv operacije."))
+      return
+    }
+
+    try {
+      const changes = {
+        naziv,
+        aktivno: machiningOperationForm.aktivno !== false,
+        napomena: String(machiningOperationForm.napomena || "").trim(),
+      }
+      if (editingMachiningOperationId) {
+        await updateMachiningOperation(editingMachiningOperationId, changes)
+      } else {
+        await addMachiningOperation(changes)
+      }
+      cancelMachiningOperationEdit()
+      await loadData()
+    } catch (error) {
+      console.error("Greška pri spremanju operacije CNC izrade:", error)
+      alert(error instanceof Error ? t(error.message) : t("Greška pri spremanju operacije."))
+    }
+  }
+
+  function editMachiningOperation(operation: MachiningOperation) {
+    setMachiningOperationForm({ ...operation })
+    setEditingMachiningOperationId(operation.id)
+    setShowMachiningOperationForm(true)
+  }
+
+  function cancelMachiningOperationEdit() {
+    setMachiningOperationForm(emptyMachiningOperation)
+    setEditingMachiningOperationId(null)
+    setShowMachiningOperationForm(false)
+  }
+
+  async function removeMachiningOperation(operation: MachiningOperation) {
+    if (!window.confirm(`${t("Da li sigurno želiš obrisati") } "${operation.naziv}"?`)) return
+    try {
+      await deleteMachiningOperation(operation.id)
+      if (editingMachiningOperationId === operation.id) cancelMachiningOperationEdit()
+      await loadData()
+    } catch (error) {
+      console.error("Greška pri brisanju operacije CNC izrade:", error)
+      alert(error instanceof Error ? t(error.message) : t("Greška pri brisanju operacije."))
+    }
+  }
+
+  async function toggleMachiningOperation(operation: MachiningOperation) {
+    try {
+      await updateMachiningOperation(operation.id, { aktivno: !operation.aktivno })
+      await loadData()
+    } catch (error) {
+      console.error("Greška pri promjeni statusa operacije CNC izrade:", error)
+      alert(t("Greška pri promjeni statusa operacije."))
+    }
+  }
+
   // ==========================================
   // KUPCI
   // ==========================================
 
   function handleCustomerChange(
     field: keyof Customer,
-    value: string | boolean,
+    value: string | boolean | number | null,
   ) {
     setCustomerForm(
       (previous) => ({
@@ -962,6 +1052,12 @@ function Settings() {
         "Unesi naziv kupca.",
       )
 
+      return
+    }
+
+    if (customerForm.defaultMarginPercent !== null && customerForm.defaultMarginPercent !== undefined &&
+      (!Number.isFinite(customerForm.defaultMarginPercent) || customerForm.defaultMarginPercent < 0 || customerForm.defaultMarginPercent > 200)) {
+      alert(t("Marža kupca mora biti između 0% i 200%."))
       return
     }
 
@@ -991,6 +1087,14 @@ function Settings() {
             napomena:
               customerForm.napomena ||
               "",
+
+            defaultMarginPercent:
+              customerForm.defaultMarginPercent ?? null,
+
+            defaultTransportIncluded:
+              typeof customerForm.defaultTransportIncluded === "boolean"
+                ? customerForm.defaultTransportIncluded
+                : null,
           },
         )
 
@@ -1020,6 +1124,14 @@ function Settings() {
           napomena:
             customerForm.napomena ||
             "",
+
+          defaultMarginPercent:
+            customerForm.defaultMarginPercent ?? null,
+
+          defaultTransportIncluded:
+            typeof customerForm.defaultTransportIncluded === "boolean"
+              ? customerForm.defaultTransportIncluded
+              : null,
         })
 
         alert(
@@ -1075,6 +1187,14 @@ function Settings() {
       napomena:
         customer.napomena ??
         "",
+
+      defaultMarginPercent:
+        customer.defaultMarginPercent ?? null,
+
+      defaultTransportIncluded:
+        typeof customer.defaultTransportIncluded === "boolean"
+          ? customer.defaultTransportIncluded
+          : null,
     })
 
     setEditingCustomerId(
@@ -1177,6 +1297,7 @@ function Settings() {
     cancelSurfaceEdit()
     cancelHeatEdit()
     cancelOtherOperationEdit()
+    cancelMachiningOperationEdit()
     setActiveView("overview")
   }
 
@@ -1219,6 +1340,12 @@ function Settings() {
     operation.napomena,
     operation.aktivno === false ? t("Neaktivno") : t("Aktivno"),
   ))
+  const filteredMachiningOperations = machiningOperations.filter((operation) => normalizedSearch(
+    machiningOperationSearch,
+    operation.naziv,
+    operation.napomena,
+    operation.aktivno === false ? t("Neaktivno") : t("Aktivno"),
+  ))
 
   const activeViewTitle = activeView === "calculation"
     ? t("Kalkulacija")
@@ -1228,7 +1355,9 @@ function Settings() {
         ? t("Površinske zaštite")
         : activeView === "heat"
           ? t("Termičke obrade")
-          : t("Ostali zahvati")
+          : activeView === "machiningOperations"
+            ? t("Operacije CNC izrade")
+            : t("Ostali zahvati")
   const activeViewDescription = activeView === "calculation"
     ? t("Opće postavke koje se koriste u CNC kalkulaciji.")
     : activeView === "customers"
@@ -1237,7 +1366,9 @@ function Settings() {
         ? t("Zaštite koje će biti dostupne u novoj ponudi.")
         : activeView === "heat"
           ? t("Termičke obrade koje će biti dostupne u novoj ponudi.")
-          : t("Ostali zahvati koji će biti dostupni u novoj ponudi.")
+          : activeView === "machiningOperations"
+            ? t("Operacije koje se mogu izabrati pri razradi izrade po mašinama.")
+            : t("Ostali zahvati koji će biti dostupni u novoj ponudi.")
 
   if (loading) {
     return (
@@ -1297,6 +1428,10 @@ function Settings() {
                   <span className="settings-category-icon" aria-hidden="true">♨</span><span className="settings-category-count">{heatTreatments.length}</span>
                   <strong>{t("Termičke obrade")}</strong><span>{t("Usluge i cijene")}</span><small>{t("Cijene i jedinice obračuna")}</small>
                 </button>
+                <button className="settings-category-card" onClick={() => setActiveView("machiningOperations")}>
+                  <span className="settings-category-icon" aria-hidden="true">☷</span><span className="settings-category-count">{machiningOperations.length}</span>
+                  <strong>{t("Operacije CNC izrade")}</strong><span>{t("Razrada po mašinama")}</span><small>{t("Nazivi operacija za kalkulaciju")}</small>
+                </button>
                 <button className="settings-category-card" onClick={() => setActiveView("other")}>
                   <span className="settings-category-icon" aria-hidden="true">⚒</span><span className="settings-category-count">{otherOperations.length}</span>
                   <strong>{t("Ostali zahvati")}</strong><span>{t("Dodatne usluge")}</span><small>{t("Cijene i jedinice obračuna")}</small>
@@ -1340,15 +1475,25 @@ function Settings() {
                   <label>{t("Država")}<input type="text" value={customerForm.drzava ?? ""} placeholder={t("npr. Njemačka")} onChange={(event) => handleCustomerChange("drzava", event.target.value)} /></label>
                   <label className="settings-checkbox"><input type="checkbox" checked={customerForm.aktivan ?? true} onChange={(event) => handleCustomerChange("aktivan", event.target.checked)} />{t("Aktivno")}</label>
                 </div>
+                <div className="settings-customer-defaults">
+                  <div className="settings-customer-defaults-heading">
+                    <strong>{t("Podrazumijevane postavke ponude")}</strong>
+                    <small>{t("Ove vrijednosti se automatski primjenjuju nakon odabira kupca. Mogu se promijeniti po poziciji.")}</small>
+                  </div>
+                  <div className="settings-customer-defaults-grid">
+                    <label>{t("Marža za ovog kupca (%)")}<input type="number" min="0" max="200" step="0.5" value={customerForm.defaultMarginPercent ?? ""} placeholder={t("Opća marža")} onChange={(event) => handleCustomerChange("defaultMarginPercent", event.target.value === "" ? null : Number(event.target.value))} /><small>{t("Prazno koristi maržu iz općih postavki.")}</small></label>
+                    <label>{t("Transport kod novih ponuda")}<select value={typeof customerForm.defaultTransportIncluded === "boolean" ? customerForm.defaultTransportIncluded ? "included" : "excluded" : "inherit"} onChange={(event) => handleCustomerChange("defaultTransportIncluded", event.target.value === "inherit" ? null : event.target.value === "included")}><option value="inherit">{t("Standardno (sa transportom)")}</option><option value="included">{t("Sa transportom")}</option><option value="excluded">{t("Bez transporta")}</option></select></label>
+                  </div>
+                </div>
                 <label className="settings-note">{t("Napomena")}<input type="text" value={customerForm.napomena ?? ""} placeholder={t("Opcionalna napomena")} onChange={(event) => handleCustomerChange("napomena", event.target.value)} /></label>
                 <div className="settings-form-actions"><button className="primary-button" onClick={saveCustomer}>{editingCustomerId ? t("Sačuvaj izmjene") : t("Dodaj kupca")}</button><button className="secondary-button" onClick={cancelCustomerEdit}>{t("Odustani")}</button></div>
               </div>
             )}
             <div className="settings-table-wrapper"><table className="settings-table">
-              <thead><tr><th>{t("Naziv")}</th><th>{t("Adresa")}</th><th>{t("Status")}</th><th>{t("Napomena")}</th><th>{t("Akcije")}</th></tr></thead>
-              <tbody>{filteredCustomers.length === 0 ? <tr><td colSpan={5} className="empty-row">{customers.length === 0 ? t("Nema unesenih kupaca.") : t("Nema rezultata")}</td></tr> : filteredCustomers.map((customer) => (
+              <thead><tr><th>{t("Naziv")}</th><th>{t("Adresa")}</th><th>{t("Status")}</th><th>{t("Napomena")}</th><th>{t("Postavke ponude")}</th><th>{t("Akcije")}</th></tr></thead>
+              <tbody>{filteredCustomers.length === 0 ? <tr><td colSpan={6} className="empty-row">{customers.length === 0 ? t("Nema unesenih kupaca.") : t("Nema rezultata")}</td></tr> : filteredCustomers.map((customer) => (
                 <tr key={customer.id}><td><strong>{customer.naziv}</strong></td><td className="settings-address-cell"><span>{customer.adresa || "-"}</span><span>{[customer.postanskiBroj, customer.grad].filter(Boolean).join(" ")}</span><span>{customer.drzava || ""}</span></td>
-                  <td><span className={`settings-status-pill ${customer.aktivan === false ? "is-inactive" : "is-active"}`}>{customer.aktivan === false ? t("Neaktivno") : t("Aktivno")}</span></td><td>{customer.napomena || "-"}</td>
+                  <td><span className={`settings-status-pill ${customer.aktivan === false ? "is-inactive" : "is-active"}`}>{customer.aktivan === false ? t("Neaktivno") : t("Aktivno")}</span></td><td>{customer.napomena || "-"}</td><td className="settings-customer-defaults-cell"><span>{typeof customer.defaultMarginPercent === "number" ? `${customer.defaultMarginPercent}%` : t("Opća marža")}</span><span>{typeof customer.defaultTransportIncluded === "boolean" ? customer.defaultTransportIncluded ? t("Sa transportom") : t("Bez transporta") : t("Standardno")}</span></td>
                   <td className="actions-cell"><button className="secondary-button" onClick={() => editCustomer(customer)}>{t("Uredi")}</button><button className={customer.aktivan === false ? "activate-button" : "secondary-button"} onClick={() => toggleCustomer(customer)}>{customer.aktivan === false ? t("Aktiviraj") : t("Deaktiviraj")}</button><button className="danger-button" onClick={() => removeCustomer(customer)}>{t("Obriši")}</button></td>
                 </tr>
               ))}</tbody>
@@ -1382,6 +1527,47 @@ function Settings() {
             </div>}
             <div className="settings-table-wrapper"><table className="settings-table"><thead><tr><th>{t("Naziv")}</th><th>{t("Cijena")}</th><th>{t("Tip cijene")}</th><th>{t("Status")}</th><th>{t("Napomena")}</th><th>{t("Akcije")}</th></tr></thead>
               <tbody>{filteredHeatTreatments.length === 0 ? <tr><td colSpan={6} className="empty-row">{heatTreatments.length === 0 ? t("Nema unesenih termičkih obrada.") : t("Nema rezultata")}</td></tr> : filteredHeatTreatments.map((treatment) => <tr key={treatment.id}><td><strong>{treatment.naziv}</strong></td><td>{Number(treatment.cijena).toFixed(2)} €</td><td>{treatment.tipCijene === "komad" ? "€/komad" : treatment.tipCijene === "kg" ? "€/kg" : t("Fiksno")}</td><td><button className={`status-button ${treatment.aktivno === false ? "status-inactive" : "status-active"}`} onClick={() => toggleHeatTreatment(treatment)}>{treatment.aktivno === false ? t("Neaktivno") : t("Aktivno")}</button></td><td>{treatment.napomena || "-"}</td><td className="actions-cell"><button className="secondary-button" onClick={() => editHeatTreatment(treatment)}>{t("Uredi")}</button><button className="danger-button" onClick={() => removeHeatTreatment(treatment)}>{t("Obriši")}</button></td></tr>)}</tbody>
+            </table></div>
+          </section>
+        )}
+
+        {activeView === "machiningOperations" && (
+          <section className="settings-detail-card">
+            <div className="settings-detail-card-heading">
+              <div><h2>{t("Operacije CNC izrade")}</h2><p>{activeViewDescription}</p></div>
+              <div className="settings-section-tools">
+                <span className="settings-count">{machiningOperations.length} {t("stavki")}</span>
+                <button className="primary-button" onClick={() => { cancelMachiningOperationEdit(); setShowMachiningOperationForm(true) }}>{t("Dodaj operaciju")}</button>
+              </div>
+            </div>
+            <label className="settings-search"><span>{t("Pretraga")}</span><input type="search" value={machiningOperationSearch} placeholder={t("Pretraga")} onChange={(event) => setMachiningOperationSearch(event.target.value)} /></label>
+            {(showMachiningOperationForm || editingMachiningOperationId) && (
+              <div className="settings-form">
+                <div className="settings-form-grid settings-machining-operation-form-grid">
+                  <label>{t("Naziv operacije")}<input type="text" value={machiningOperationForm.naziv} placeholder={t("npr. Rezanje, Bušenje, Glodanje")} onChange={(event) => handleMachiningOperationChange("naziv", event.target.value)} /></label>
+                  <label className="settings-checkbox"><input type="checkbox" checked={machiningOperationForm.aktivno !== false} onChange={(event) => handleMachiningOperationChange("aktivno", event.target.checked)} />{t("Aktivno")}</label>
+                </div>
+                <label className="settings-note">{t("Napomena")}<input type="text" value={machiningOperationForm.napomena || ""} placeholder={t("Opcionalna napomena")} onChange={(event) => handleMachiningOperationChange("napomena", event.target.value)} /></label>
+                <div className="settings-form-actions">
+                  <button className="primary-button" onClick={saveMachiningOperation}>{editingMachiningOperationId ? t("Sačuvaj izmjene") : t("Dodaj operaciju")}</button>
+                  <button className="secondary-button" onClick={cancelMachiningOperationEdit}>{t("Odustani")}</button>
+                </div>
+              </div>
+            )}
+            <div className="settings-table-wrapper"><table className="settings-table">
+              <thead><tr><th>{t("Naziv operacije")}</th><th>{t("Status")}</th><th>{t("Napomena")}</th><th>{t("Akcije")}</th></tr></thead>
+              <tbody>
+                {filteredMachiningOperations.length === 0
+                  ? <tr><td colSpan={4} className="empty-row">{machiningOperations.length === 0 ? t("Nema definisanih operacija CNC izrade.") : t("Nema rezultata")}</td></tr>
+                  : filteredMachiningOperations.map((operation) => (
+                    <tr key={operation.id}>
+                      <td><strong>{operation.naziv}</strong></td>
+                      <td><button className={`status-button ${operation.aktivno === false ? "status-inactive" : "status-active"}`} onClick={() => toggleMachiningOperation(operation)}>{operation.aktivno === false ? t("Neaktivno") : t("Aktivno")}</button></td>
+                      <td>{operation.napomena || "-"}</td>
+                      <td className="actions-cell"><button className="secondary-button" onClick={() => editMachiningOperation(operation)}>{t("Uredi")}</button><button className="danger-button" onClick={() => removeMachiningOperation(operation)}>{t("Obriši")}</button></td>
+                    </tr>
+                  ))}
+              </tbody>
             </table></div>
           </section>
         )}

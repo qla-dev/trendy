@@ -6,6 +6,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class CncCustomer extends Model
 {
+    use StoresDetailsWithNotes;
+
+    protected $appends = ['customer_defaults'];
+
     protected $connection = 'mysql';
     protected $table = 'cnc_customers';
 
@@ -17,4 +21,9 @@ class CncCustomer extends Model
     protected $casts = [
         'aktivan' => 'boolean',
     ];
+
+    public function getCustomerDefaultsAttribute(): array
+    {
+        return $this->notesAndDetails()['details'];
+    }
 }

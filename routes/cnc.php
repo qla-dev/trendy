@@ -46,6 +46,17 @@ Route::prefix('api/cnc')->group(function () {
         Route::put('/other-operations/{id}', [CncApiController::class, 'updateOtherOperation']);
         Route::delete('/other-operations/{id}', [CncApiController::class, 'deleteOtherOperation']);
 
+        Route::post('/position-drawings', [CncApiController::class, 'uploadDrawing'])->middleware('throttle:30,1');
+        Route::get('/position-drawings/{name}', [CncApiController::class, 'showDrawing'])
+            ->where('name', '[0-9a-f-]{36}\.[a-z]{3,4}');
+
+        Route::get('/machining-operations', [CncApiController::class, 'machiningOperations']);
+        Route::middleware('cnc.admin')->group(function () {
+            Route::post('/machining-operations', [CncApiController::class, 'changeMachiningOperation']);
+            Route::match(['put', 'delete'], '/machining-operations/{id}', [CncApiController::class, 'changeMachiningOperation'])
+                ->whereUuid('id');
+        });
+
         // Positions
         Route::get('/positions', [CncApiController::class, 'positions']);
         Route::post('/positions', [CncApiController::class, 'storePosition']);
