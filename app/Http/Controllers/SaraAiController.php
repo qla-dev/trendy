@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\SaraAiReply;
 use App\Services\SaraAi\BusinessChat;
+use App\Services\SaraAi\ConversationHistory;
 use App\Services\SaraAi\Mj2Report;
 use App\Support\AiTokenNavbarCounter;
 use App\Support\SaraReplyStream;
@@ -14,7 +15,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class SaraAiController extends Controller
@@ -43,35 +43,12 @@ class SaraAiController extends Controller
 
     public function conversations(Request $request)
     {
-        $replies = $this->replies($request);
-        $recent = (clone $replies)->select('conversation_id')
-            ->selectRaw('MAX(created_at) AS last_reply, MAX(id) AS last_id')->groupBy('conversation_id');
-        $firstReplies = $replies->where('revision', 0)->select('conversation_id', 'question');
-        $conversations = $recent->getModel()->getConnection()->query()
-            ->fromSub($recent, 'threads')
-            ->joinSub($firstReplies, 'first_replies', 'first_replies.conversation_id', '=', 'threads.conversation_id')
-            ->orderByDesc('threads.last_reply')->orderByDesc('threads.last_id')
-            ->get(['threads.conversation_id', 'threads.last_reply', 'first_replies.question']);
-
-        return $this->json($conversations->map(fn ($row) => [
-            'id' => $row->conversation_id,
-            'title' => Str::limit(Str::squish($row->question), 140),
-            'updatedAt' => $row->last_reply,
-        ])->all());
+        return $this->json(ConversationHistory::summaries($this->replies($request)));
     }
 
     public function conversation(Request $request, string $conversationId)
     {
-        $turns = $this->replies($request)->where('conversation_id', strtolower($conversationId))
-            ->orderBy('revision')->get();
-        abort_if($turns->isEmpty(), 404);
-
-        return $this->json([
-            'id' => $turns->first()->conversation_id,
-            'title' => Str::limit(Str::squish($turns->first()->question), 140),
-            'updatedAt' => $turns->last()->created_at->toISOString(),
-            'messages' => $turns->flatMap(fn (SaraAiReply $turn) => $turn->messages())->all(),
-        ]);
+        return $this->json(ConversationHistory::detail($this->replies($request), $conversationId));
     }
 
     public function mj2(Request $request, Mj2Report $report)

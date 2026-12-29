@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\OrderAiScan;
 use App\Models\SaraAiReply;
 use App\Models\User;
+use App\Services\SaraAi\BusinessChat;
 use App\Services\SaraAi\Mj2Report;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -30,6 +32,37 @@ class SaraAiTest extends TestCase
         ] as $migration) {
             (require database_path('migrations/mysql/'.$migration))->up();
         }
+    }
+
+    public function test_mobile_can_list_and_continue_the_same_shared_threads_as_web(): void
+    {
+        $this->signIn('trendy-admin');
+        $reply = ['answer' => 'Result', 'charts' => [], 'sources' => [], 'suggestions' => []];
+        for ($i = 0; $i < 51; $i++) {
+            $id = (string) Str::uuid();
+            SaraAiReply::create([
+                'user_id' => 43, 'conversation_id' => $id, 'revision' => 0,
+                'question' => "Question $i", 'reply' => $reply,
+            ]);
+        }
+
+        $web = $this->getJson(route('sara-ai.conversations'))->assertOk()->assertJsonCount(51)->json();
+        $this->assertSame($id, $web[0]['id']);
+        $this->actingAs(auth('web')->user(), 'sanctum');
+        $this->getJson('/api/sara/conversations')->assertOk()->assertJsonPath('data', $web);
+        $this->mock(BusinessChat::class)->shouldReceive('answer')->once()
+            ->withArgs(fn ($history) => array_column($history, 'content') === ['Question 50', 'Result', 'More'])
+            ->andReturn($reply);
+        $payload = [
+            'conversationId' => $id, 'messages' => [['role' => 'user', 'content' => 'More']],
+        ];
+        Cache::store('file')->lock("sara-ai:$id", 180)->get(function () use ($payload) {
+            $this->postJson('/api/sara/chat', $payload)->assertStatus(409);
+        });
+        $this->postJson('/api/sara/chat', $payload)->assertOk()->assertJsonPath('data.revision', 2);
+        $mobile = $this->getJson('/api/sara/conversations/'.$id)->assertOk()->assertJsonCount(4, 'data.messages')->json('data');
+        $this->signIn('qla.dev', id: 43);
+        $this->getJson(route('sara-ai.conversation', ['conversationId' => $id]))->assertOk()->assertExactJson($mobile);
     }
 
     public function test_mj2_chat_uses_each_requested_period_and_preserves_its_download(): void

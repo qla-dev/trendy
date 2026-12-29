@@ -1,5 +1,5 @@
 // Increment this revision when native code changes without an app version bump.
-const revision = 2;
+const revision = 3;
 
 module.exports = function otaConfig(version, channel = 'production') {
   if (channel === 'off') return { updates: { enabled: false } };
