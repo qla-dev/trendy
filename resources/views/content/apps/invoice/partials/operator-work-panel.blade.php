@@ -1,54 +1,67 @@
 {{-- FAZA 3, task 01: evidencija rada operatera na operacijama RN-a. --}}
-<div class="wo-operator-panel mb-2" id="wo-operator-panel"
+@include('content.apps.invoice.partials.touch-input')
+<div class="wo-operator-panel wo-touch-panel is-loading" id="wo-operator-panel"
      data-state-url="{{ $operatorWorkUrl }}"
      data-command-url="{{ route('app-invoice-operator-work-command', ['id' => $operatorWorkId]) }}"
-     data-focus-tab="{{ $operatorFocusTab ? '1' : '0' }}">
-  <div class="wo-operator-head">
+     data-order-url="{{ route('app-invoice-preview', ['id' => '__ID__']) }}"
+     data-auto-open="{{ $operatorAutoOpen ? '1' : '0' }}">
+  <div class="wo-operator-head wo-dark-head">
     <div>
-      <div class="wo-operator-title">Moj rad</div>
-      <div class="wo-operator-worker text-muted" data-role="worker">Učitavanje…</div>
+      <div class="wo-operator-title wo-dark-title">Moj rad</div>
+      <div class="wo-operator-worker wo-dark-sub" data-role="worker"></div>
     </div>
-    <span class="badge rounded-pill wo-operator-status" data-role="status">—</span>
+    <div class="d-flex align-items-center gap-1">
+      <span class="badge rounded-pill wo-operator-status" data-role="status">—</span>
+      <button type="button" class="wo-touch-close" data-bs-dismiss="modal" aria-label="Zatvori">✕</button>
+    </div>
   </div>
+
+  <div class="wo-touch-loading" data-role="loading" role="status"><i class="fa fa-circle-o-notch fa-spin" aria-hidden="true"></i><span>Učitavanje…</span></div>
 
   <div class="wo-operator-current" data-role="current" hidden></div>
 
   <div class="wo-operator-form" data-role="form" hidden>
-    <label class="form-label mb-25" for="wo-operator-operation">Operacija</label>
-    <select class="form-select mb-1" id="wo-operator-operation" data-role="operation"></select>
-    <label class="form-label mb-25" for="wo-operator-machine">Mašina <span class="text-muted">(nije obavezno)</span></label>
-    <select class="form-select mb-1" id="wo-operator-machine" data-role="machine"></select>
-  </div>
-
-  <div class="wo-operator-actions" data-role="actions">
-    <button type="button" class="btn btn-success" data-action="start">Početak</button>
-    <button type="button" class="btn btn-warning" data-action="hold">Zastoj</button>
-    <button type="button" class="btn btn-info" data-action="resume">Nastavi</button>
-    <button type="button" class="btn btn-outline-secondary" data-action="end">Kraj rada</button>
-    <button type="button" class="btn btn-danger" data-action="end_close">Kraj rada + zatvori operaciju</button>
+    <span class="wo-touch-label mt-0">Izaberi operaciju</span>
+    <div class="wo-pick-grid" data-role="operation"></div>
+    <div data-role="machine-wrap">
+      <span class="wo-touch-label">Mašina <span class="text-muted fw-normal">(nije obavezno)</span></span>
+      <div class="wo-pick-grid" data-role="machine"></div>
+    </div>
   </div>
 
   <div class="wo-operator-ops mt-1" data-role="ops"></div>
+
+  {{-- Uvijek na dnu ekrana, blizu prsta na tabletu; sadržaj iznad se pomjera. --}}
+  <div class="wo-operator-actions wo-dark-actions" data-role="actions">
+    <a class="btn btn-primary wo-big-btn is-wide" data-role="go-order" href="#" hidden><i class="fa fa-arrow-right" aria-hidden="true"></i><span></span></a>
+    <button type="button" class="btn btn-success wo-big-btn is-wide" data-action="start"><i class="fa fa-play" aria-hidden="true"></i><span>Početak</span></button>
+    <button type="button" class="btn btn-warning wo-big-btn" data-action="hold"><i class="fa fa-pause" aria-hidden="true"></i><span>Zastoj</span></button>
+    <button type="button" class="btn btn-info wo-big-btn" data-action="resume"><i class="fa fa-play" aria-hidden="true"></i><span>Nastavi</span></button>
+    <button type="button" class="btn btn-outline-secondary wo-big-btn" data-action="end"><i class="fa fa-stop" aria-hidden="true"></i><span>Kraj rada</span></button>
+    <button type="button" class="btn btn-danger wo-big-btn is-wide" data-action="end_close"><i class="fa fa-check" aria-hidden="true"></i><span>Kraj rada + zatvori operaciju</span></button>
+  </div>
 </div>
 
 <style>
-  .wo-operator-panel { border: 1px solid rgba(115, 103, 240, .25); border-radius: .5rem; padding: 1rem; background: rgba(115, 103, 240, .03); }
-  .wo-operator-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; margin-bottom: .75rem; }
-  .wo-operator-title { font-weight: 600; font-size: 1.05rem; }
-  .wo-operator-status { font-size: .9rem; padding: .45em .8em; }
-  .wo-operator-current { border-left: 3px solid #7367f0; padding: .5rem .75rem; margin-bottom: .75rem; background: rgba(115, 103, 240, .06); border-radius: .25rem; }
-  .wo-operator-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
-  .wo-operator-actions .btn { min-height: 3rem; font-weight: 600; }
-  .wo-operator-actions [data-action="end_close"] { grid-column: 1 / -1; }
-  .wo-operator-actions .btn[hidden] { display: none; }
-  .wo-operator-op { display: flex; justify-content: space-between; gap: .5rem; padding: .4rem 0; border-top: 1px solid rgba(34, 41, 47, .08); font-size: .9rem; }
+  .wo-operator-status { padding: .5em .9em; }
+  .wo-dark-modal .wo-operator-status { font-size: 1.4rem; }
+  .wo-operator-current { padding: 1.25rem 1.5rem; margin-bottom: 1.25rem; border-left: 4px solid #5ce1c2; border-radius: .6rem; background: rgba(92, 225, 194, .08); font-size: 1.5rem; line-height: 1.45; }
+  .wo-operator-op { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 5rem; padding: 1rem 0; border-top: 1px solid rgba(177, 189, 216, .16); font-size: 1.45rem; line-height: 1.3; }
   .wo-operator-op:first-child { border-top: 0; }
-  .wo-operator-op small { display: block; }
-  .wo-operator-op > .badge { align-self: center; flex-shrink: 0; }
-  @media (min-width: 768px) {
-    .wo-operator-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    .wo-operator-actions [data-action="end_close"] { grid-column: auto; }
+  .wo-operator-op small { display: block; margin-top: .2rem; font-size: 1.15rem; }
+  .wo-operator-op > .badge { flex-shrink: 0; padding: .55em .8em; }
+  @media (max-width: 767.98px), (max-height: 720px) {
+    .wo-dark-modal .wo-operator-status { font-size: 1.1rem; }
+    .wo-operator-current { padding: 1rem; font-size: 1.2rem; }
+    .wo-operator-op { min-height: 4rem; padding: .8rem 0; font-size: 1.2rem; }
+    .wo-operator-op small { font-size: 1rem; }
   }
+  #wo-operator-modal [data-role="go-order"] { background: linear-gradient(180deg, #7f74f5, #5146c4) !important; }
+  #wo-operator-modal [data-action="start"] { background: linear-gradient(180deg, #2fc092, #0e7f68) !important; }
+  #wo-operator-modal [data-action="hold"] { background: linear-gradient(180deg, #e08a2e, #a85c10) !important; }
+  #wo-operator-modal [data-action="resume"] { background: linear-gradient(180deg, #2f9fd0, #176a94) !important; }
+  #wo-operator-modal [data-action="end"] { background: linear-gradient(180deg, #33435f, #1f2b42) !important; }
+  #wo-operator-modal [data-action="end_close"] { background: linear-gradient(180deg, #e45842, #b32c1d) !important; }
 </style>
 
 <script>
@@ -61,6 +74,10 @@
     var el = function (role) { return panel.querySelector('[data-role="' + role + '"]'); };
     var state = null;
     var busy = false;
+    var pending = ''; // komanda koja se upravo šalje: njeno dugme dobija spiner
+    var HOLDUP_NOTES = @json(config('faza3.holdup_notes')) || [];
+    // Izbor na dodir: `item_qid` ili `repair:<id>`, i id mašine ('' = bez mašine).
+    var chosen = { operation: '', machine: '' };
 
     var STATUS = {
       not_started: ['Nije započet', 'bg-light-secondary'],
@@ -78,7 +95,8 @@
     function time(iso) {
       if (!iso) return '';
       var d = new Date(iso);
-      return d.toLocaleString('bs-BA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      var two = function (n) { return (n < 10 ? '0' : '') + n; };
+      return two(d.getDate()) + '.' + two(d.getMonth() + 1) + '. u ' + two(d.getHours()) + ':' + two(d.getMinutes());
     }
     function qty(value) {
       var number = parseFloat(value);
@@ -96,11 +114,78 @@
       return Promise.resolve({});
     }
 
-    function load() {
+    // `done`: komanda je završena; dugmad se otključavaju tek kad stigne novo stanje.
+    var loadNumber = 0; // zakašnjeli stariji odgovor ne smije pregaziti novije stanje
+    function load(done) {
+      var number = ++loadNumber;
       return fetch(stateUrl, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
         .then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.message || 'Stanje rada nije učitano.'); return b.data; }); })
-        .then(function (data) { state = data; render(); })
-        .catch(function (e) { el('worker').textContent = e.message; });
+        .then(function (data) {
+          if (number !== loadNumber) return;
+          if (done === true) { busy = false; pending = ''; }
+          state = data; render(); panel.classList.remove('is-loading');
+        })
+        .catch(function (e) {
+          if (number !== loadNumber) return;
+          if (done === true) { busy = false; pending = ''; if (state) render(); }
+          if (state) panel.classList.remove('is-loading');
+          if (state) el('worker').textContent = e.message;
+          else el('loading').textContent = e.message;
+        });
+    }
+
+    function radi(open) {
+      return (open || []).map(function (row) {
+        return row.worker + (row.machine ? ' (' + row.machine.name + ')' : '') + (row.status === 'held' ? ' – zastoj' : '');
+      }).join(', ');
+    }
+    function pick(kind, value, title, hint, extra) {
+      var selected = chosen[kind] === String(value);
+      return '<button type="button" class="wo-pick' + (selected ? ' is-selected' : '') + (extra && extra.repair ? ' is-repair' : '') + '" data-pick="' + kind + '" data-value="' + esc(value) + '"'
+        + ' aria-pressed="' + selected + '"' + (extra && extra.disabled ? ' disabled' : '') + '><strong>' + esc(title) + '</strong>'
+        + (hint ? '<small>' + esc(hint) + '</small>' : '') + '</button>';
+    }
+    function renderPickers(repairs) {
+      // Task 05: dorada se bira kao posebna stavka, i kad je operacija već zatvorena.
+      var open = state.operations.filter(function (op) { return !op.finished; });
+      var valid = repairs.map(function (repair) { return 'repair:' + repair.id; }).concat(open.map(function (op) { return String(op.item_qid); }));
+      if (valid.indexOf(chosen.operation) < 0) chosen.operation = open.length ? String(open[0].item_qid) : (valid[0] || '');
+      el('operation').innerHTML = repairs.map(function (repair) {
+        return pick('operation', 'repair:' + repair.id, 'Dorada · ' + repair.code + ' · ' + qty(repair.quantity) + ' kom',
+          repair.reason + (radi(repair.open) ? ' · Radi: ' + radi(repair.open) : ''), { repair: true });
+      }).join('') + state.operations.map(function (op) {
+        return pick('operation', op.item_qid, op.code + ' ' + op.name,
+          (op.position ? 'Poz. ' + op.position + ' · ' : '') + (OP_STATUS[op.status] || op.status) + (radi(op.open) ? ' · Radi: ' + radi(op.open) : ''), { disabled: op.finished });
+      }).join('');
+
+      if (!state.machines.some(function (m) { return String(m.id) === chosen.machine; })) chosen.machine = '';
+      el('machine-wrap').hidden = state.machines.length === 0;
+      el('machine').innerHTML = pick('machine', '', 'Bez mašine', '') + state.machines.map(function (m) { return pick('machine', m.id, m.name, ''); }).join('');
+    }
+
+    // Dugme u desnom meniju: „Moj rad” kad niko ne radi na RN-u, inače status aktivnih operacija.
+    function renderMenuButton(mine, onThisOrder) {
+      var button = document.getElementById('wo-my-work-btn');
+      var label = document.getElementById('wo-my-work-status');
+      if (!button || !label) return;
+      var active = [];
+      state.operations.forEach(function (op) { (op.open || []).forEach(function (row) { active.push({ name: op.code, held: row.status === 'held' }); }); });
+      (state.repairs || []).forEach(function (repair) { (repair.open || []).forEach(function (row) { active.push({ name: 'Dorada ' + repair.code, held: row.status === 'held' }); }); });
+      var held = active.filter(function (row) { return row.held; }).length;
+      var tone = 'primary';
+      if (active.length) {
+        tone = held ? 'warning' : 'success';
+        label.textContent = active.length === 1
+          ? active[0].name + ': ' + (active[0].held ? 'Zastoj' : 'U toku')
+          : [active.length - held ? 'U toku: ' + (active.length - held) : '', held ? 'Zastoj: ' + held : ''].filter(Boolean).join(' · ');
+      } else if (mine && !onThisOrder) {
+        tone = 'warning';
+        label.textContent = 'Moj rad: na drugom RN-u';
+      } else {
+        label.textContent = 'Moj rad';
+      }
+      button.classList.remove('wo-side-meta-btn-primary', 'wo-side-meta-btn-success', 'wo-side-meta-btn-warning');
+      button.classList.add('wo-side-meta-btn-' + tone);
     }
 
     function render() {
@@ -116,6 +201,8 @@
       badge.textContent = status[0];
       badge.className = 'badge rounded-pill wo-operator-status ' + status[1];
 
+      renderMenuButton(mine, onThisOrder);
+
       var current = el('current');
       if (mine) {
         var holdup = (mine.holdups || []).filter(function (h) { return !h.ended_at; })[0];
@@ -124,41 +211,14 @@
           + (mine.position ? ' (poz. ' + esc(mine.position) + ')' : '') + '</div>'
           + '<div class="text-muted">Mašina: ' + esc(mine.machine ? mine.machine.name : '—') + ' · od ' + esc(time(mine.started_at)) + '</div>'
           + (holdup ? '<div class="text-warning">Zastoj od ' + esc(time(holdup.started_at)) + ': ' + esc(holdup.reason_name) + (holdup.note ? ' – ' + esc(holdup.note) : '') + '</div>' : '')
-          + (!onThisOrder ? '<div class="text-danger mt-25">Otvoren rad je na drugom RN-u. Završite ga prije novog početka.</div>' : '');
+          + (!onThisOrder ? '<div class="text-danger mt-25">Već imaš započet rad na ovom drugom nalogu. Otvori ga ili završi rad prije novog početka.</div>' : '');
         current.hidden = false;
       } else {
         current.hidden = true;
       }
 
-      var opSelect = el('operation');
-      var selected = opSelect.value;
       var repairs = state.repairs || [];
-      // Task 05: dorada se bira kao posebna stavka, i kad je operacija već zatvorena.
-      opSelect.innerHTML = (repairs.length
-          ? '<optgroup label="Dorada (nalaz kontrole)">' + repairs.map(function (repair) {
-              return '<option value="repair:' + esc(repair.id) + '">Dorada · ' + esc(repair.code + ' ' + repair.name)
-                + ' · ' + esc(qty(repair.quantity)) + ' kom</option>';
-            }).join('') + '</optgroup><optgroup label="Operacije">'
-          : '')
-        + state.operations.map(function (op) {
-          return '<option value="' + op.item_qid + '"' + (op.finished ? ' disabled' : '') + '>'
-            + esc((op.position ? op.position + ' · ' : '') + op.code + ' ' + op.name) + (op.finished ? ' (završena)' : '') + '</option>';
-        }).join('')
-        + (repairs.length ? '</optgroup>' : '');
-      if (selected) opSelect.value = selected;
-      if (!opSelect.value || (opSelect.selectedOptions[0] && opSelect.selectedOptions[0].disabled)) {
-        var firstOpen = state.operations.filter(function (op) { return !op.finished; })[0];
-        if (firstOpen) opSelect.value = String(firstOpen.item_qid);
-      }
-
-      var machineSelect = el('machine');
-      var machineSelected = machineSelect.value;
-      machineSelect.innerHTML = '<option value="">— bez mašine —</option>' + state.machines.map(function (m) {
-        return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>';
-      }).join('');
-      machineSelect.value = machineSelected;
-      machineSelect.closest('.wo-operator-form').querySelector('label[for="wo-operator-machine"]').hidden = state.machines.length === 0;
-      machineSelect.hidden = state.machines.length === 0;
+      renderPickers(repairs);
 
       el('form').hidden = !!mine || !state.worker;
       var show = {
@@ -169,12 +229,28 @@
         end_close: !!mine && onThisOrder
       };
       panel.querySelectorAll('[data-action]').forEach(function (b) {
+        var waiting = busy && b.getAttribute('data-action') === pending;
+        var icon = b.querySelector('.fa');
+        if (!icon.hasAttribute('data-icon')) icon.setAttribute('data-icon', icon.className);
+        icon.className = waiting ? 'fa fa-circle-o-notch fa-spin' : icon.getAttribute('data-icon');
+        b.classList.toggle('is-busy', waiting);
+        b.setAttribute('aria-busy', waiting ? 'true' : 'false');
         b.hidden = !show[b.getAttribute('data-action')];
         b.disabled = busy;
       });
-      var closeButton = panel.querySelector('[data-action="end_close"]');
-      closeButton.textContent = mine && mine.kind === 'repair' ? 'Kraj dorade (vrati na kontrolu)' : 'Kraj rada + zatvori operaciju';
+      // Rad je otvoren na drugom RN-u: ponudi odlazak pravo na taj nalog.
+      var goOrder = el('go-order');
+      goOrder.hidden = !mine || onThisOrder || !mine.work_order_id;
+      if (!goOrder.hidden) {
+        goOrder.href = panel.getAttribute('data-order-url').replace('__ID__', encodeURIComponent(mine.work_order_id)) + '#moj-rad';
+        goOrder.querySelector('span').textContent = 'Idi na RN ' + mine.work_order_number;
+      }
 
+      var closeButton = panel.querySelector('[data-action="end_close"]');
+      closeButton.querySelector('span').textContent = mine && mine.kind === 'repair' ? 'Kraj dorade (vrati na kontrolu)' : 'Kraj rada + zatvori operaciju';
+
+      // Dok se bira, stanje operacija je već na pločicama.
+      el('ops').hidden = !el('form').hidden;
       el('ops').innerHTML = repairs.map(function (repair) {
         var others = (repair.open || []).map(function (row) {
           return esc(row.worker) + (row.status === 'held' ? ' – zastoj' : '');
@@ -199,7 +275,7 @@
 
     function send(action, extra) {
       if (busy) return Promise.resolve();
-      busy = true; render();
+      busy = true; pending = action; render();
       var payload = Object.assign({ action: action, request_id: uuid() }, extra || {});
       var attempt = function (retry) {
         return fetch(commandUrl, {
@@ -215,12 +291,15 @@
         });
       };
       return attempt(1).then(function (res) {
-        busy = false;
-        if (res.ok) return load();
+        if (res.ok) {
+          document.dispatchEvent(new CustomEvent('wo:work-changed', { detail: 'operator' }));
+          return load(true);
+        }
+        busy = false; pending = ''; render();
         if (res.body.reason === 'holdup_open') {
           var confirmed = window.Swal
             ? Swal.fire({
-                icon: 'warning', title: 'Otvoren zastoj', text: res.body.message, showCancelButton: true,
+                customClass: { container: 'wo-touch-swal' }, icon: 'warning', title: 'Otvoren zastoj', text: res.body.message, showCancelButton: true,
                 confirmButtonText: 'Da, završi', cancelButtonText: 'Odustani'
               }).then(function (r) { return r.isConfirmed; })
             : Promise.resolve(window.confirm(res.body.message));
@@ -230,54 +309,47 @@
         }
         return alertBox('error', res.body.message || 'Komanda nije izvršena.').then(load);
       }).catch(function () {
-        busy = false;
+        busy = false; pending = ''; render();
         return alertBox('error', 'Veza sa serverom nije uspjela. Pokušajte ponovo.').then(load);
       });
     }
 
     function askHoldup() {
-      var reasons = (state.holdup_reasons || []);
-      if (!window.Swal) {
-        var note = window.prompt('Razlog zastoja');
-        return note ? send('hold', { note: note }) : null;
-      }
-      var options = reasons.map(function (r) { return '<option value="' + r.qid + '">' + esc(r.code + ' ' + r.name) + '</option>'; }).join('')
-        + '<option value="0">Ostalo</option>';
-      return Swal.fire({
-        title: 'Zastoj',
-        html: '<select id="wo-holdup-reason" class="form-select mb-1">' + options + '</select>'
-          + '<textarea id="wo-holdup-note" class="form-control" rows="2" maxlength="500" placeholder="Opis (obavezno za Ostalo)"></textarea>',
-        showCancelButton: true, confirmButtonText: 'Započni zastoj', cancelButtonText: 'Odustani',
-        preConfirm: function () {
-          var qid = parseInt(document.getElementById('wo-holdup-reason').value, 10) || 0;
-          var note = document.getElementById('wo-holdup-note').value.trim();
-          if (qid === 0 && note === '') { Swal.showValidationMessage('Za Ostalo upišite opis zastoja.'); return false; }
-          return { reason_qid: qid, note: note };
-        }
-      }).then(function (r) { if (r.isConfirmed) return send('hold', r.value); });
+      var options = (state.holdup_reasons || []).map(function (r) { return { value: { reason_qid: r.qid, note: '' }, label: r.name }; })
+        .concat(HOLDUP_NOTES.map(function (note) { return { value: { reason_qid: 0, note: note }, label: note }; }));
+      return WoTouch.choose({ title: 'Zastoj', help: 'Dodirni razlog. Zastoj počinje odmah.', options: options, otherTitle: 'Opis zastoja', otherMin: 3 })
+        .then(function (choice) {
+          if (choice) return send('hold', choice.value || { reason_qid: 0, note: choice.text });
+        });
     }
 
     panel.addEventListener('click', function (event) {
+      var tile = event.target.closest('[data-pick]');
+      if (tile && !busy && state) {
+        chosen[tile.getAttribute('data-pick')] = tile.getAttribute('data-value');
+        renderPickers(state.repairs || []);
+        return;
+      }
       var button = event.target.closest('[data-action]');
       if (!button || busy || !state) return;
       var action = button.getAttribute('data-action');
       if (action === 'start') {
-        var choice = el('operation').value || '';
+        var choice = chosen.operation;
         if (choice.indexOf('repair:') === 0) {
-          send('start', { repair_id: choice.slice(7), machine: el('machine').value || null });
+          send('start', { repair_id: choice.slice(7), machine: chosen.machine || null });
         } else {
-          send('start', { item_qid: parseInt(choice, 10) || null, machine: el('machine').value || null });
+          send('start', { item_qid: parseInt(choice, 10) || null, machine: chosen.machine || null });
         }
       } else if (action === 'hold') {
         askHoldup();
       } else if (action === 'end_close' && state.my_open && state.my_open.kind === 'repair') {
         var confirmRepair = window.Swal
-          ? Swal.fire({ icon: 'question', text: 'Završiti doradu na ' + state.my_open.operation_code + ' i vratiti komade na kontrolu?', showCancelButton: true, confirmButtonText: 'Vrati na kontrolu', cancelButtonText: 'Odustani' })
+          ? Swal.fire({ customClass: { container: 'wo-touch-swal' }, icon: 'question', text: 'Završiti doradu na ' + state.my_open.operation_code + ' i vratiti komade na kontrolu?', showCancelButton: true, confirmButtonText: 'Vrati na kontrolu', cancelButtonText: 'Odustani' })
           : Promise.resolve({ isConfirmed: window.confirm('Završiti doradu i vratiti komade na kontrolu?') });
         confirmRepair.then(function (r) { if (r.isConfirmed) send('end_close', { item_qid: state.my_open.item_qid, repair_id: state.my_open.repair_id }); });
       } else if (action === 'end_close') {
         var confirmClose = window.Swal
-          ? Swal.fire({ icon: 'question', text: 'Završiti svoj rad i zatvoriti operaciju ' + state.my_open.operation_code + '? Nakon zatvaranja niko više ne može početi rad na njoj.', showCancelButton: true, confirmButtonText: 'Zatvori operaciju', cancelButtonText: 'Odustani' })
+          ? Swal.fire({ customClass: { container: 'wo-touch-swal' }, icon: 'question', text: 'Završiti svoj rad i zatvoriti operaciju ' + state.my_open.operation_code + '? Nakon zatvaranja niko više ne može početi rad na njoj.', showCancelButton: true, confirmButtonText: 'Zatvori operaciju', cancelButtonText: 'Odustani' })
           : Promise.resolve({ isConfirmed: window.confirm('Zatvoriti operaciju?') });
         confirmClose.then(function (r) { if (r.isConfirmed) send('end_close', { item_qid: state.my_open.item_qid }); });
       } else {
@@ -285,13 +357,22 @@
       }
     });
 
-    if (panel.getAttribute('data-focus-tab') === '1') {
+    // Operateru se prozor otvara čim otvori RN (npr. nakon skeniranja), a svima kad dođu dugmetom „Idi na RN”.
+    if (panel.getAttribute('data-auto-open') === '1' || window.location.hash === '#moj-rad') {
       // Bootstrap se učitava na dnu stranice, poslije ovog skripta.
       document.addEventListener('DOMContentLoaded', function () {
-        var tabButton = document.querySelector('[data-bs-target="#tab-operacija"]');
-        if (tabButton && window.bootstrap && bootstrap.Tab) bootstrap.Tab.getOrCreateInstance(tabButton).show();
+        var modal = document.getElementById('wo-operator-modal');
+        if (modal && window.bootstrap && bootstrap.Modal) bootstrap.Modal.getOrCreateInstance(modal).show();
       });
     }
+    // Nalaz kontrole otvara ili rješava doradu: novo stanje se učita odmah, a ne tek za 30 s.
+    document.addEventListener('wo:work-changed', function (event) {
+      if (event.detail === 'operator' || busy) return;
+      panel.classList.add('is-loading');
+      load();
+    });
+    var workModal = document.getElementById('wo-operator-modal');
+    if (workModal) workModal.addEventListener('show.bs.modal', function () { if (!busy && state) load(); });
     load();
     setInterval(function () { if (!busy && document.visibilityState === 'visible') load(); }, 30000);
   })();

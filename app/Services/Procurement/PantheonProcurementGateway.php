@@ -171,17 +171,12 @@ class PantheonProcurementGateway implements ProcurementGateway, ProcurementRecei
     private function user(ConnectionInterface $db, int $id): int
     {
         $user = User::findOrFail($id);
-        $users = $db->table('dbo.tPA_User')->where('acActive','T')->get(['anUserId','acUserId','acTitle']);
-        $map = config('workorders.pantheon_user_map',[]);
-        $mapped = $map[$id] ?? $map[$user->username] ?? null;
-        if ($mapped && $users->contains(fn($row)=>(int)$row->anUserId===(int)$mapped)) return (int)$mapped;
-        $normalize = fn($value)=>preg_replace('/[^a-z0-9]/','',\Illuminate\Support\Str::ascii(mb_strtolower(trim((string)$value))));
-        // Prefer an exact login match, then an unambiguous full-name match.
-        foreach ([[$user->username,'acUserId'],[$user->name,'acTitle']] as [$value,$field]) {
-            if ($normalize($value)==='') continue;
-            $matches = $users->filter(fn($row)=>$normalize($row->$field)===$normalize($value));
-            if ($matches->count()===1) return (int)$matches->first()->anUserId;
-        }
+        $links = app(\App\Services\PantheonUserLinks::class);
+        $users = $links->activeUsers($db);
+        $automatic = $links->automatic($user, $users);
+        if ($automatic !== null) return $automatic;
+        $manual = $links->manual($db, $user);
+        if ($manual && $users->contains(fn ($row) => (int) $row->anUserId === $manual)) return $manual;
         $fallback = (int) config('procurement.fallback_pantheon_user_id',57);
         if (!$users->contains(fn($row)=>(int)$row->anUserId===$fallback)) throw new RuntimeException('Podrazumijevani Pantheon korisnik nije aktivan.');
         return $fallback;

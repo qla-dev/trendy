@@ -41,14 +41,6 @@
     --wo-table-scroll-thumb-border: var(--app-scroll-thumb-border);
   }
 
-  .content-header {
-    margin-top: -6px;
-    margin-bottom: 4px;
-  }
-  .content-header-title {
-    margin-top: 5px;
-  }
-
   .invoice-list-wrapper .card-datatable {
     scrollbar-width: thin;
     scrollbar-color: var(--wo-table-scroll-thumb) var(--wo-table-scroll-track);
@@ -88,22 +80,15 @@
 @section('content')
 <section class="invoice-list-wrapper">
   <!-- Main Title -->
-  <div class="content-header row">
-    <div class="content-header-left col-md-8 col-12 mb-2">
-      <div class="row breadcrumbs-top">
-        <div class="col-12">
-          <h2 class="content-header-title float-start mb-0">Radni nalozi</h2>
-        </div>
-      </div>
-    </div>
-    <div class="content-header-right text-md-end col-md-4 col-12 d-md-block d-none">
+  <x-tables.page-heading title="Radni nalozi" actions-class="d-md-block d-none">
+    <x-slot:actions>
       <div class="mb-1 breadcrumb-right">
         <button type="button" class="btn btn-primary" id="btn-add">
           <i data-feather="plus" class="me-50"></i> Dodaj radni nalog
         </button>
       </div>
-    </div>
-  </div>
+    </x-slot:actions>
+  </x-tables.page-heading>
 
   <!-- Status Cards Section -->
   <div class="row mb-2">
@@ -156,10 +141,10 @@
   </div>
 
   <!-- Filtering Section -->
-  <div class="card mb-2">
-    <div class="card-header d-flex justify-content-between align-items-center">
+  <div class="card app-list-filter">
+    <div class="card-header app-list-filter-header">
       <h4 class="mb-0">Filter radnih naloga</h4>
-      <div class="d-flex align-items-center flex-wrap gap-2 filter-header-actions">
+      <div class="app-list-filter-actions filter-header-actions">
         <div id="active-filters-container" class="active-filters-container d-none"></div>
         <div id="active-filters-divider" class="active-filters-divider d-none"></div>
         <button type="button" class="btn btn-outline-primary btn-sm" id="btn-toggle-filters" aria-expanded="true">
@@ -272,7 +257,7 @@
       </div>
     @endif
     <div class="card-datatable table-responsive invoice-table-initial-loading">
-      <table class="invoice-list-table table">
+      <table class="invoice-list-table table app-list-table">
         <thead>
           <tr>
             <th>#</th>

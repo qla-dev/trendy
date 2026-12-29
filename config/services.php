@@ -40,6 +40,8 @@ return [
 
     // Only accept tokens issued to an eNalog client.
     'google' => [
+        // Same public Web application client as mobile/app.json (extra.googleAuth.webClientId).
+        'web_client_id' => env('GOOGLE_WEB_CLIENT_ID', '235202093780-r4idgg7ejuoj6aklj3idc2aq7j690vq2.apps.googleusercontent.com'),
         'client_ids' => [
             '235202093780-feojgjgetngs3m2etu61i7pufkjf5k0c.apps.googleusercontent.com',
             '235202093780-r4idgg7ejuoj6aklj3idc2aq7j690vq2.apps.googleusercontent.com',
@@ -47,6 +49,8 @@ return [
     ],
 
     'apple' => [
+        'web_client_id' => env('APPLE_WEB_CLIENT_ID'),
+        'web_redirect_uri' => env('APPLE_WEB_REDIRECT_URI', 'https://enalog.app/moj-profil'),
         'client_ids' => array_values(array_filter(array_map(
             'trim',
             explode(',', (string) env('APPLE_CLIENT_IDS', 'enalog.qla.dev'))

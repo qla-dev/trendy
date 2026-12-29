@@ -250,6 +250,7 @@ $(function () {
   });
   tableElement.on('xhr.dt', function (event, settings, json) {
     if (!json || !Array.isArray(json.data)) return;
+    $('#production-plan-refreshed-at').text(new Date().toLocaleString('bs-BA', { timeZone: 'Europe/Sarajevo' }));
     requestErrorShown = false;
     liveRefreshRecovered();
   });

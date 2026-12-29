@@ -54,7 +54,9 @@
                       </button>
                     </form>
                   @else
-                    <button type="button" class="btn btn-sm app-table-action-btn app-table-action-btn--danger" disabled title="Ugrađenu ulogu nije moguće obrisati" aria-label="Ugrađenu ulogu nije moguće obrisati"><i data-feather="trash-2" class="font-small-4"></i></button>
+                    <span class="app-table-action-tooltip" tabindex="0" title="Ugrađenu ulogu nije moguće obrisati">
+                      <button type="button" class="btn btn-sm app-table-action-btn app-table-action-btn--danger" disabled aria-label="Ugrađenu ulogu nije moguće obrisati"><i data-feather="trash-2" class="font-small-4"></i></button>
+                    </span>
                   @endif
                 </div>
               </td>

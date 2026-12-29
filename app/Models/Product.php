@@ -987,6 +987,13 @@ class Product extends Model
             return $mappedUserId;
         }
 
+        if ($auditUser instanceof User) {
+            $manual = app(\App\Services\PantheonUserLinks::class)->manual(self::db($connectionName), $auditUser);
+            if ($manual && self::pantheonUserIdExists($manual, $connectionName)) {
+                return $manual;
+            }
+        }
+
         return $numericUserId > 0 ? $numericUserId : 0;
     }
 

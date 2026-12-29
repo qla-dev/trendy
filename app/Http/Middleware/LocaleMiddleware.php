@@ -16,6 +16,10 @@ class LocaleMiddleware
      */
     public function handle(Request $request, Closure $next)
     {
+        if ($request->routeIs('profile.*', 'app-user-view-account', 'app-user-show')) {
+            app()->setLocale('bs');
+            return $next($request);
+        }
          // available language in template array
         $availLocale=['en'=>'en', 'fr'=>'fr','de'=>'de','pt'=>'pt','bs'=>'bs'];
 

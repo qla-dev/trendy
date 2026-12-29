@@ -20,7 +20,11 @@ use App\Models\Cnc\CncUser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use App\Models\User;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class CncApiController extends Controller
 {
@@ -65,9 +69,19 @@ class CncApiController extends Controller
             'telefon' => 'nullable|string|max:50',
             'aktivan' => 'boolean',
             'napomena' => 'nullable|string',
+            'customer_defaults' => 'sometimes|array:defaultMarginPercent,defaultTransportIncluded',
+            'customer_defaults.defaultMarginPercent' => 'nullable|numeric|between:0,200',
+            'customer_defaults.defaultTransportIncluded' => 'nullable|boolean',
         ]);
 
-        $customer = CncCustomer::create($data);
+        $customer = DB::connection('mysql')->transaction(function () use ($data) {
+            $customer = new CncCustomer();
+            $customer->fill(Arr::except($data, ['customer_defaults']));
+            $customer->mergeDetails($data['customer_defaults'] ?? []);
+            $customer->save();
+
+            return $customer;
+        });
         $this->logActivity($request, 'create', 'customer', $customer->id, $customer->naziv, "Kreiran kupac: {$customer->naziv}");
 
         return response()->json($customer, 201);
@@ -75,7 +89,6 @@ class CncApiController extends Controller
 
     public function updateCustomer(Request $request, $id): JsonResponse
     {
-        $customer = CncCustomer::findOrFail($id);
         $data = $request->validate([
             'naziv' => 'sometimes|string|max:255',
             'adresa' => 'nullable|string|max:255',
@@ -87,9 +100,19 @@ class CncApiController extends Controller
             'telefon' => 'nullable|string|max:50',
             'aktivan' => 'boolean',
             'napomena' => 'nullable|string',
+            'customer_defaults' => 'sometimes|array:defaultMarginPercent,defaultTransportIncluded',
+            'customer_defaults.defaultMarginPercent' => 'nullable|numeric|between:0,200',
+            'customer_defaults.defaultTransportIncluded' => 'nullable|boolean',
         ]);
 
-        $customer->update($data);
+        $customer = DB::connection('mysql')->transaction(function () use ($data, $id) {
+            $customer = CncCustomer::lockForUpdate()->findOrFail($id);
+            $customer->fill(Arr::except($data, ['customer_defaults']));
+            $customer->mergeDetails($data['customer_defaults'] ?? []);
+            $customer->save();
+
+            return $customer;
+        });
         $action = isset($data['aktivan']) ? ($data['aktivan'] ? 'activate' : 'deactivate') : 'update';
         $this->logActivity($request, $action, 'customer', $customer->id, $customer->naziv, "Izmijenjen kupac: {$customer->naziv}");
 
@@ -356,8 +379,10 @@ class CncApiController extends Controller
 
     public function storePosition(Request $request): JsonResponse
     {
-        $data = $request->all();
-        $position = CncPosition::create($data);
+        $details = $this->positionDetails($request);
+        $position = new CncPosition($request->except('position_details'));
+        $position->mergeDetails($details);
+        $position->save();
         $this->logActivity($request, 'create', 'position', $position->id, $position->sifra ?? $position->naziv ?? '', "Kreirana pozicija {$position->sifra}");
 
         return response()->json($position, 201);
@@ -404,6 +429,9 @@ class CncApiController extends Controller
 
         // A quote position supplies calculation inputs, never a master-position ID.
         return response()->json([
+            'position_details' => array_intersect_key($history->calculation_details, array_flip([
+                'calculationMode', 'machineOperations', 'drawing',
+            ])),
             'sifra' => $history->code,
             'naziv' => $history->name,
             'tip_komada' => $history->shape,
@@ -433,11 +461,90 @@ class CncApiController extends Controller
 
     public function updatePosition(Request $request, $id): JsonResponse
     {
-        $position = CncPosition::findOrFail($id);
-        $position->update($request->all());
+        $details = $this->positionDetails($request);
+        $position = DB::connection('mysql')->transaction(function () use ($id, $request, $details) {
+            $position = CncPosition::lockForUpdate()->findOrFail($id);
+            $position->fill($request->except('position_details'));
+            $position->mergeDetails($details);
+            $position->save();
+
+            return $position;
+        });
         $this->logActivity($request, 'update', 'position', $position->id, $position->sifra ?? '', "Izmijenjena pozicija {$position->sifra}");
 
         return response()->json($position);
+    }
+
+    private function positionDetails(Request $request): array
+    {
+        $data = $request->validate([
+            'position_details' => 'sometimes|array:calculationMode,machineOperations,drawing,debljina,debljinaPrirubnice,debljinaRebra,povrsinaPresjekaMm2,inspectionCostSeries',
+            'position_details.debljina' => 'sometimes|nullable|numeric',
+            'position_details.debljinaPrirubnice' => 'sometimes|nullable|numeric',
+            'position_details.debljinaRebra' => 'sometimes|nullable|numeric',
+            'position_details.povrsinaPresjekaMm2' => 'sometimes|nullable|numeric',
+            'position_details.inspectionCostSeries' => 'sometimes|nullable|numeric',
+            'position_details.calculationMode' => 'sometimes|in:single,operations',
+            'position_details.machineOperations' => 'sometimes|array|max:100',
+            'position_details.machineOperations.*' => 'array',
+            'position_details.drawing' => 'sometimes|array:storagePath,fileName,contentType,size,uploadedAt',
+            'position_details.drawing.storagePath' => 'required_with:position_details.drawing|string|max:100',
+            'position_details.drawing.fileName' => 'required_with:position_details.drawing|string|max:255',
+            'position_details.drawing.contentType' => 'required_with:position_details.drawing|string|max:100',
+            'position_details.drawing.size' => 'required_with:position_details.drawing|integer|min:1|max:26214400',
+            'position_details.drawing.uploadedAt' => 'required_with:position_details.drawing|date',
+        ]);
+
+        return $data['position_details'] ?? [];
+    }
+
+    private const DRAWING_TYPES = [
+        'pdf' => 'application/pdf', 'png' => 'image/png', 'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg', 'jfif' => 'image/jpeg', 'tif' => 'image/tiff', 'tiff' => 'image/tiff',
+        'bmp' => 'image/bmp', 'gif' => 'image/gif', 'webp' => 'image/webp',
+        'avif' => 'image/avif', 'heic' => 'image/heic', 'heif' => 'image/heif',
+    ];
+
+    public function uploadDrawing(Request $request): JsonResponse
+    {
+        $request->validate(['drawing' => 'required|file|max:25600']);
+        $drawing = $request->file('drawing');
+        $extension = strtolower($drawing->getClientOriginalExtension());
+        $contentType = self::DRAWING_TYPES[$extension] ?? null;
+        $detected = $drawing->getMimeType();
+        $compatibleTypes = match ($extension) {
+            'bmp' => ['image/x-ms-bmp', 'image/x-bmp'],
+            'heif', 'heic' => ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'],
+            default => [],
+        };
+        abort_unless($contentType && in_array($detected, [$contentType, ...$compatibleTypes], true), 422);
+
+        $name = Str::uuid() . '.' . $extension;
+        $stored = $drawing->storeAs('cnc/position-drawings', $name, 'local');
+        abort_unless($stored, 500);
+
+        return response()->json([
+            'storagePath' => $name,
+            'fileName' => mb_substr($drawing->getClientOriginalName(), 0, 255),
+            'contentType' => $contentType,
+            'size' => $drawing->getSize(),
+            'uploadedAt' => now()->toIso8601String(),
+        ], 201);
+    }
+
+    public function showDrawing(string $name)
+    {
+        $extension = pathinfo($name, PATHINFO_EXTENSION);
+        abort_unless(isset(self::DRAWING_TYPES[$extension]), 404);
+        $path = 'cnc/position-drawings/' . $name;
+        $disk = Storage::disk('local');
+        abort_unless($disk->exists($path), 404);
+
+        return $disk->response($path, null, [
+            'Content-Type' => self::DRAWING_TYPES[$extension],
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function deletePosition(Request $request, $id): JsonResponse
@@ -472,6 +579,8 @@ class CncApiController extends Controller
             'positions' => ['sometimes', 'array'],
             'positions.*' => ['array'],
             'positions.*.comment' => ['nullable', 'string'],
+            'positions.*.calculation_details' => 'sometimes|array:drawing,calculationMode,machineOperations,singleBlockSnapshot,discountPercent,discountAmountPerPiece,transportIncluded,transportIncludedOverride,transportPricePerKg,rawWeightKg,thickness,flangeThickness,webThickness,customCrossSectionArea,materialSnapshot,marginPercentOverride,inspectionCostSeries,pricingSnapshot',
+            'positions.*.calculation_details.machineOperations' => 'sometimes|array|max:100',
             'vrijeme_izrade_pocetak' => 'sometimes|nullable|date',
             'vrijeme_izrade_kraj' => 'sometimes|nullable|date',
         ]);
@@ -494,8 +603,9 @@ class CncApiController extends Controller
     private function createQuotePositions(CncQuote $quote, array $positions): void
     {
         foreach ($positions as $attributes) {
-            $position = $quote->positions()->make($attributes);
+            $position = $quote->positions()->make(Arr::except($attributes, ['comment', 'calculation_details']));
             $position->comment = $attributes['comment'] ?? '';
+            $position->calculation_details = $attributes['calculation_details'] ?? [];
             $position->save();
         }
     }
@@ -563,6 +673,61 @@ class CncApiController extends Controller
 
     // ===================== SETTINGS =====================
 
+    private const MACHINING_CATALOG = 'machiningOperations.v1';
+
+    public function machiningOperations(): JsonResponse
+    {
+        $stored = CncSetting::where('key', self::MACHINING_CATALOG)->value('value');
+
+        return response()->json(json_decode($stored ?? '[]', true));
+    }
+
+    public function changeMachiningOperation(Request $request, ?string $id = null): JsonResponse
+    {
+        $creating = $request->isMethod('POST');
+        $deleting = $request->isMethod('DELETE');
+        $changes = $request->validate([
+            'naziv' => ($creating ? 'required' : 'sometimes|required') . '|string|max:255',
+            'aktivno' => 'sometimes|boolean',
+            'napomena' => 'sometimes|nullable|string|max:1000',
+        ]);
+
+        return DB::connection('mysql')->transaction(function () use ($request, $id, $creating, $deleting, $changes) {
+            CncSetting::firstOrCreate(['key' => self::MACHINING_CATALOG], ['value' => '[]']);
+            $catalog = CncSetting::where('key', self::MACHINING_CATALOG)->lockForUpdate()->firstOrFail();
+            $items = collect(json_decode($catalog->value, true))->keyBy('id');
+            $entryId = $creating ? (string) Str::uuid() : $id;
+            abort_unless($creating || $items->has($entryId), 404);
+            $entry = $items->get($entryId, [
+                'id' => $entryId, 'aktivno' => true, 'napomena' => '',
+                'createdAt' => now()->toIso8601String(),
+            ]);
+
+            if ($deleting) {
+                $items->forget($entryId);
+            } else {
+                $entry = array_replace($entry, $changes, ['updatedAt' => now()->toIso8601String()]);
+                $entry['napomena'] ??= '';
+                $duplicate = $items->contains(fn (array $item) => $item['id'] !== $entryId
+                    && mb_strtolower($item['naziv']) === mb_strtolower($entry['naziv']));
+                if ($duplicate) {
+                    throw ValidationException::withMessages(['naziv' => 'Operacija s tim nazivom već postoji.']);
+                }
+                $items->put($entryId, $entry);
+            }
+
+            $value = $items->values()->toJson(JSON_UNESCAPED_UNICODE);
+            if (strlen($value) > 65000) {
+                throw ValidationException::withMessages(['naziv' => 'Katalog operacija je popunjen.']);
+            }
+            $catalog->update(['value' => $value]);
+            $action = $deleting ? 'delete' : ($creating ? 'create' : 'update');
+            $this->logActivity($request, $action, 'settings', $entryId, $entry['naziv'], "CNC operacija: {$entry['naziv']}");
+
+            return response()->json($entry, $creating ? 201 : 200);
+        }, 3);
+    }
+
     public function settings(): JsonResponse
     {
         $settings = CncSetting::all()->pluck('value', 'key')->toArray();
@@ -608,7 +773,7 @@ class CncApiController extends Controller
 
     public function putSetting(Request $request, string $key): JsonResponse
     {
-        abort_if(strcasecmp($key, 'defaultMarginPercent') === 0, 405);
+        abort_if(in_array(strtolower($key), ['defaultmarginpercent', strtolower(self::MACHINING_CATALOG)], true), 405);
 
         if (strcasecmp($key, 'pdfTemplate') === 0) {
             abort_unless($this->cncUser($request)->isAdmin(), 403);

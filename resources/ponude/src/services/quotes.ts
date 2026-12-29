@@ -1,8 +1,58 @@
+import type { PositionDrawing } from "./positions"
 import { api } from "../api"
 
 export type QuoteStatus = "draft" | "sent" | "accepted" | "rejected"
 
+export interface QuoteMachineOperation {
+  id: string
+  operationId: string
+  operationName: string
+  machine: string
+  machineName: string
+  programmingMinutes: number
+  setupMinutes: number
+  machiningMinutes: number
+  programmingHourlyRate: number
+  setupHourlyRate: number
+  machiningHourlyRate: number
+  programmingSeriesCost: number
+  setupSeriesCost: number
+  programmingCostPerPiece: number
+  setupCostPerPiece: number
+  machiningCostPerPiece: number
+  totalCostPerPiece: number
+  occupiedMinutesPerSeries: number
+}
+
+export interface SingleBlockCalculationSnapshot {
+  machine: string
+  programmingMinutes: number
+  setupMinutes: number
+  machiningMinutes: number
+  machineProgrammingRate?: number
+  machineSetupRate?: number
+  machineMachiningRate?: number
+}
+
 export interface QuotePosition {
+  drawing?: PositionDrawing
+  calculationMode?: "single" | "operations"
+  machineOperations?: QuoteMachineOperation[]
+  singleBlockSnapshot?: SingleBlockCalculationSnapshot | null
+  discountPercent?: number
+  discountAmountPerPiece?: number
+  transportIncluded?: boolean
+  transportIncludedOverride?: boolean
+  transportPricePerKg?: number
+  rawWeightKg?: number
+  thickness?: number
+  flangeThickness?: number
+  webThickness?: number
+  customCrossSectionArea?: number
+  materialSnapshot?: { code: string; name: string; pricePerKg: number; densityKgPerM3: number }
+  marginPercentOverride?: boolean
+  inspectionCostSeries?: number
+  pricingSnapshot?: Record<string, unknown>
   positionNumber: string
   code: string
   name: string
@@ -97,6 +147,26 @@ function coerceTreatmentId(t: any): any {
 
 function positionToApi(p: QuotePosition): Record<string, unknown> {
   return {
+    calculation_details: {
+      drawing: p.drawing,
+      calculationMode: p.calculationMode,
+      machineOperations: p.machineOperations,
+      singleBlockSnapshot: p.singleBlockSnapshot,
+      discountPercent: p.discountPercent,
+      discountAmountPerPiece: p.discountAmountPerPiece,
+      transportIncluded: p.transportIncluded,
+      transportIncludedOverride: p.transportIncludedOverride,
+      transportPricePerKg: p.transportPricePerKg,
+      rawWeightKg: p.rawWeightKg,
+      thickness: p.thickness,
+      flangeThickness: p.flangeThickness,
+      webThickness: p.webThickness,
+      customCrossSectionArea: p.customCrossSectionArea,
+      materialSnapshot: p.materialSnapshot,
+      marginPercentOverride: p.marginPercentOverride,
+      inspectionCostSeries: p.inspectionCostSeries,
+      pricingSnapshot: p.pricingSnapshot,
+    },
     position_number: p.positionNumber,
     code: p.code,
     name: p.name,
@@ -154,6 +224,7 @@ function positionToApi(p: QuotePosition): Record<string, unknown> {
 
 function normalizePosition(p: any): QuotePosition {
   return {
+    ...p.calculation_details,
     positionNumber: p.position_number ?? p.positionNumber ?? "",
     code: p.code ?? "",
     name: p.name ?? "",

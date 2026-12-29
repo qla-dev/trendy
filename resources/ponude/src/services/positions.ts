@@ -1,6 +1,22 @@
 import { api } from "../api"
 
+export interface PositionDrawing {
+  storagePath: string
+  fileName: string
+  contentType: string
+  size: number
+  uploadedAt: string
+}
+
 export interface Position {
+  debljina?: number
+  debljinaPrirubnice?: number
+  debljinaRebra?: number
+  povrsinaPresjekaMm2?: number
+  inspectionCostSeries?: number
+  calculationMode?: "single" | "operations"
+  machineOperations?: Array<Record<string, unknown>>
+  drawing?: PositionDrawing
   id?: string
   sifra: string
   naziv: string
@@ -46,6 +62,7 @@ export interface Position {
 function normalize(p: any): Position {
   return {
     ...p,
+    ...p.position_details,
     id: String(p.id ?? ""),
     tipKomada: p.tip_komada ?? p.tipKomada,
     rawWeightKg: p.raw_weight_kg ?? p.rawWeightKg,
@@ -94,6 +111,16 @@ function toApi(p: Partial<Position>): Record<string, unknown> {
     ensat_count: p.ensatCount,
     ensat_cost_per_piece: p.ensatCostPerPiece,
     napomena: p.napomena,
+    position_details: {
+      debljina: p.debljina,
+      debljinaPrirubnice: p.debljinaPrirubnice,
+      debljinaRebra: p.debljinaRebra,
+      povrsinaPresjekaMm2: p.povrsinaPresjekaMm2,
+      inspectionCostSeries: p.inspectionCostSeries,
+      calculationMode: p.calculationMode,
+      machineOperations: p.machineOperations,
+      drawing: p.drawing,
+    },
   }
 }
 

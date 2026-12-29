@@ -1,4 +1,6 @@
-const API_BASE = '/api/cnc'
+import { enalogUrl } from './urls'
+
+const API_BASE = enalogUrl('api/cnc')
 
 async function request<T = any>(
   method: string,
@@ -22,7 +24,7 @@ async function request<T = any>(
   })
 
   if (response.status === 401) {
-    window.location.replace('/cnc-ulaz')
+    window.location.replace(enalogUrl('cnc-ulaz'))
     throw new Error('Unauthorized')
   }
 

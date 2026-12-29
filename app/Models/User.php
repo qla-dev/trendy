@@ -72,6 +72,19 @@ class User extends Authenticatable
         return $this->hasOne(\App\Models\Cnc\CncUser::class, 'enalog_user_id');
     }
 
+    public function availableCncProfile(): ?\App\Models\Cnc\CncUser
+    {
+        if (!$this->relationLoaded('cncProfile')) {
+            if (!\App\Models\Cnc\CncUser::supportsAccountLinking()) {
+                $this->setRelation('cncProfile', null);
+            } else {
+                $this->load('cncProfile');
+            }
+        }
+
+        return $this->cncProfile;
+    }
+
     public function isAppleReviewer(): bool
     {
         return strtolower(trim((string) $this->username)) === self::APPLE_REVIEW_USERNAME;
@@ -129,6 +142,16 @@ class User extends Authenticatable
     public function canManageRoles(): bool
     {
         return self::isRoleManagerUsername($this->username);
+    }
+
+    public function isEnalogSuperadmin(): bool
+    {
+        return $this->username === 'qla.dev' && $this->isAdmin();
+    }
+
+    public function canManageCncAccess(): bool
+    {
+        return $this->isAdmin() && $this->canAccessApplication('enalog');
     }
 
     public static function isRoleManagerUsername(?string $username): bool

@@ -64,4 +64,12 @@ class CncUser extends Model
             'permissions' => $permissions,
         ]);
     }
+
+    public static function supportsAccountLinking(): bool
+    {
+        $model = new self;
+        $schema = $model->getConnection()->getSchemaBuilder();
+
+        return $schema->hasTable($model->getTable()) && $schema->hasColumn($model->getTable(), 'enalog_user_id');
+    }
 }

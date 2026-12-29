@@ -126,14 +126,23 @@ class MenuServiceProvider extends ServiceProvider
 
             $account = Auth::user();
             $hasCnc = $account && $account->canAccessApplication('enalog') && !$account->hasRole(\App\Models\User::ROLE_SUPPLIER)
-                && $account->cncProfile?->aktivan;
+                && $account->availableCncProfile()?->aktivan;
             $cncSlug = 'app-cnc-ponude';
             if (!$hasCnc) {
                 $verticalMenuCopy->menu = array_values(array_filter($verticalMenuCopy->menu, fn ($item) => ($item->slug ?? '') !== $cncSlug));
             } elseif (!in_array($cncSlug, array_column($verticalMenuCopy->menu, 'slug'), true)) {
                 foreach ($verticalMenuData->menu as $item) {
                     if (($item->slug ?? '') === $cncSlug) {
-                        $verticalMenuCopy->menu[] = $item;
+                        array_unshift($verticalMenuCopy->menu, clone $item);
+                        break;
+                    }
+                }
+            }
+            $basePath = request()->getBasePath();
+            if ($hasCnc && $basePath !== '') {
+                foreach ($verticalMenuCopy->menu as $item) {
+                    if (($item->slug ?? '') === $cncSlug) {
+                        $item->rawUrl = $basePath.'/cnc-ulaz';
                         break;
                     }
                 }

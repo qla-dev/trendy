@@ -160,6 +160,46 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
     "en": "Customers available when creating a quote.",
     "de": "Kunden, die bei der Angebotserstellung verfügbar sind."
   },
+  "Podrazumijevane postavke ponude": {
+    "en": "Default quote settings",
+    "de": "Standard-Angebotseinstellungen"
+  },
+  "Ove vrijednosti se automatski primjenjuju nakon odabira kupca. Mogu se promijeniti po poziciji.": {
+    "en": "These values are applied automatically when the customer is selected. They can be changed per position.",
+    "de": "Diese Werte werden nach Auswahl des Kunden automatisch angewendet. Sie können je Position geändert werden."
+  },
+  "Marža za ovog kupca (%)": {
+    "en": "Margin for this customer (%)",
+    "de": "Marge für diesen Kunden (%)"
+  },
+  "Prazno koristi maržu iz općih postavki.": {
+    "en": "Leave blank to use the margin from general settings.",
+    "de": "Leer lassen, um die Marge aus den allgemeinen Einstellungen zu verwenden."
+  },
+  "Transport kod novih ponuda": {
+    "en": "Transport for new quotes",
+    "de": "Transport für neue Angebote"
+  },
+  "Standardno (sa transportom)": {
+    "en": "Default (with transport)",
+    "de": "Standard (mit Transport)"
+  },
+  "Opća marža": {
+    "en": "General margin",
+    "de": "Allgemeine Marge"
+  },
+  "Postavke ponude": {
+    "en": "Quote settings",
+    "de": "Angebotseinstellungen"
+  },
+  "Standardno": {
+    "en": "Default",
+    "de": "Standard"
+  },
+  "Marža kupca mora biti između 0% i 200%.": {
+    "en": "Customer margin must be between 0% and 200%.",
+    "de": "Die Kundenmarge muss zwischen 0 % und 200 % liegen."
+  },
   "Naziv kupca": {
     "en": "Customer name",
     "de": "Kundenname"
@@ -948,9 +988,17 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
     "en": "Database status",
     "de": "Datenbankstatus"
   },
-  "Preporučena akcija": {
-    "en": "Recommended action",
-    "de": "Empfohlene Aktion"
+  "Status kalkulacije": {
+    "en": "Calculation status",
+    "de": "Kalkulationsstatus"
+  },
+  "Potrebna kalkulacija": {
+    "en": "Calculation needed",
+    "de": "Kalkulation erforderlich"
+  },
+  "Kalkulacija urađena": {
+    "en": "Calculation completed",
+    "de": "Kalkulation abgeschlossen"
   },
   "Koristi pozitivne cijele brojeve.": {
     "en": "Use positive whole numbers.",
@@ -1235,6 +1283,18 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
   "Marža [%]": {
     "en": "Margin [%]",
     "de": "Marge [%]"
+  },
+  "Popust [%]": {
+    "en": "Discount [%]",
+    "de": "Rabatt [%]"
+  },
+  "Marža prije popusta / komad": {
+    "en": "Margin before discount / piece",
+    "de": "Marge vor Rabatt / Stück"
+  },
+  "Popust / komad": {
+    "en": "Discount / piece",
+    "de": "Rabatt / Stück"
   },
   "Brzi izbor:": {
     "en": "Quick select:",
@@ -2492,6 +2552,14 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
     "en": "Next",
     "de": "Weiter"
   },
+  "Prethodna pozicija": {
+    "en": "Previous position",
+    "de": "Vorherige Position"
+  },
+  "Sljedeća pozicija": {
+    "en": "Next position",
+    "de": "Nächste Position"
+  },
   "Datum:": {
     "en": "Date:",
     "de": "Datum:"
@@ -3120,6 +3188,78 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
     "en": "Comment",
     "de": "Kommentar"
   },
+  "Crtež pozicije": {
+    "en": "Position drawing",
+    "de": "Positionszeichnung"
+  },
+  "Crtež se čuva uz artikal i ostaje dostupan u narednim ponudama.": {
+    "en": "The drawing is saved with the part and remains available in future quotes.",
+    "de": "Die Zeichnung wird beim Artikel gespeichert und bleibt für künftige Angebote verfügbar."
+  },
+  "Odaberi crtež": {
+    "en": "Select drawing",
+    "de": "Zeichnung auswählen"
+  },
+  "Unesi šifru artikla prije uploada crteža.": {
+    "en": "Enter the part number before uploading a drawing.",
+    "de": "Geben Sie vor dem Hochladen einer Zeichnung die Artikelnummer ein."
+  },
+  "Artikal još nema crtež": {
+    "en": "This part has no drawing yet",
+    "de": "Für diesen Artikel ist noch keine Zeichnung vorhanden"
+  },
+  "Prevuci PDF ili sliku ovdje, ili klikni za odabir": {
+    "en": "Drop a PDF or image here, or click to choose a file",
+    "de": "PDF oder Bild hier ablegen oder klicken, um eine Datei auszuwählen"
+  },
+  "PDF, JPG/JPEG, PNG, TIF/TIFF, BMP, GIF, WebP, AVIF, HEIC/HEIF · do 25 MB": {
+    "en": "PDF, JPG/JPEG, PNG, TIF/TIFF, BMP, GIF, WebP, AVIF, HEIC/HEIF · up to 25 MB",
+    "de": "PDF, JPG/JPEG, PNG, TIF/TIFF, BMP, GIF, WebP, AVIF, HEIC/HEIF · bis zu 25 MB"
+  },
+  "Sačuvan uz artikal": {
+    "en": "Saved with the part",
+    "de": "Beim Artikel gespeichert"
+  },
+  "Otvori crtež": {
+    "en": "Open drawing",
+    "de": "Zeichnung öffnen"
+  },
+  "Zamijeni crtež": {
+    "en": "Replace drawing",
+    "de": "Zeichnung ersetzen"
+  },
+  "Učitavanje crteža...": {
+    "en": "Loading drawing...",
+    "de": "Zeichnung wird geladen..."
+  },
+  "Prenos crteža...": {
+    "en": "Uploading drawing...",
+    "de": "Zeichnung wird hochgeladen..."
+  },
+  "Crtež nije trenutno moguće otvoriti.": {
+    "en": "The drawing cannot be opened right now.",
+    "de": "Die Zeichnung kann derzeit nicht geöffnet werden."
+  },
+  "Nepodržan format. Izaberi PDF ili podržanu slikovnu datoteku.": {
+    "en": "Unsupported format. Choose a PDF or a supported image file.",
+    "de": "Nicht unterstütztes Format. Wählen Sie eine PDF- oder unterstützte Bilddatei."
+  },
+  "Crtež je veći od dozvoljenih 25 MB.": {
+    "en": "The drawing exceeds the 25 MB limit.",
+    "de": "Die Zeichnung überschreitet die zulässigen 25 MB."
+  },
+  "Upload crteža nije uspio. Provjeri vezu i Storage pristup.": {
+    "en": "The drawing upload failed. Check your connection and Storage access.",
+    "de": "Der Upload der Zeichnung ist fehlgeschlagen. Prüfen Sie die Verbindung und den Storage-Zugriff."
+  },
+  "Crtež je prenesen, ali veza s artiklom nije sačuvana. Provjeri vezu i snimi ponudu.": {
+    "en": "The drawing was uploaded, but the link to the part was not saved. Check your connection and save the quote.",
+    "de": "Die Zeichnung wurde hochgeladen, aber die Verknüpfung mit dem Artikel wurde nicht gespeichert. Prüfen Sie die Verbindung und speichern Sie das Angebot."
+  },
+  "Pozicija postoji u bazi. Sačuvani podaci su učitani; naziv i količina iz upita ostaju sačuvani.": {
+    "en": "The part exists in the database. Saved data was loaded; the inquiry name and quantity are preserved.",
+    "de": "Der Artikel ist in der Datenbank vorhanden. Gespeicherte Daten wurden geladen; Name und Menge aus der Anfrage bleiben erhalten."
+  },
   "npr. 61045570": {
     "en": "e.g. 61045570",
     "de": "z. B. 61045570"
@@ -3732,6 +3872,190 @@ const translations: Record<string, Partial<Record<Exclude<AppLanguage, 'bs'>, st
   "Aktiviraj": {
     "en": "Activate",
     "de": "Aktivieren"
+  },
+  "Operacije CNC izrade": {
+    "en": "CNC machining operations",
+    "de": "CNC-Bearbeitungsoperationen"
+  },
+  "Razrada po mašinama": {
+    "en": "Breakdown by machine",
+    "de": "Aufteilung nach Maschinen"
+  },
+  "Nazivi operacija za kalkulaciju": {
+    "en": "Operation names used in calculations",
+    "de": "Operationsnamen für die Kalkulation"
+  },
+  "Operacije koje se mogu izabrati pri razradi izrade po mašinama.": {
+    "en": "Operations available when breaking down production by machine.",
+    "de": "Operationen, die bei der Aufteilung der Fertigung nach Maschinen ausgewählt werden können."
+  },
+  "Artikal se računa jednim blokom.": {
+    "en": "The item is calculated as one block.",
+    "de": "Der Artikel wird als ein Arbeitsblock kalkuliert."
+  },
+  "Razrada po operacijama je uključena.": {
+    "en": "Operation breakdown is enabled.",
+    "de": "Die Aufteilung nach Arbeitsgängen ist aktiviert."
+  },
+  "Svaka operacija koristi satnice svoje odabrane mašine.": {
+    "en": "Each operation uses the hourly rates of its selected machine.",
+    "de": "Jeder Arbeitsgang verwendet die Stundensätze seiner ausgewählten Maschine."
+  },
+  "Razradom po operacijama zadržavaš postojeće minute i možeš ih rasporediti po mašinama.": {
+    "en": "Break the existing time into operations and assign each one to a machine.",
+    "de": "Teile die vorhandene Zeit in Arbeitsgänge auf und ordne jedem eine Maschine zu."
+  },
+  "Razradi po operacijama": {
+    "en": "Break down into operations",
+    "de": "Nach Arbeitsgängen aufteilen"
+  },
+  "Vrati na jedan blok": {
+    "en": "Return to one block",
+    "de": "Zu einem Arbeitsblock zurückkehren"
+  },
+  "Razrada po operacijama": {
+    "en": "Operation breakdown",
+    "de": "Aufteilung nach Arbeitsgängen"
+  },
+  "Operacije nisu učitane. Provjeri vezu i prava pristupa.": {
+    "en": "Operations could not be loaded. Check the connection and access permissions.",
+    "de": "Die Arbeitsgänge konnten nicht geladen werden. Prüfe Verbindung und Zugriffsrechte."
+  },
+  "Nema definisanih aktivnih operacija. Dodaj ih u Postavke → Operacije CNC izrade.": {
+    "en": "No active operations are configured. Add them under Settings → CNC machining operations.",
+    "de": "Es sind keine aktiven Arbeitsgänge definiert. Füge sie unter Einstellungen → CNC-Bearbeitungsoperationen hinzu."
+  },
+  "Učitavanje operacija...": {
+    "en": "Loading operations...",
+    "de": "Arbeitsgänge werden geladen..."
+  },
+  "Operacija": {
+    "en": "Operation",
+    "de": "Arbeitsgang"
+  },
+  "Odaberi operaciju": {
+    "en": "Select an operation",
+    "de": "Arbeitsgang auswählen"
+  },
+  "Mašina i satnice": {
+    "en": "Machine and hourly rates",
+    "de": "Maschine und Stundensätze"
+  },
+  "Programiranje min": {
+    "en": "Programming min",
+    "de": "Programmierung Min."
+  },
+  "Priprema min": {
+    "en": "Setup min",
+    "de": "Rüsten Min."
+  },
+  "Izrada min/kom": {
+    "en": "Machining min/pc",
+    "de": "Bearbeitung Min./Stk."
+  },
+  "Programiranje + priprema / kom": {
+    "en": "Programming + setup / pc",
+    "de": "Programmierung + Rüsten / Stk."
+  },
+  "Izrada / kom": {
+    "en": "Machining / pc",
+    "de": "Bearbeitung / Stk."
+  },
+  "Ukupno / kom": {
+    "en": "Total / pc",
+    "de": "Gesamt / Stk."
+  },
+  "Neaktivna ili uklonjena operacija": {
+    "en": "Inactive or deleted operation",
+    "de": "Inaktiver oder gelöschter Arbeitsgang"
+  },
+  "uklonjena": {
+    "en": "deleted",
+    "de": "gelöscht"
+  },
+  "neaktivna": {
+    "en": "inactive",
+    "de": "inaktiv"
+  },
+  "neaktivna ili nije u bazi": {
+    "en": "inactive or unavailable",
+    "de": "inaktiv oder nicht verfügbar"
+  },
+  "Obriši operaciju": {
+    "en": "Remove operation",
+    "de": "Arbeitsgang entfernen"
+  },
+  "Dodaj operaciju": {
+    "en": "Add operation",
+    "de": "Arbeitsgang hinzufügen"
+  },
+  "Troškovi po mašini, za seriju": {
+    "en": "Machine costs for the batch",
+    "de": "Maschinenkosten für die Serie"
+  },
+  "Zauzetost serije": {
+    "en": "Batch machine time",
+    "de": "Maschinenbelegung der Serie"
+  },
+  "Dodaj operaciju da bi se prikazali troškovi mašina.": {
+    "en": "Add an operation to see machine costs.",
+    "de": "Füge einen Arbeitsgang hinzu, um die Maschinenkosten zu sehen."
+  },
+  "Trošak operacija po komadu": {
+    "en": "Operation cost per piece",
+    "de": "Arbeitskosten pro Stück"
+  },
+  "Ukupno operacije / komad": {
+    "en": "Total operations / piece",
+    "de": "Arbeitsgänge gesamt / Stück"
+  },
+  "Programiranje i priprema su trošak serije i dijele se količinom.": {
+    "en": "Programming and setup are batch costs and are divided by the quantity.",
+    "de": "Programmierung und Rüsten sind Serienkosten und werden durch die Stückzahl geteilt."
+  },
+  "Za svaku razrađenu poziciju odaberi najmanje jednu operaciju i mašinu.": {
+    "en": "Select at least one operation and machine for each item broken down into operations.",
+    "de": "Wähle für jede nach Arbeitsgängen aufgeteilte Position mindestens einen Arbeitsgang und eine Maschine."
+  },
+  "Naziv operacije": {
+    "en": "Operation name",
+    "de": "Name des Arbeitsgangs"
+  },
+  "npr. Rezanje, Bušenje, Glodanje": {
+    "en": "e.g. Cutting, Drilling, Milling",
+    "de": "z. B. Sägen, Bohren, Fräsen"
+  },
+  "Nema definisanih operacija CNC izrade.": {
+    "en": "No CNC machining operations are configured.",
+    "de": "Es sind keine CNC-Bearbeitungsoperationen definiert."
+  },
+  "Unesi naziv operacije.": {
+    "en": "Enter an operation name.",
+    "de": "Gib einen Namen für den Arbeitsgang ein."
+  },
+  "Greška pri spremanju operacije.": {
+    "en": "Error saving the operation.",
+    "de": "Fehler beim Speichern des Arbeitsgangs."
+  },
+  "Greška pri brisanju operacije.": {
+    "en": "Error deleting the operation.",
+    "de": "Fehler beim Löschen des Arbeitsgangs."
+  },
+  "Operacija s tim nazivom već postoji.": {
+    "en": "An operation with this name already exists.",
+    "de": "Ein Arbeitsgang mit diesem Namen ist bereits vorhanden."
+  },
+  "Operacija nije pronađena.": {
+    "en": "The operation was not found.",
+    "de": "Der Arbeitsgang wurde nicht gefunden."
+  },
+  "Greška pri promjeni statusa operacije.": {
+    "en": "Error changing the operation status.",
+    "de": "Fehler beim Ändern des Status des Arbeitsgangs."
+  },
+  "Da li sigurno želiš obrisati": {
+    "en": "Are you sure you want to delete",
+    "de": "Möchtest du wirklich Folgendes löschen"
   },
   "Fiksno": {
     "en": "Fixed",

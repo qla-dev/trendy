@@ -3,6 +3,8 @@ import { api } from "../api"
 export interface Customer {
   id?: string
   naziv: string
+  defaultMarginPercent?: number | null
+  defaultTransportIncluded?: boolean | null
   adresa?: string
   postanskiBroj?: string
   grad?: string
@@ -20,6 +22,7 @@ function normalize(c: any): Customer {
   return {
     id: String(c.id ?? ""),
     naziv: c.naziv ?? "",
+    ...c.customer_defaults,
     adresa: c.adresa,
     postanskiBroj: c.postanski_broj ?? c.postanskiBroj,
     grad: c.grad,
@@ -37,6 +40,10 @@ function normalize(c: any): Customer {
 function toApi(c: Partial<Customer>): Record<string, unknown> {
   return {
     naziv: c.naziv,
+    customer_defaults: {
+      defaultMarginPercent: c.defaultMarginPercent,
+      defaultTransportIncluded: c.defaultTransportIncluded,
+    },
     adresa: c.adresa,
     postanski_broj: c.postanskiBroj,
     grad: c.grad,
