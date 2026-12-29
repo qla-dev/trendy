@@ -42,10 +42,11 @@ class SaraChatController extends Controller
             try {
                 $thread = (clone $replies)->where('conversation_id', $id);
                 $recent = (clone $thread)->orderByDesc('revision')->limit(5)->get();
+                abort_if($recent->isEmpty() && SaraAiReply::where('conversation_id', $id)->exists(), 404);
                 $revision = $recent->isEmpty() ? 0 : $recent->first()->revision + 2;
 
                 $history = $recent->reverse()
-                    ->flatMap(fn (SaraAiReply $turn) => $turn->messages())
+                    ->flatMap(fn (SaraAiReply $turn) => $turn->contextMessages())
                     ->map(fn ($message) => [
                         'role' => $message['role'],
                         'content' => mb_substr(
@@ -90,8 +91,6 @@ class SaraChatController extends Controller
             && $request->attributes->get(\App\Http\Middleware\UseTrendyTestDatabase::SESSION_KEY)), 403, 'Nemate pristup Sara AI.');
         abort_unless(Schema::connection('mysql')->hasTable('sara_ai_replies'), 503, 'SaraAI trenutno nije dostupna.');
 
-        return $user->isAppleReviewer()
-            ? SaraAiReply::query()->where('user_id', $user->id)
-            : SaraAiReply::query();
+        return SaraAiReply::visibleTo($user);
     }
 }

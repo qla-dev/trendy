@@ -7,6 +7,8 @@ use App\Models\SaraAiReply;
 use App\Models\User;
 use App\Services\SaraAi\BusinessChat;
 use App\Services\SaraAi\Mj2Report;
+use App\Services\SaraAi\WorkerFinancials;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -149,6 +151,90 @@ class SaraAiTest extends TestCase
             $this->getJson($reply->json('sources.0.url'))->assertOk()
                 ->assertJsonPath('filename', $revision === 0 ? 'A2I.xlsx' : 'Evidencija_rada.xlsx');
         }
+    }
+
+    public function test_non_admin_gets_a_chat_explanation_for_restricted_questions(): void
+    {
+        Http::fake();
+        $this->signIn('qla.dev', role: 'user');
+        foreach (['mozes li mi napraviti spisak ljudi sa njihovim netto platama', 'Neto plaće zaposlenih', 'Obračun plata',
+            'Koliku maržu su napravili radnici?', 'profitabilnost po radniku', 'marze radnika'] as $question) {
+            $response = $this->postJson(route('sara-ai.chat'), [
+                'conversationId' => (string) Str::uuid(), 'revision' => 0,
+                'messages' => [['role' => 'user', 'content' => $question]],
+            ])->assertOk()->assertJsonPath('charts', []);
+            $response->assertJsonPath('answer', WorkerFinancials::DENIED)->assertJsonPath('sources', []);
+        }
+        $this->getJson(route('sara-ai.mj2', ['report' => 'worker_margin', 'from' => '2026-01-01', 'to' => '2026-01-31']))->assertForbidden();
+        $this->actingAs(auth('web')->user(), 'sanctum');
+        $this->postJson('/api/sara/chat', ['conversationId' => (string) Str::uuid(),
+            'messages' => [['role' => 'user', 'content' => 'Plate']]])
+            ->assertOk()->assertJsonPath('data.answer', WorkerFinancials::DENIED);
+        Http::assertNothingSent();
+    }
+
+    public function test_indirect_margin_tool_call_and_legacy_margin_threads_are_restricted(): void
+    {
+        $this->signIn('qla.dev', role: 'user');
+        $id = (string) Str::uuid();
+        foreach ([0, 2] as $revision) {
+            SaraAiReply::create([
+                'user_id' => 42, 'conversation_id' => $id, 'revision' => $revision,
+                'question' => 'Pitanje '.$revision,
+                'reply' => ['answer' => 'Odgovor', 'charts' => [], 'suggestions' => [],
+                    'sources' => $revision ? [['url' => '/report?report=worker_margin']] : []],
+            ]);
+        }
+        $this->getJson(route('sara-ai.conversations'))->assertExactJson([]);
+        $this->getJson(route('sara-ai.conversation', ['conversationId' => $id]))->assertNotFound();
+        $this->mock(Mj2Report::class)->shouldNotReceive('build');
+        $call = [
+            'id' => 'report', 'function' => ['name' => 'trendy_report', 'arguments' => '{"report":"worker_margin"}'],
+        ];
+        Http::fake(['*' => Http::sequence()->push(['choices' => [['message' => ['tool_calls' => [$call]]]]])]);
+        $this->postJson(route('sara-ai.chat'), [
+            'conversationId' => (string) Str::uuid(), 'revision' => 0,
+            'messages' => [['role' => 'user', 'content' => 'Ko je najviše doprinio?']],
+        ])->assertOk()->assertJsonPath('answer', WorkerFinancials::DENIED);
+        $this->signIn('trendy-admin');
+        $this->getJson(route('sara-ai.conversation', ['conversationId' => $id]))->assertOk();
+    }
+
+    public function test_admin_payroll_is_private_in_storage_history_and_follow_ups(): void
+    {
+        Http::fake();
+        config(['services.work_order.target_connection' => 'mysql']);
+        DB::connection('mysql')->unprepared("
+            CREATE TABLE tHR_SlryCalcSum (acKey, acWorker, acDocType, acValid, acPeriod, anNet);
+            CREATE TABLE tHR_SlryPrep (acKey, acPosted);
+            CREATE TABLE tHR_SlryCalcPrsn (acKey, acWorker, acName, acSurname);
+            INSERT INTO tHR_SlryPrep VALUES (1, 'T'), (2, 'F');
+            INSERT INTO tHR_SlryCalcSum VALUES (1, 10, 'P000', 'T', '2026-11', 1234.56), (2, 10, 'P000', 'T', '2026-12', 9000);
+            INSERT INTO tHR_SlryCalcPrsn VALUES (1, 10, 'Test', 'Radnik');
+        ");
+        $this->signIn('trendy-admin');
+        $id = (string) Str::uuid();
+        $payload = ['conversationId' => $id, 'revision' => 0,
+            'messages' => [['role' => 'user', 'content' => 'mozes li mi napraviti spisak ljudi sa njihovim netto platama']]];
+        $answer = $this->postJson(route('sara-ai.chat'), $payload)->assertOk()->json('answer');
+        $this->assertStringContainsString('| Test Radnik | 1.234,56 |', $answer);
+        $this->assertStringContainsString('2026-11', $answer);
+        $turn = SaraAiReply::firstOrFail();
+        $this->assertStringNotContainsString('Test Radnik', $turn->getRawOriginal('reply'));
+        $this->assertStringNotContainsString('1.234,56', $turn->contextMessages()[1]['content']);
+        $url = route('sara-ai.conversation', ['conversationId' => $id]);
+        $this->getJson($url)->assertOk()->assertJsonPath('messages.1.content', $answer);
+        $this->signIn('qla.dev', role: 'user', id: 43);
+        $this->getJson($url)->assertNotFound();
+        $this->getJson(route('sara-ai.conversations'))->assertExactJson([]);
+        $payload['revision'] = 2;
+        $payload['messages'][0]['content'] = 'Ponovi tabelu';
+        $this->postJson(route('sara-ai.chat'), $payload)->assertNotFound();
+        $this->actingAs(auth('web')->user(), 'sanctum');
+        $this->getJson('/api/sara/conversations/'.$id)->assertNotFound();
+        $this->getJson('/api/sara/conversations')->assertJsonPath('data', []);
+        $this->postJson('/api/sara/chat', $payload)->assertNotFound();
+        Http::assertNothingSent();
     }
 
     public function test_initial_worker_margin_request_shows_every_worker_and_their_margin_in_chat(): void

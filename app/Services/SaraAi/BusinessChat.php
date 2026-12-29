@@ -19,6 +19,13 @@ class BusinessChat
         $today = CarbonImmutable::now('Europe/Sarajevo');
         $date = $today->toDateString();
         $question = end($history)['content'] ?? '';
+        $topic = WorkerFinancials::topic($question);
+        if ($topic && !WorkerFinancials::allowed()) {
+            return WorkerFinancials::denied();
+        }
+        if ($topic === 'payroll') {
+            return app(WorkerFinancials::class)->payroll($question);
+        }
         $period = SalesPeriod::fromQuestion($question, $today);
         $periodHint = $period === null ? '' : "Traženi period u novom pitanju je {$period['from']} – {$period['to']}. ";
         $wantsValue = (bool) preg_match('/vrijednost|iznos|bez PDV|finansij|koliko vrijed/iu', $question);
@@ -34,6 +41,7 @@ class BusinessChat
                 .'Za konkretan nalog u search pošalji samo broj naloga. Ako se pitanje odnosi na konkretan nalog iz razgovora, ponovi pretragu. '
                 .'Kad alat vrati inline_work_order, aplikacija dodaje tabelu s brojem, proizvodom, statusom i količinama. U odgovoru dodaj traženi kontekst bez prepisivanja tabele. '
                 .'MJ2, JM2, 4B3 i postkalkulacija sumarno po proizvodima znače mj2. A2I i Postkalkulacija - Lejla znače a2i, postkalkulaciju po radnom nalogu s evidencijom radnika. '
+                .'Za pitanja o platama, plaćama i ličnim primanjima ne koristi worker_margin. Marža, sati rada i trošak rada ne pokazuju platu radnika. Ne procjenjuj platu iz tih podataka. '
                 .'Za maržu, profitabilnost ili dobit po radniku koristi worker_margin odmah. To uključuje „možeš li mi dati profitabilnost po radniku od 01.01.2026. do danas?“ i „koliku maržu su napravili radnici?“. Izvještaj prikazuje imena i maržu svakog radnika direktno u razgovoru. '
                 .'Za evidenciju ko je radio na artiklu ili nalogu koristi worker_activity. Ako se „koja su to imena radnika?“ odnosi na prethodni obračun marže, ponovi worker_margin s istim filterima. Preuzmi šifru artikla ili broj naloga i period iz razgovora ako ih korisnik ne ponovi. Za broj osoba koristi workers. '
                 .'Raniji MJ2 služi kao kontekst za pitanje o radnicima. Ponovo ga pokreni samo ako korisnik zatraži MJ2. '
@@ -61,6 +69,7 @@ class BusinessChat
         $sales = null;
         $lastError = null;
         $hasResult = false;
+        $restrictedReport = false;
         $remainingCalls = 6;
 
         for ($round = 0; $round < 3; $round++) {
@@ -81,6 +90,10 @@ class BusinessChat
                     $reply['suggestions'] = $this->salesSuggestions($sales, $wantsValue);
                 }
 
+                if ($topic || $restrictedReport) {
+                    $reply['adminOnly'] = true;
+                }
+
                 return $reply;
             }
 
@@ -91,6 +104,12 @@ class BusinessChat
                 $arguments = $call['function']['arguments'] ?? null;
                 abort_unless(is_string($id) && ($call['function']['name'] ?? null) === 'trendy_report', 502);
                 $input = is_string($arguments) ? json_decode($arguments, true) : null;
+                if (($input['report'] ?? null) === 'worker_margin') {
+                    if (!WorkerFinancials::allowed()) {
+                        return WorkerFinancials::denied();
+                    }
+                    $restrictedReport = true;
+                }
                 if ($period !== null && count($calls) === 1 && is_string($input['report'] ?? null) && str_starts_with($input['report'], 'sales_')) {
                     $input = $period + $input;
                 }

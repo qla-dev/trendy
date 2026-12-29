@@ -20,6 +20,7 @@ class Mj2Report
 
     public function build(string $report, string $from, string $to, string $search = ''): array
     {
+        abort_if($report === 'worker_margin' && !WorkerFinancials::allowed(), 403, WorkerFinancials::DENIED);
         $connection = trim((string) config('services.work_order.target_connection')) ?: 'work_order_target';
         $db = DB::connection($connection);
         $cacheKey = 'sara-ai.mj2.v3.'.hash('sha256', json_encode([$db->getConfig('host'), $db->getDatabaseName(), $report, $from, $to, $search]));

@@ -6,6 +6,7 @@ use App\Models\SaraAiReply;
 use App\Services\SaraAi\BusinessChat;
 use App\Services\SaraAi\ConversationHistory;
 use App\Services\SaraAi\Mj2Report;
+use App\Services\SaraAi\WorkerFinancials;
 use App\Support\AiTokenNavbarCounter;
 use App\Support\SaraReplyStream;
 use Illuminate\Database\Eloquent\Builder;
@@ -54,6 +55,7 @@ class SaraAiController extends Controller
     public function mj2(Request $request, Mj2Report $report)
     {
         $this->replies($request);
+        abort_if($request->input('report') === 'worker_margin' && !WorkerFinancials::allowed(), 403, WorkerFinancials::DENIED);
         $filters = $request->validate([
             'report' => ['required', Rule::in(Mj2Report::REPORTS)],
             'from' => 'required|date_format:Y-m-d',
@@ -93,11 +95,12 @@ class SaraAiController extends Controller
             try {
                 $thread = $replies->where('conversation_id', $id);
                 $recent = (clone $thread)->orderByDesc('revision')->limit(5)->get();
+                abort_if($recent->isEmpty() && SaraAiReply::where('conversation_id', $id)->exists(), 404);
                 $revision = $recent->isEmpty() ? 0 : $recent->first()->revision + 2;
                 if ($revision !== (int) $data['revision']) {
                     throw new HttpResponseException($this->json(['code' => 'chat_revision_conflict', 'message' => 'Razgovor je ažuriran.'], 409));
                 }
-                $history = $recent->reverse()->flatMap(fn (SaraAiReply $turn) => $turn->messages())
+                $history = $recent->reverse()->flatMap(fn (SaraAiReply $turn) => $turn->contextMessages())
                     ->map(fn ($message) => ['role' => $message['role'], 'content' => mb_substr(
                         $message['content'].(empty($message['charts']) ? '' : "\n\nPodaci grafikona: ".json_encode($message['charts'], JSON_UNESCAPED_UNICODE)),
                         0,
@@ -125,7 +128,7 @@ class SaraAiController extends Controller
         abort_unless($user?->canAccessSaraAi(), 403);
         abort_unless(Schema::connection('mysql')->hasTable('sara_ai_replies'), 503, 'SaraAI trenutno nije dostupna.');
 
-        return SaraAiReply::query();
+        return SaraAiReply::visibleTo($user);
     }
 
     private function json(array $data, int $status = 200)
