@@ -202,7 +202,12 @@ class SaraAiTest extends TestCase
 
     public function test_admin_payroll_is_private_in_storage_history_and_follow_ups(): void
     {
-        Http::fake();
+        $call = ['id' => 'net', 'type' => 'function',
+            'function' => ['name' => 'trendy_report', 'arguments' => '{"report":"payroll"}']];
+        $summary = 'U posljednjem knjiženom obračunu je jedan radnik.';
+        Http::fake(['*' => Http::sequence()
+            ->push(['choices' => [['message' => ['tool_calls' => [$call]]]]])
+            ->push(['choices' => [['message' => ['content' => json_encode(['answer' => $summary, 'charts' => [], 'suggestions' => []])]]]])]);
         config(['services.work_order.target_connection' => 'mysql']);
         DB::connection('mysql')->unprepared("
             CREATE TABLE tHR_SlryCalcSum (acKey, acWorker, acDocType, acValid, acPeriod, anNet);
@@ -217,6 +222,12 @@ class SaraAiTest extends TestCase
         $payload = ['conversationId' => $id, 'revision' => 0,
             'messages' => [['role' => 'user', 'content' => 'mozes li mi napraviti spisak ljudi sa njihovim netto platama']]];
         $answer = $this->postJson(route('sara-ai.chat'), $payload)->assertOk()->json('answer');
+        $this->assertStringStartsWith($summary, $answer);
+        $messages = Http::recorded()[1][0]['messages'];
+        $tool = json_decode(end($messages)['content'], true);
+        $this->assertNotEmpty($tool['display']);
+        unset($tool['display']);
+        $this->assertSame(['report' => 'payroll', 'month' => '2026-11', 'workers' => 1, 'currency' => 'KM'], $tool);
         $this->assertStringContainsString('| Test Radnik | 1.234,56 |', $answer);
         $this->assertStringContainsString('2026-11', $answer);
         $turn = SaraAiReply::firstOrFail();
@@ -234,7 +245,7 @@ class SaraAiTest extends TestCase
         $this->getJson('/api/sara/conversations/'.$id)->assertNotFound();
         $this->getJson('/api/sara/conversations')->assertJsonPath('data', []);
         $this->postJson('/api/sara/chat', $payload)->assertNotFound();
-        Http::assertNothingSent();
+        Http::assertSentCount(2);
     }
 
     public function test_initial_worker_margin_request_shows_every_worker_and_their_margin_in_chat(): void

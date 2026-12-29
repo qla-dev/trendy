@@ -19,12 +19,8 @@ class BusinessChat
         $today = CarbonImmutable::now('Europe/Sarajevo');
         $date = $today->toDateString();
         $question = end($history)['content'] ?? '';
-        $topic = WorkerFinancials::topic($question);
-        if ($topic && !WorkerFinancials::allowed()) {
+        if (!WorkerFinancials::allowed() && WorkerFinancials::topic($question)) {
             return WorkerFinancials::denied();
-        }
-        if ($topic === 'payroll') {
-            return app(WorkerFinancials::class)->payroll($question);
         }
         $period = SalesPeriod::fromQuestion($question, $today);
         $periodHint = $period === null ? '' : "Traženi period u novom pitanju je {$period['from']} – {$period['to']}. ";
@@ -41,7 +37,8 @@ class BusinessChat
                 .'Za konkretan nalog u search pošalji samo broj naloga. Ako se pitanje odnosi na konkretan nalog iz razgovora, ponovi pretragu. '
                 .'Kad alat vrati inline_work_order, aplikacija dodaje tabelu s brojem, proizvodom, statusom i količinama. U odgovoru dodaj traženi kontekst bez prepisivanja tabele. '
                 .'MJ2, JM2, 4B3 i postkalkulacija sumarno po proizvodima znače mj2. A2I i Postkalkulacija - Lejla znače a2i, postkalkulaciju po radnom nalogu s evidencijom radnika. '
-                .'Za pitanja o platama, plaćama i ličnim primanjima ne koristi worker_margin. Marža, sati rada i trošak rada ne pokazuju platu radnika. Ne procjenjuj platu iz tih podataka. '
+                .'Za spisak neto plata radnika pozovi payroll. Mjesec odredi iz pitanja i konteksta. Ako nije naveden, izostavi month za posljednji knjiženi obračun. Za nastavak poput „a za novembar?“ ponovo pozovi payroll za taj mjesec. '
+                .'Uspješan payroll već sadrži gotovu tabelu imena i neto plata koju korisnik vidi ispod tvog teksta. Napiši uvod u tu tabelu, s mjesecom i brojem radnika. Pojedinačni iznosi su skriveni samo od modela. Ne tvrdi da spisak nedostaje i ne ponavljaj poziv za isti mjesec. Ne koristi worker_margin za plate. '
                 .'Za maržu, profitabilnost ili dobit po radniku koristi worker_margin odmah. To uključuje „možeš li mi dati profitabilnost po radniku od 01.01.2026. do danas?“ i „koliku maržu su napravili radnici?“. Izvještaj prikazuje imena i maržu svakog radnika direktno u razgovoru. '
                 .'Za evidenciju ko je radio na artiklu ili nalogu koristi worker_activity. Ako se „koja su to imena radnika?“ odnosi na prethodni obračun marže, ponovi worker_margin s istim filterima. Preuzmi šifru artikla ili broj naloga i period iz razgovora ako ih korisnik ne ponovi. Za broj osoba koristi workers. '
                 .'Raniji MJ2 služi kao kontekst za pitanje o radnicima. Ponovo ga pokreni samo ako korisnik zatraži MJ2. '
@@ -50,7 +47,9 @@ class BusinessChat
                 .'Posljednji kvartal navedene godine je oktobar–decembar. Posljednji završeni kvartal je prethodni cijeli kvartal. Za tekući kvartal navedi datum presjeka i da je kvartal u toku. '
                 .$periodHint
                 .'Za top kupce u novom periodu ponovo rangiraj kupce pomoću sales_customers. Ako korisnik izričito traži iste kupce u drugom periodu, koristi njihove tačne nazive u search. Zbir prikazanih kupaca je returned_total_km. Iznos za sve kupce nikad ne pripisuj pojedinom kupcu. '
-                .'Za kašnjenje isporuke, npr. „koliko pozicija kasnimo sa isporukom?“, koristi sales_overdue. Bez izričitog perioda izostavi from i to i obuhvati sve rokove, čak i nakon pitanja o kvartalu. '
+                .'Za kašnjenje isporuke i nastavke o tim pozicijama uvijek pozovi sales_overdue. „Koje pozicije kasnimo?“ traži konkretne stavke narudžbi kupaca iz positions. Broj radnog naloga nije potreban i ne koristi work_orders. '
+                .'Za spisak u sales_overdue postavi details=true. Aplikacija tada prikazuje tabelu čak i za jednu stavku. Ukratko objasni rezultat bez prepisivanja tabele. Bez zadanog perioda izdvoji tekuću godinu i posebno navedi broj starijih pozicija. Ako je prikaz djelimičan navedi obuhvat i ponudi nastavak. '
+                .'Za nastavak zadrži kupca i period prethodnog upita o kašnjenju. Bez izričitog perioda izostavi from i to i obuhvati sve rokove, čak i nakon nepovezanog pitanja o kvartalu. Ponude su isključene. '
                 .'Navedi overdue_lines na datum as_of. Izdvoji current_year_lines i starije rokove kao stanje evidencije u Pantheonu. lines u mjesečnom izvještaju broji sve pozicije, a pending_km je iznos u KM. Nijedno ne mjeri kašnjenje. '
                 .'Za mjesečnu vrijednost po roku isporuke i preostalu vrijednost koristi sales_delivery_value. „Interesuje me finansijski“ zadržava mjesece i razliku između naručenog i preostalog iz prethodnog pitanja. Koristi puni mjesec uključujući buduće datume i iznose bez PDV-a u KM. '
                 .'Primjer: za „koliko još za isporučiti u decembru a koliko naručeno u januaru 2027“ uz finansijski nastavak, koristi decembar 2026 – januar 2027 i odgovori preostalom vrijednošću decembra i ukupnom naručenom vrijednošću januara. Ako obračun prijavi stavke bez kursa, napomeni da su iznosi nepotpuni. '
@@ -70,6 +69,8 @@ class BusinessChat
         $lastError = null;
         $hasResult = false;
         $restrictedReport = false;
+        $payroll = [];
+        $overdueTables = [];
         $remainingCalls = 6;
 
         for ($round = 0; $round < 3; $round++) {
@@ -81,17 +82,20 @@ class BusinessChat
             ]);
             $calls = $message['tool_calls'] ?? [];
             if ($calls === []) {
-                if (!$hasResult && $lastError !== null) {
+                if (!$hasResult && $lastError !== null && !$restrictedReport) {
                     return ['answer' => 'Tražene podatke trenutno ne mogu provjeriti. '.$lastError,
                         'sources' => [], 'suggestions' => [], 'charts' => []];
                 }
-                $reply = $this->reply($message, $sources, $workOrders, $mj2);
+                $reply = $this->reply($message, $sources, $workOrders, array_merge($mj2, $payroll, $overdueTables));
                 if ($sales !== null) {
                     $reply['suggestions'] = $this->salesSuggestions($sales, $wantsValue);
                 }
 
-                if ($topic || $restrictedReport) {
+                if ($restrictedReport) {
                     $reply['adminOnly'] = true;
+                }
+                if ($payroll) {
+                    $reply['payrollMonth'] = implode(', ', array_keys($payroll));
                 }
 
                 return $reply;
@@ -104,7 +108,7 @@ class BusinessChat
                 $arguments = $call['function']['arguments'] ?? null;
                 abort_unless(is_string($id) && ($call['function']['name'] ?? null) === 'trendy_report', 502);
                 $input = is_string($arguments) ? json_decode($arguments, true) : null;
-                if (($input['report'] ?? null) === 'worker_margin') {
+                if (in_array($input['report'] ?? null, ['worker_margin', 'payroll'], true)) {
                     if (!WorkerFinancials::allowed()) {
                         return WorkerFinancials::denied();
                     }
@@ -122,6 +126,22 @@ class BusinessChat
                     : ['error' => 'Dosegnuto je ograničenje upita za ovaj odgovor.'];
                 $lastError = $result['error'] ?? $lastError;
                 $hasResult = $hasResult || !isset($result['error']);
+                if (isset($result['inline_payroll'])) {
+                    // The model gets the period and headcount. Individual amounts stay on our server.
+                    $month = $result['month'];
+                    $table = "**Neto plate za $month**\n\n| Radnik | Neto plata (KM) |\n| --- | ---: |";
+                    foreach ($result['inline_payroll'] as $row) {
+                        $name = $this->tableCell(trim($row->acName).' '.trim($row->acSurname));
+                        $table .= "\n| $name | ".number_format($row->anNet, 2, ',', '.').' |';
+                    }
+                    $payroll[$month] = $table;
+                    unset($result['inline_payroll']);
+                    $result['display'] = 'Spisak je spreman. Korisniku se automatski prikazuje tabela svih radnika s imenima i iznosima neto plata. Napiši samo uvod za tu tabelu.';
+                }
+                if (!empty($result['details']) && !empty($result['positions'])) {
+                    $overdueTables[json_encode($input)] = $this->overdueTable($result['positions']);
+                    $result['display'] = 'Tabela sa svim pozicijama na ovoj stranici već je priložena. Napiši sažetak.';
+                }
                 if (str_starts_with($result['report'] ?? '', 'sales_')) {
                     $sales = $result;
                     if ($round === 0 && count($calls) === 1 && $period !== null && $this->isCustomerRanking($sales, $question)) {
@@ -195,6 +215,18 @@ class BusinessChat
             'sales_overdue' => ['label' => 'Kašnjenja isporuke', 'prompt' => "Koliko pozicija svih kupaca sada kasni s isporukom za rokove $period?"],
         ];
         unset($prompts[$sales['report']]);
+        if ($sales['report'] === 'sales_overdue' && $sales['overdue_lines'] > 0) {
+            $scope = isset($sales['from']) ? $period : 'za sve rokove';
+            $customer = $sales['customer'] ? 'za kupca '.$sales['customer'] : 'za sve kupce';
+            if (empty($sales['details'])) {
+                array_unshift($prompts, ['label' => 'Prikaži pozicije',
+                    'prompt' => "Koje pozicije kasne s isporukom $customer $scope? Prikaži spisak."]);
+            } elseif ($sales['has_more']) {
+                $next = $sales['page'] + 1;
+                array_unshift($prompts, ['label' => 'Sljedeće pozicije',
+                    'prompt' => "Prikaži stranicu $next spiska pozicija koje kasne s isporukom $customer $scope."]);
+            }
+        }
         if ($sales['report'] === 'sales_customers' && !$withValue && $sales['customer'] === null && $sales['rows'] !== []) {
             $count = count($sales['rows']);
             array_unshift($prompts, ['label' => 'Vrijednost narudžbi po kupcu',
@@ -230,7 +262,7 @@ class BusinessChat
         return $message;
     }
 
-    private function reply(array $message, array $sources, array $workOrders, array $mj2): array
+    private function reply(array $message, array $sources, array $workOrders, array $tables): array
     {
         $content = $message['content'] ?? null;
         $data = is_string($content) ? json_decode($content, true) : null;
@@ -238,8 +270,8 @@ class BusinessChat
         if ($workOrders !== []) {
             $answer = ltrim($answer."\n\n".$this->workOrderTable($workOrders));
         }
-        if ($mj2 !== []) {
-            $answer = ltrim($answer."\n\n".implode("\n\n", $mj2));
+        if ($tables !== []) {
+            $answer = ltrim($answer."\n\n".implode("\n\n", $tables));
         }
         $charts = InvoiceChatCharts::validated($data['charts'] ?? null);
         abort_if($answer === '' && $charts === [], 502, 'SaraAI nije vratila odgovor.');
@@ -256,6 +288,22 @@ class BusinessChat
             'suggestions' => $suggestions->passes() ? array_values($suggestions->validated()['suggestions']) : [],
             'charts' => $charts,
         ];
+    }
+
+    private function overdueTable(array $positions): string
+    {
+        $lines = [
+            '| Kupac | Narudžba | Pozicija | Šifra | Artikal | Rok | Preostalo |',
+            '| --- | --- | ---: | --- | --- | --- | ---: |',
+        ];
+        foreach ($positions as $row) {
+            $cells = [$row->customer, $row->order_key, $row->position_no, $row->product, $row->product_name,
+                CarbonImmutable::parse($row->due_date)->format('d.m.Y'),
+                $this->workOrderQuantity($row->remaining).' '.$row->unit];
+            $lines[] = '| '.implode(' | ', array_map([$this, 'tableCell'], $cells)).' |';
+        }
+
+        return implode("\n", $lines);
     }
 
     private function workOrderTable(array $workOrders): string

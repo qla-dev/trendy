@@ -212,6 +212,7 @@ class SaraAiPantheonReportsTest extends TestCase
         $db->statement("INSERT INTO orders VALUES
             ('open', '0110', '2', ' A ', 'B', '2026-12-10', NULL),
             ('other', '0110', '1', ' ', 'B', NULL, '2023-11-15'),
+            ('historic', '0110', '2', ' ', 'B', NULL, '2023-11-15'),
             ('express', '0110', 'E', 'A', 'B', NULL, NULL),
             ('closed', '0110', 'Z', 'A', 'B', '2026-12-01', NULL),
             ('supplier', '020S', '2', 'A', 'B', '2026-12-01', NULL)");
@@ -224,15 +225,25 @@ class SaraAiPantheonReportsTest extends TestCase
             ('open', 1, 0, '2026-12-14', '2026-12-01'),
             ('open', 1, 0, NULL, '2027-01-01'),
             ('other', 1, 0, NULL, NULL),
+            ('historic', 1, 0, NULL, NULL),
             ('express', 1, 0, NULL, NULL),
             ('express', 1, 0, NULL, '2026-11-01'),
             ('closed', 1, 0, NULL, NULL),
             ('supplier', 1, 0, NULL, NULL)");
 
+        $db->unprepared("ALTER TABLE items ADD COLUMN anNo INTEGER DEFAULT 16;
+            ALTER TABLE items ADD COLUMN acIdent TEXT DEFAULT 'X-123';
+            ALTER TABLE items ADD COLUMN acName TEXT DEFAULT 'Dio';
+            ALTER TABLE items ADD COLUMN acUM TEXT DEFAULT 'KO';");
         $sources = [];
         $reports = app(PantheonReports::class);
         $input = ['report' => 'sales_overdue'];
         $all = $reports->run($input, $sources);
+        $this->assertSame(['open', 'open', 'express', 'historic'], array_column($all['positions'], 'order_key'));
+        $this->assertSame(7.0, (float) $all['positions'][0]->remaining);
+        $this->assertSame(16, $all['positions'][0]->position_no);
+        $this->assertSame('X-123', $all['positions'][0]->product);
+        $this->assertSame([], $reports->run($input + ['page' => 2], $sources)['positions']);
         $this->assertSame('2026-12-14', $all['as_of']);
         $this->assertSame(4, $all['overdue_lines']);
         $this->assertSame(3, $all['current_year_lines']);
@@ -241,6 +252,13 @@ class SaraAiPantheonReportsTest extends TestCase
         $this->assertSame(0, $reports->run($input + ['search' => '%'], $sources)['overdue_lines']);
         $this->assertSame(2, $reports->run($input + ['search' => 'A', 'from' => '2026-12-10', 'to' => '2026-12-13'], $sources)['overdue_lines']);
         $this->assertSame(0, $reports->run($input + ['from' => '2026-12-14', 'to' => '2027-01-31'], $sources)['overdue_lines']);
+        $reply = $this->chatWithReport('Koje pozicije kasnimo', $input + ['details' => true], [
+            ['role' => 'user', 'content' => 'Sta od pozicija kasnimo rok isporuke kod kupca ?'],
+            ['role' => 'assistant', 'content' => 'Kasnimo sa četiri pozicije.'],
+        ]);
+        $this->assertStringContainsString('Pregled upita.', $reply['answer']);
+        $this->assertStringContainsString('| A | open | 16 | X-123 | Dio | 13.12.2026 | 7 KO |', $reply['answer']);
+        $this->assertStringNotContainsString('| other |', $reply['answer']);
     }
 
     public function test_reports_reject_unsupported_filters_instead_of_showing_unfiltered_data(): void
@@ -277,7 +295,7 @@ class SaraAiPantheonReportsTest extends TestCase
         ]);
     }
 
-    private function chatWithReport(string $question, array $input): array
+    private function chatWithReport(string $question, array $input, array $history = []): array
     {
         config(['ai-order-scan.openrouter.api_key' => 'test-key']);
         Http::fake(['*' => Http::sequence()
@@ -290,6 +308,6 @@ class SaraAiPantheonReportsTest extends TestCase
                 'answer' => 'Pregled upita.', 'suggestions' => [], 'charts' => [],
             ])]]]])]);
 
-        return app(BusinessChat::class)->answer([['role' => 'user', 'content' => $question]]);
+        return app(BusinessChat::class)->answer([...$history, ['role' => 'user', 'content' => $question]]);
     }
 }

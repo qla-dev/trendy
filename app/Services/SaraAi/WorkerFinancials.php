@@ -37,21 +37,9 @@ class WorkerFinancials
         return ($margin || str_contains($text, 'worker_margin')) ? 'worker_margin' : null;
     }
 
-    public function payroll(string $question): array
+    public function payroll(?string $month): array
     {
         abort_unless(self::allowed(), 403);
-        $reply = ['adminOnly' => true, 'sources' => [], 'suggestions' => [], 'charts' => []];
-        $text = strtolower(Str::ascii(trim($question, " .?!\t\r\n")));
-        $prompt = 'Prikaži spisak neto plata za posljednji knjiženi mjesec';
-        $month = preg_match('/\b(20\d\d-(?:0[1-9]|1[0-2]))$/', $text, $match) ? $match[1] : null;
-        $unspecified = !preg_match('/\b(za|od|do|u|iz|mjesec\w*|godin\w*|\d+)\b/', $text);
-        if ((!$month && !$unspecified && $text !== strtolower(Str::ascii($prompt)))
-            || (!$month && !preg_match('/\b(spisak|lista|listu|sve|svih|pregled)\b/', $text))
-            || preg_match('/\b(brutto|bruto)\b/', $text)) {
-            $reply['suggestions'][] = ['label' => 'Posljednji obračun', 'prompt' => $prompt];
-            return $reply + ['answer' => 'Mogu prikazati spisak neto plata za jedan knjiženi mjesec. Napišite, na primjer, „Spisak neto plata za 2026-11“ ili odaberite posljednji obračun.'];
-        }
-
         $db = DB::connection(config('services.work_order.target_connection') ?: 'work_order_target');
         $query = $db->table('tHR_SlryCalcSum as s')
             ->join('tHR_SlryPrep as h', 'h.acKey', '=', 's.acKey')
@@ -63,18 +51,15 @@ class WorkerFinancials
             })->orderBy('p.acSurname')->orderBy('p.acName')
             ->get(['s.acWorker', 'p.acName', 'p.acSurname', 's.anNet']);
         if (!$month || $rows->isEmpty()) {
-            return $reply + ['answer' => 'Nema knjiženog obračuna plata za traženi period.'];
+            return ['error' => 'Nema knjiženog obračuna plata za traženi period.'];
         }
         if ($rows->duplicatesStrict('acWorker')->isNotEmpty()
             || $rows->contains(fn ($row) => !is_numeric($row->anNet) || !$row->acName || !$row->acSurname)) {
-            return $reply + ['answer' => 'Obračun za '.$month.' ima nepotpune ili ponovljene stavke. Provjerite ga u Pantheonu.'];
+            return ['error' => 'Obračun za '.$month.' ima nepotpune ili ponovljene stavke. Provjerite ga u Pantheonu.'];
         }
-        $table = "**Neto plate za $month**\n\n| Radnik | Neto plata (KM) |\n| --- | ---: |";
-        foreach ($rows as $row) {
-            $name = str_replace('|', '\\|', Str::squish($row->acName.' '.$row->acSurname));
-            $table .= "\n| $name | ".number_format($row->anNet, 2, ',', '.').' |';
-        }
-
-        return $reply + ['answer' => $table, 'payrollMonth' => $month];
+        return [
+            'report' => 'payroll', 'month' => $month, 'workers' => $rows->count(),
+            'currency' => 'KM', 'inline_payroll' => $rows,
+        ];
     }
 }
