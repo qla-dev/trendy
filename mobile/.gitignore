@@ -48,3 +48,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Browser profiles left by screenshot runs
+/_shots/prof*/
