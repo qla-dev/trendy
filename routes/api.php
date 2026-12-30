@@ -59,6 +59,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\RestrictSupplier::class]
     Route::get('mobile/work-orders', [MobileController::class, 'workOrders'])->name('api.mobile.work-orders');
 
     Route::post('sara/chat', [SaraChatController::class, 'chat'])->middleware('throttle:12,1')->name('api.sara.chat');
+    Route::post('sara/reports', [SaraChatController::class, 'report'])->middleware('throttle:10,1')->name('api.sara.report');
     Route::get('sara/conversations', [SaraChatController::class, 'conversations'])->name('api.sara.conversations');
     Route::get('sara/conversations/{conversationId}', [SaraChatController::class, 'conversation'])
         ->whereUuid('conversationId')->name('api.sara.conversation');

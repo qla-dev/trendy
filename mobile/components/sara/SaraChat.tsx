@@ -1,10 +1,10 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { KeyboardChatScrollView, useReanimatedKeyboardAnimation, type KeyboardChatScrollViewRef } from 'react-native-keyboard-controller';
 import { router, useNavigation } from 'expo-router';
 import type { NativeStackNavigationProp } from 'expo-router/build/react-navigation/native-stack/types';
 import type { ParamListBase } from 'expo-router/build/react-navigation/routers/types';
-import { History, Table2, X } from 'lucide-react-native';
+import { Flag, History, Table2, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useLanguage } from '@/context/LanguageContext';
@@ -25,6 +25,13 @@ import { SaraChartFigure } from './SaraChartFigure';
 import { SaraAnswer } from './SaraAnswer';
 
 type ChatMessage = SaraChatMessage & { id: number; failed?: boolean };
+
+const reportReasons = [
+  { reason: 'offensive', label: 'Uvredljiv ili neprimjeren sadržaj' },
+  { reason: 'harmful', label: 'Štetan ili opasan sadržaj' },
+  { reason: 'incorrect', label: 'Netačan ili obmanjujući odgovor' },
+  { reason: 'privacy', label: 'Otkriva podatke koje ne bih smio vidjeti' },
+];
 
 /** RFC-4122 v4, so it passes the backend's `uuid` validation rule. No native crypto needed. */
 const newConversationId = () =>
@@ -61,6 +68,8 @@ function SaraChatContent() {
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [reported, setReported] = useState<ChatMessage | null>(null);
+  const [reporting, setReporting] = useState(false);
   const [conversations, setConversations] = useState<SaraConversationSummary[] | null>(null);
   const [loadingConversation, setLoadingConversation] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -108,6 +117,20 @@ function SaraChatContent() {
       }
     }
   }, [busy, input, t]);
+
+  const sendReport = async (reason: string) => {
+    if (!reported || reporting) return;
+    setReporting(true);
+    try {
+      await Enalog.reportAnswer(conversationId.current, reported.content, reason);
+      setReported(null);
+      Alert.alert('Prijava je poslana', 'Hvala. Pregledat ćemo ovaj odgovor.');
+    } catch (e) {
+      Alert.alert('Prijava nije poslana', e instanceof ApiError ? e.message : t('common.error'));
+    } finally {
+      setReporting(false);
+    }
+  };
 
   const openHistory = useCallback(async () => {
     Keyboard.dismiss();
@@ -162,6 +185,8 @@ function SaraChatContent() {
     histTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
     histDate: { color: colors.muted, fontSize: 12.5, marginTop: 2 },
     histNote: { color: colors.muted, fontSize: 14, textAlign: 'center', paddingVertical: 20 },
+    report: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, alignSelf: 'flex-start' },
+    reportText: { color: colors.muted, fontSize: 13 },
     tableAction: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   });
 
@@ -244,6 +269,13 @@ function SaraChatContent() {
                         : undefined} />
                     : <Text style={mine ? styles.mineText : [styles.hisText, styles.failed]}>{message.content}</Text>}
                   {!mine && typingId !== message.id && message.charts?.map((chart, index) => <SaraChartFigure key={index} chart={chart} />)}
+                  {!mine && !message.failed && typingId !== message.id && (
+                    <Pressable accessibilityRole="button" style={styles.report}
+                      onPress={() => { Keyboard.dismiss(); setReported(message); }}>
+                      <Flag size={14} color={colors.muted} />
+                      <Text style={styles.reportText}>Prijavi odgovor</Text>
+                    </Pressable>
+                  )}
                 </View>
               );
             })}
@@ -286,6 +318,15 @@ function SaraChatContent() {
             style={styles.histRow} onPress={() => choose(choice.prompt)}>
             <Text style={styles.histTitle}>{choice.label}</Text>
             <Text style={styles.histDate}>{choice.prompt}</Text>
+          </Pressable>
+        ))}
+      </CustomBottomSheet>
+
+      <CustomBottomSheet open={reported !== null} onClose={() => setReported(null)} title="Prijavi odgovor" scrollable>
+        {reportReasons.map(({ reason, label }) => (
+          <Pressable key={reason} accessibilityRole="button" disabled={reporting} style={styles.histRow}
+            onPress={() => void sendReport(reason)}>
+            <Text style={styles.histTitle}>{label}</Text>
           </Pressable>
         ))}
       </CustomBottomSheet>

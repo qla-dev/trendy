@@ -27,7 +27,7 @@ final class AppleReviewDatabase
         }
 
         abort_unless($request->routeIs('api.mobile.orders', 'api.mobile.work-orders', 'api.mobile.ai-scans',
-            'api.sara.chat', 'api.sara.conversations', 'api.sara.conversation'), 403);
+            'api.sara.chat', 'api.sara.conversations', 'api.sara.conversation', 'api.sara.report'), 403);
 
         return $this->withClone(function () use ($request, $next) {
             $request->attributes->set(UseTrendyTestDatabase::SESSION_KEY, true);

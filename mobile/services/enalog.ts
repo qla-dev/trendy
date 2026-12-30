@@ -127,6 +127,13 @@ export const Enalog = {
     ? preview<SaraConversationDetail>({ id, title: 'Razgovor', updatedAt: null, messages: [] })
     : apiRequest<SaraConversationDetail>(`/sara/conversations/${id}`, { signal }),
 
+  /** Google Play requires reporting AI answers without leaving the app. */
+  reportAnswer: (conversationId: string, answer: string, reason: string) =>
+    apiRequest<{ reported: boolean }>('/sara/reports', {
+      method: 'POST',
+      body: JSON.stringify({ conversationId, answer: answer.slice(0, 5000), reason }),
+    }),
+
   login: (login: string, password: string) =>
     apiRequest<LoginResult>('/auth/login', {
       method: 'POST',

@@ -77,7 +77,7 @@
                 <p>Za gašenje pristupa pogledaj <a href="/delete-account">kako zatražiti brisanje računa</a>.</p>
                 @break
             @case('privacy')
-                <p class="muted">Ažurirano 21. decembra 2026.</p>
+                <p class="muted">Ažurirano 30. decembra 2026.</p>
                 <p class="lead">Ova politika objašnjava kako eNalog obrađuje lične podatke pri korištenju mobilne aplikacije i web platforme koju su razvili Trendy CNC i qla.dev.</p>
                 <h2>Ko je odgovoran za podatke</h2>
                 <p>Organizacija koja ti daje pristup određuje svrhu korištenja svojih poslovnih evidencija i kome su dostupne. Za pitanja o tim evidencijama obrati se njenom administratoru. Za tehničku podršku i zahtjeve u vezi s privatnošću kontaktiraj qla.dev na <a href="mailto:info@qla.dev">info@qla.dev</a>.</p>
@@ -85,7 +85,7 @@
                 <ul>
                     <li><strong>Račun i prijava.</strong> Ime, korisničko ime, e-mail, zaštićeni zapis lozinke, uloga i podaci o sesiji služe za provjeru identiteta i kontrolu pristupa. Pri povezivanju s Appleom ili Googleom obrađujemo identifikator računa, dostupnu e-mail adresu i podatke potrebne za održavanje ili opoziv veze.</li>
                     <li><strong>Poslovne evidencije.</strong> Za prikaz i obradu dokumenata koristimo podatke o narudžbama, partnerima, radnim nalozima, datotekama i rezultatima skeniranja. Dokumenti mogu sadržavati imena i kontakt podatke drugih osoba.</li>
-                    <li><strong>Razgovori sa Sarom.</strong> Pitanja, odgovore i grafikone povezujemo s računom kako bi se razgovor mogao nastaviti. Pri odgovaranju koristimo i do pet prethodnih razmjena iz istog razgovora.</li>
+                    <li><strong>Razgovori sa Sarom.</strong> Pitanja, odgovore i grafikone povezujemo s računom kako bi se razgovor mogao nastaviti. Pri odgovaranju koristimo i do pet prethodnih razmjena iz istog razgovora. Kad prijaviš odgovor, čuvamo taj odgovor, razlog prijave i oznaku tvog računa kako bismo ga pregledali.</li>
                     <li><strong>Rad aplikacije.</strong> Za sigurnost, ispravke grešaka i isporuku ažuriranja mogu se obrađivati IP adresa, vrijeme zahtjeva, platforma, verzija aplikacije i tehnički zapisi grešaka. Web koristi kolačiće za sesiju i zaštitu zahtjeva.</li>
                     <li><strong>Podrška.</strong> Kad nam se javiš, koristimo tvoje kontakt podatke i sadržaj poruke kako bismo riješili zahtjev.</li>
                 </ul>

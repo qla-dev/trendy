@@ -44,5 +44,18 @@ class MobileSaraTest extends TestCase
         $this->assertSame($chart, $events[1]['reply']['charts'][0]);
         $this->getJson('/api/sara/conversations/'.$id)->assertOk()->assertJsonPath('data.messages.1.charts.0.title', 'Proizvodnja');
         $this->postJson('/api/sara/chat', $payload)->assertOk()->assertJsonPath('data.revision', 2);
+
+        $file = storage_path('app/sara-reports.jsonl');
+        $before = is_file($file) ? file_get_contents($file) : null;
+        try {
+            $report = ['conversationId' => $id, 'answer' => 'Sporan odgovor č', 'reason' => 'incorrect'];
+            $this->postJson('/api/sara/reports', $report)->assertOk()->assertJsonPath('data.reported', true);
+            $lines = file($file, FILE_IGNORE_NEW_LINES);
+            $this->assertSame('Sporan odgovor č', json_decode(end($lines), true)['answer']);
+            $this->postJson('/api/sara/reports', ['reason' => 'x'] + $report)->assertUnprocessable();
+            $this->postJson('/api/sara/reports', ['conversationId' => (string) Str::uuid()] + $report)->assertNotFound();
+        } finally {
+            $before === null ? @unlink($file) : file_put_contents($file, $before);
+        }
     }
 }

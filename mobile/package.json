@@ -93,14 +93,16 @@
     "typescript": "~5.9.3"
   },
   "scripts": {
+    "android:keystore": "node scripts/android-keystore.mjs",
+    "android:release": "node scripts/android-release.mjs",
     "ota:keys": "node scripts/ota-keys.mjs",
     "ota:staging": "node scripts/ota.mjs staging",
     "ota:production": "node scripts/ota.mjs production",
     "test": "node --test tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "web": "expo start --web"
   },
   "private": true,
@@ -113,6 +115,25 @@
       "exclude": [
         "typescript"
       ]
+    },
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "react-native-webrtc",
+          "react-native-enriched-markdown",
+          "react-native-incall-manager",
+          "react-native-purchases",
+          "react-native-purchases-ui",
+          "@shopify/react-native-skia",
+          "expo-camera",
+          "expo-image-picker",
+          "expo-notifications",
+          "expo-background-task",
+          "expo-task-manager",
+          "expo-sqlite",
+          "expo-widgets"
+        ]
+      }
     }
   }
 }

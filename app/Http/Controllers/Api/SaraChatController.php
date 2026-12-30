@@ -84,6 +84,31 @@ class SaraChatController extends Controller
         return ApiResponse::ok(ConversationHistory::detail($this->replies($request), $conversationId));
     }
 
+    /** Users report AI answers here; each report is one JSON line in storage/app/sara-reports.jsonl. */
+    public function report(Request $request)
+    {
+        $replies = $this->replies($request);
+        $data = $request->validate([
+            'conversationId' => 'required|uuid',
+            'answer' => 'required|string|max:5000',
+            'reason' => 'required|in:offensive,harmful,incorrect,privacy',
+        ]);
+        $id = strtolower($data['conversationId']);
+        abort_unless($replies->where('conversation_id', $id)->exists(), 404);
+
+        $line = json_encode([
+            'reported_at' => now()->toIso8601String(),
+            'user_id' => $request->user()->id,
+            'conversation_id' => $id,
+            'reason' => $data['reason'],
+            'answer' => $data['answer'],
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        abort_if(file_put_contents(storage_path('app/sara-reports.jsonl'), $line."\n", FILE_APPEND | LOCK_EX) === false,
+            500, 'Prijavu trenutno nije moguće sačuvati.');
+
+        return ApiResponse::ok(['reported' => true]);
+    }
+
     private function replies(Request $request): Builder
     {
         $user = $request->user();

@@ -43,7 +43,7 @@
         "image": "macos-tahoe-26.6-xcode-27.1"
       },
       "android": {
-        "buildType": "apk"
+        "buildType": "app-bundle"
       },
       "env": {
         "ENALOG_OTA_CHANNEL": "production",

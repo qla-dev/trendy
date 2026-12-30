@@ -8,6 +8,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { useAuth } from '@/context/AuthContext';
 import { SectionHeader } from '@/components/common/SectionHeader';
 import { ProfileSkeleton } from '@/components/common/LoadingSkeleton';
+import { LegalLinks } from '@/components/common/LegalLinks';
 import { List } from '@/components/common/List';
 import { SettingsRow, SettingsSwitch } from '@/components/common/Rows';
 import { hasGoogleSignIn, SignInMethodRow } from '@/components/auth/SignInMethodRow';
@@ -108,6 +109,7 @@ export default function ProfilScreen() {
           <LogOut size={18} color={colors.red} />
           <Text style={styles.logoutText}>Odjavi se</Text>
         </Pressable>
+        <LegalLinks pages={['privacy', 'terms', 'support', 'delete-account']} />
       </ScrollView>
     </View>
   );
